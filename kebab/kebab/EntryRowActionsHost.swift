@@ -69,7 +69,7 @@ extension View {
                 id.wrappedValue = nil
             }
         } message: {
-            Text("This entry is saved on your phone, but the server rejected it. You can retry or discard it.")
+            Text("This entry is saved on your phone. Check that its attachments are available and try again, or discard the entry.")
         }
     }
 }

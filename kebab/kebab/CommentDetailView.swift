@@ -191,6 +191,7 @@ struct CommentDetailView: View {
                     placeholder: "Add comment",
                     onSent: { content in
                         sendCommentOptimistically(content: content)
+                        return true
                     },
                     onFocus: { }
                 )

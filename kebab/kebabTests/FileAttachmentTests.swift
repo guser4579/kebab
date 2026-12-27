@@ -9,6 +9,7 @@
 import AVFoundation
 import Foundation
 import Supabase
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import kebab
@@ -180,6 +181,90 @@ struct FileAttachmentTests {
         #expect(!exists(store, file.localFilename))
         #expect(!exists(store, file.thumbnailFilename))
         #expect(store.loadAll().isEmpty)
+    }
+
+    @MainActor
+    @Test("A missing middle photo blocks the complete payload until the original order is restored")
+    func missingQueuedPhoto() throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = OutboxStore(directory: directory)
+        let images = [1, 2, 3].map { PendingImage(image: UIImage(), jpegData: Data([UInt8($0)])) }
+        let row = try store.enqueue(content: "", images: images, linkURL: nil, collectionId: nil, authorUserId: nil)
+        let middle = store.imageURL(for: row.imageFilenames[1])
+        try FileManager.default.removeItem(at: middle)
+        let reloaded = try #require(store.loadAll().first)
+        #expect(throws: OutboxPhotoError.self) { try store.loadImageDatas(for: reloaded) }
+        #expect(reloaded.id == row.id)
+        try images[1].jpegData.write(to: middle)
+        #expect(try store.loadImageDatas(for: reloaded) == images.map(\.jpegData))
+    }
+
+    @MainActor
+    @Test("Failed save removes only its own photos", arguments: ["-1.jpg", ".json"])
+    func failedSaveRollback(failingSuffix: String) throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = OutboxStore(directory: directory)
+        let photo = PendingImage(image: UIImage(), jpegData: Data([42]))
+        let existing = try store.enqueue(content: "Saved", images: [photo], linkURL: nil, collectionId: nil, authorUserId: nil)
+        let file = try stage(store)
+        let before = try Set(FileManager.default.contentsOfDirectory(atPath: directory.path))
+        var writtenPhotos: [URL] = []
+        let failing = OutboxStore(directory: directory) { data, url in
+            if url.lastPathComponent.hasSuffix(failingSuffix) { throw CocoaError(.fileWriteOutOfSpace) }
+            try data.write(to: url, options: .atomic)
+            if url.pathExtension == "jpg" { writtenPhotos.append(url) }
+        }
+        let collection = UUID()
+        let link = "https://example.org"
+        #expect(throws: CocoaError.self) {
+            try failing.enqueue(content: "", images: [photo, photo], files: [file], linkURL: link, collectionId: collection, authorUserId: nil)
+        }
+        #expect(!writtenPhotos.isEmpty)
+        for url in writtenPhotos {
+            #expect(ImageCache.shared.object(forKey: url as NSURL) == nil)
+        }
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)) == before)
+        #expect(store.loadAll().map(\.id) == [existing.id])
+        #expect(try store.loadImageDatas(for: existing) == [photo.jpegData])
+        #expect(try Data(contentsOf: store.fileURL(for: file.localFilename)) == Data("hello".utf8))
+        #expect(exists(store, file.thumbnailFilename))
+        let retry = try store.enqueue(content: "", images: [photo, photo], files: [file], linkURL: link, collectionId: collection, authorUserId: nil)
+        #expect(Set(store.loadAll().map(\.id)) == [existing.id, retry.id])
+        #expect(retry.files == [file] && retry.collectionId == collection && retry.linkURL == link)
+        #expect(try store.loadImageDatas(for: retry) == [photo.jpegData, photo.jpegData])
+    }
+
+    @MainActor
+    @Test("Composers keep the editable draft on failure and consume it on successful retry", arguments: [false, true])
+    func composerFailedSave(fullscreen: Bool) {
+        let original = "  first line\nsecond line  "
+        var draft = original
+        let text = Binding(get: { draft }, set: { draft = $0 })
+        var accepted = false
+        var sends = 0
+        var dismissals = 0
+        let submit = {
+            sends += 1
+            return accepted
+        }
+        let send: () -> Void
+        if fullscreen {
+            let composer = ComposerFullScreenView(text: text, attachedImages: .constant([]), attachedLink: .constant(nil),
+                                                  fileStager: .idle, onSend: submit, onDismiss: { dismissals += 1 })
+            send = composer.sendIfNeeded
+        } else {
+            let composer = ComposerView(text: text, maxHeight: 120, onSent: { _ in submit() })
+            send = composer.sendIfNeeded
+        }
+        send()
+        #expect(draft == original && dismissals == 0 && sends == 1)
+        draft += " edit"
+        accepted = true
+        send()
+        #expect(draft.isEmpty && sends == 2)
+        #expect(dismissals == (fullscreen ? 1 : 0))
     }
 
     @MainActor

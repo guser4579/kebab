@@ -204,6 +204,7 @@ struct EntryDetailView: View {
                             parentId: displayedRootEntry.id,
                             depth: 1
                         )
+                        return true
                     },
                     onFocus: { }
                 )

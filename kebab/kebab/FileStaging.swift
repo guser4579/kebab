@@ -119,25 +119,14 @@ final class ComposerFileStager: ObservableObject {
         files.removeAll { $0.id == id }
     }
 
-    /// Hands the ready files to a send and empties the draft.
-    func takeReady() -> [PendingFile] {
-        let ready = files.compactMap(\.pending)
-        files.removeAll()
-        tasks.removeAll()
-        return ready
+    var readyFiles: [PendingFile] {
+        files.compactMap(\.pending)
     }
 
-    /// The send couldn't be queued, so the draft keeps its files.
-    func restore(_ pending: [PendingFile]) {
-        files = pending.map { file in
-            ComposerFile(
-                id: file.id,
-                name: file.name,
-                kind: file.kind,
-                pending: file,
-                thumbnail: file.thumbnailFilename.flatMap { UIImage(contentsOfFile: store.fileURL(for: $0).path) }
-            )
-        }
+    /// The outbox now owns the staged bytes.
+    func didEnqueue() {
+        files.removeAll()
+        tasks.removeAll()
     }
 
     private func nameVideo(id: UUID, recordedOn date: Date?) {

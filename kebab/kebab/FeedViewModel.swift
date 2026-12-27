@@ -298,7 +298,7 @@ final class FeedViewModel: ObservableObject {
                     outbox.remove(pending)
                     continue
                 }
-                let imagePayloads = outbox.loadImageDatas(for: pending)
+                let imagePayloads = try outbox.loadImageDatas(for: pending)
                 if !imagePayloads.isEmpty {
                     // Staged bytes ARE the upload payload — no second
                     // decode/encode generation at flush time.
@@ -450,7 +450,7 @@ final class FeedViewModel: ObservableObject {
                 if supabase.auth.currentSession == nil { break }
                 var updated = pending
                 updated.attempts += 1
-                if updated.attempts >= 3 {
+                if error is OutboxPhotoError || updated.attempts >= 3 {
                     updated.failed = true
                 }
                 outbox.update(updated)

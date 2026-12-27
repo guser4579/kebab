@@ -228,7 +228,7 @@ struct ComposerView: View {
     @Binding var requestFocus: Bool
     /// Returning from full screen: the draft rests as one line until focused.
     @Binding var restsCollapsed: Bool
-    let onSent: (String) -> Void
+    let onSent: (String) -> Bool
     var onFocus: (() -> Void)?
     /// Present ⇒ the constrained state shows the expand affordance, which
     /// hands this draft to the full-screen composer.
@@ -251,7 +251,7 @@ struct ComposerView: View {
         attachedLink: Binding<URL?> = .constant(nil),
         requestFocus: Binding<Bool> = .constant(false),
         restsCollapsed: Binding<Bool> = .constant(false),
-        onSent: @escaping (String) -> Void,
+        onSent: @escaping (String) -> Bool,
         onFocus: (() -> Void)? = nil,
         onExpandTapped: (() -> Void)? = nil,
         onOpenLongNote: (() -> Void)? = nil,
@@ -798,7 +798,7 @@ struct ComposerView: View {
         .disabled(!hasContent || isStagingFiles)
     }
 
-    private func sendIfNeeded() {
+    func sendIfNeeded() {
         if voice.isRecording {
             voice.stop()
         }
@@ -809,8 +809,8 @@ struct ComposerView: View {
         guard !isStagingFiles,
               !trimmed.isEmpty || !attachedImages.isEmpty || hasFiles || attachedLink != nil
         else { return }
+        guard onSent(trimmed) else { return }
         suppressLayoutAnimation = true
-        onSent(trimmed)
         text = ""
         // Stays suppressed until the next focus change or fresh typing (see
         // the onChange re-arms on the body) — send state changes land

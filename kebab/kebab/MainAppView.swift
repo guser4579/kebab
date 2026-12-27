@@ -211,8 +211,8 @@ struct MainAppView: View {
     }
 
     /// One submission path for every composer state (inline and full-screen):
-    /// queue-then-flush, with draft restoration if the outbox write fails.
-    private func sendDraft(_ content: String) {
+    /// the draft stays editable until the outbox write succeeds.
+    private func sendDraft(_ content: String) -> Bool {
         // Every scope obeys the live-edge rule: at the edge the entry flows
         // in naturally; away from it the viewport is preserved and the entry
         // becomes an unseen arrival in the active scope.
@@ -220,47 +220,33 @@ struct MainAppView: View {
         // Active collection filter targets the composer: the new
         // entry lands in the filtered collection.
         let targetId = feedViewModel.activeCollectionFilter?.targetCollectionId
-        let images = composerImages
-        let files = composerFiles.takeReady()
-        let link = composerLink
+        guard let queuedId = feedViewModel.queueEntry(
+            content: content,
+            images: composerImages,
+            files: composerFiles.readyFiles,
+            linkURL: composerLink,
+            collectionId: targetId
+        ) else {
+            showTransientNotice("Couldn’t save this entry. Your draft is here to try again.")
+            return false
+        }
+        composerFiles.didEnqueue()
         composerImages = []
         composerLink = nil
-        // Queue-then-flush: the entry appears immediately with a
-        // pending mark and syncs whenever connectivity allows.
-        let queuedId = feedViewModel.queueEntry(
-            content: content,
-            images: images,
-            files: files,
-            linkURL: link,
-            collectionId: targetId
-        )
-        if let queuedId {
-            // Creating is a strong resume signal, and the committed (pending)
-            // entry is searchable immediately — offline included.
-            recentActivityStore.record(rootId: queuedId, contextEntryId: queuedId, kind: .created)
-            searchCorpusStore.rebuildIndex()
-            if !activeStore.isAtLiveEdge {
-                // Preserve the reading position: hold the new entry out of
-                // the rendered feed and surface it through the FAB count.
-                activeStore.holdOwnEntry(id: queuedId)
-            }
-            // The quick actions belong to the creation event, not to the new
-            // row's viewport position: they appear above the composer whether
-            // or not the entry itself is on screen.
-            beginPostCapture(for: queuedId)
-        } else {
-            // Outbox write failed (disk full) — restore the draft.
-            if composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                composerText = content
-            }
-            if composerImages.isEmpty {
-                composerImages = images
-            }
-            composerFiles.restore(files)
-            if composerLink == nil {
-                composerLink = link
-            }
+        // Creating is a strong resume signal, and the committed (pending)
+        // entry is searchable immediately — offline included.
+        recentActivityStore.record(rootId: queuedId, contextEntryId: queuedId, kind: .created)
+        searchCorpusStore.rebuildIndex()
+        if !activeStore.isAtLiveEdge {
+            // Preserve the reading position: hold the new entry out of
+            // the rendered feed and surface it through the FAB count.
+            activeStore.holdOwnEntry(id: queuedId)
         }
+        // The quick actions belong to the creation event, not to the new
+        // row's viewport position: they appear above the composer whether
+        // or not the entry itself is on screen.
+        beginPostCapture(for: queuedId)
+        return true
     }
 
     // MARK: - Post-capture state
@@ -1039,9 +1025,7 @@ struct MainAppView: View {
                         fileStager: composerFiles,
                         onSend: {
                             let content = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
-                            sendDraft(content)
-                            composerText = ""
-                            closeComposerFullScreen()
+                            return sendDraft(content)
                         },
                         onDismiss: {
                             closeComposerFullScreen()

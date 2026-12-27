@@ -104,7 +104,7 @@ enum EditorPrewarm {
             attachedImages: .constant([]),
             attachedLink: .constant(nil),
             fileStager: .idle,
-            onSend: {},
+            onSend: { false },
             onDismiss: {}
         ))
         host.view.frame = window.bounds

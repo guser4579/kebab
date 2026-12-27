@@ -19,9 +19,8 @@ struct ComposerFullScreenView: View {
     @Binding var attachedLink: URL?
     /// Same staged files as the inline composer.
     @ObservedObject var fileStager: ComposerFileStager
-    /// Sends the current draft — the owner reads and clears the bindings,
-    /// identical to the inline path.
-    let onSend: () -> Void
+    /// Returns true once the owner has enqueued the draft.
+    let onSend: () -> Bool
     /// Collapse back to the inline composer, draft intact.
     let onDismiss: () -> Void
 
@@ -94,6 +93,16 @@ struct ComposerFullScreenView: View {
         .ignoresSafeArea(.container, edges: [.top, .bottom])
     }
 
+    func sendIfNeeded() {
+        guard canSend, onSend() else { return }
+        text = ""
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+        onDismiss()
+    }
+
     private var header: some View {
         VStack(spacing: 0) {
             Color.clear
@@ -125,14 +134,7 @@ struct ComposerFullScreenView: View {
 
                     Spacer(minLength: 0)
 
-                    Button {
-                        guard canSend else { return }
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil
-                        )
-                        onSend()
-                    } label: {
+                    Button(action: sendIfNeeded) {
                         Icon("arrow-up")
                             .foregroundColor(
                                 canSend

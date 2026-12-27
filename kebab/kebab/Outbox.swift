@@ -50,6 +50,10 @@ struct PendingEntry: Codable, Identifiable, Equatable {
     var authorUserId: UUID? = nil
 }
 
+enum OutboxPhotoError: Error {
+    case unreadable
+}
+
 /// File-backed outbox: one JSON per pending entry plus its image files, with
 /// attached files and their thumbnails in a `files` folder alongside.
 /// Everything survives force-quit and reboot — the durability promise is
@@ -57,6 +61,7 @@ struct PendingEntry: Codable, Identifiable, Equatable {
 nonisolated final class OutboxStore: @unchecked Sendable {
 
     private let directory: URL
+    private let writeAtomically: (Data, URL) throws -> Void
 
     private var filesDirectory: URL {
         directory.appendingPathComponent("files", isDirectory: true)
@@ -69,8 +74,9 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         )[0].appendingPathComponent("kebab-outbox", isDirectory: true))
     }
 
-    init(directory: URL) {
+    init(directory: URL, writeAtomically: @escaping (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
         self.directory = directory
+        self.writeAtomically = writeAtomically
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // Unsent private drafts (and their staged JPEGs) must not travel to
         // iCloud/Finder backups: a restore onto another device could re-post
@@ -112,26 +118,34 @@ nonisolated final class OutboxStore: @unchecked Sendable {
     func enqueue(content: String, images: [PendingImage], files: [PendingFile] = [], linkURL: String?, collectionId: UUID?, authorUserId: UUID?) throws -> PendingEntry {
         let id = UUID()
         var filenames: [String] = []
-        for (index, image) in images.enumerated() {
-            let filename = "\(id.uuidString)-\(index).jpg"
-            try image.jpegData.write(to: directory.appendingPathComponent(filename), options: .atomic)
-            filenames.append(filename)
-            // Seed the shared cache under the pending file:// URL so the
-            // pending row renders its photos straight from memory.
-            ImageCache.insert(image.image, for: imageURL(for: filename))
+        do {
+            for (index, image) in images.enumerated() {
+                let filename = "\(id.uuidString)-\(index).jpg"
+                try writeAtomically(image.jpegData, imageURL(for: filename))
+                filenames.append(filename)
+            }
+            let pending = PendingEntry(
+                id: id,
+                content: content,
+                collectionId: collectionId,
+                imageFilenames: filenames,
+                linkURL: linkURL,
+                files: files.isEmpty ? nil : files,
+                createdAt: Date(),
+                authorUserId: authorUserId
+            )
+            try persist(pending)
+            for (image, filename) in zip(images, filenames) {
+                ImageCache.insert(image.image, for: imageURL(for: filename))
+            }
+            return pending
+        } catch {
+            // These JPEGs belong to this attempt. The editable draft still owns its staged files.
+            for filename in filenames {
+                try? FileManager.default.removeItem(at: imageURL(for: filename))
+            }
+            throw error
         }
-        let pending = PendingEntry(
-            id: id,
-            content: content,
-            collectionId: collectionId,
-            imageFilenames: filenames,
-            linkURL: linkURL,
-            files: files.isEmpty ? nil : files,
-            createdAt: Date(),
-            authorUserId: authorUserId
-        )
-        try persist(pending)
-        return pending
     }
 
     func update(_ pending: PendingEntry) {
@@ -150,9 +164,12 @@ nonisolated final class OutboxStore: @unchecked Sendable {
 
     /// The staged bytes, exactly as written at enqueue — already resized and
     /// JPEG-encoded, i.e. the upload payload itself.
-    func loadImageDatas(for pending: PendingEntry) -> [Data] {
-        pending.imageFilenames.compactMap { filename in
-            try? Data(contentsOf: directory.appendingPathComponent(filename))
+    func loadImageDatas(for pending: PendingEntry) throws -> [Data] {
+        try pending.imageFilenames.map { filename in
+            guard let data = try? Data(contentsOf: imageURL(for: filename)), !data.isEmpty else {
+                throw OutboxPhotoError.unreadable
+            }
+            return data
         }
     }
 
@@ -262,7 +279,7 @@ nonisolated final class OutboxStore: @unchecked Sendable {
 
     private func persist(_ pending: PendingEntry) throws {
         let data = try encoder.encode(pending)
-        try data.write(to: jsonURL(for: pending.id), options: .atomic)
+        try writeAtomically(data, jsonURL(for: pending.id))
     }
 
     private func jsonURL(for id: UUID) -> URL {
