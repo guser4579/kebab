@@ -751,6 +751,13 @@ struct MainAppView: View {
                             searchCorpusStore?.upsert(fresh)
                         }
                         wireColdEntryHooks()
+                        feedViewModel.onReplyConfirmed = { [weak recentActivityStore, weak searchCorpusStore, weak scopeCoordinator] reply, alreadyStored in
+                            guard let rootId = reply.root_id, let parentId = reply.parent_id else { return }
+                            recentActivityStore?.record(rootId: rootId, contextEntryId: parentId, kind: .commented)
+                            searchCorpusStore?.upsert(reply)
+                            searchCorpusStore?.markStale()
+                            if alreadyStored { scopeCoordinator?.revalidateAllWarm() }
+                        }
                         feedViewModel.onCommentContentChanged = { [weak searchCorpusStore] in
                             // Comments aren't in warm stores; the corpus
                             // refetches on Search's next look.

@@ -96,8 +96,16 @@ final class FeedViewModel: ObservableObject {
     /// The signed-in user, for display-entry construction. Set at launch.
     private(set) var currentUserId: UUID?
 
+    @Published private(set) var pendingReplies: [Entry] = []
+    @Published private(set) var sendingReplyIDs: Set<UUID> = []
+    let replyConfirmed = PassthroughSubject<Entry, Never>()
+    var onReplyConfirmed: ((Entry, Bool) -> Void)?
+
     func configure(userId: UUID) {
+        guard currentUserId != userId else { return }
         currentUserId = userId
+        sendingReplyIDs.removeAll()
+        pendingReplies = outbox.loadReplies(owner: userId)
     }
 
     /// The warm copy an optimistic patch starts from — the resolver's truth
@@ -997,34 +1005,71 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    /// Persists a comment. The caller owns the optimistic thread/count state
-    /// (insert the comment locally, bump the count, THEN call this) — the
-    /// return value says whether to keep or roll back that state. `id` is
-    /// the optimistic comment's client-generated id, so the server row and
-    /// the local row are the same object.
-    @discardableResult
-    func sendComment(id: UUID? = nil, content: String, parentId: UUID, rootId: UUID, depth: Int) async -> Bool {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+    func queueReply(content: String, parentId: UUID, rootId: UUID, depth: Int) -> Bool {
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let reply = Entry(
+            id: UUID(), user_id: owner, parent_id: parentId, root_id: rootId, depth: depth,
+            content: content, created_at: Date(), pinned_at: nil, isContentHidden: false,
+            comment_count: nil, resurface_count: 0, fire_count: 0, attachments: nil,
+            collection_id: nil, collection_name: nil, collection_parent_id: nil, collection_parent_name: nil
+        )
+        do { try outbox.saveReply(reply) } catch { return false }
+        pendingReplies.append(reply)
+        deliverReply(reply, initialSend: true)
+        return true
+    }
 
-        do {
-            let session = try await supabase.auth.session
-            try await repository.insertComment(
-                id: id,
-                userId: session.user.id,
-                parentId: parentId,
-                rootId: rootId,
-                depth: depth,
-                content: trimmed
-            )
-            // No count bump here: the caller already applied it optimistically
-            // via applyCommentCountDelta before persistence — bumping again on
-            // success would double-count.
-            return true
-        } catch {
-            // Don't log the error: PostgrestError.detail can carry the comment
-            // text. The boolean return drives the caller's rollback.
-            return false
+    func retryReply(_ reply: Entry) {
+        deliverReply(reply, initialSend: false)
+    }
+
+    private func deliverReply(_ reply: Entry, initialSend: Bool) {
+        guard currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id,
+              let parentId = reply.parent_id, let rootId = reply.root_id,
+              pendingReplies.contains(where: { $0.id == reply.id }),
+              sendingReplyIDs.insert(reply.id).inserted else { return }
+        if initialSend { applyCommentCountDelta(rootId: rootId, delta: 1) }
+
+        Task {
+            defer { sendingReplyIDs.remove(reply.id) }
+            do {
+                let session = try await supabase.auth.session
+                guard session.user.id == reply.user_id else { return }
+                let confirmed: Entry
+                let alreadyStored: Bool
+                do {
+                    try await repository.insertComment(id: reply.id, userId: reply.user_id,
+                                                       parentId: parentId, rootId: rootId,
+                                                       depth: reply.depth, content: reply.content)
+                    confirmed = reply
+                    alreadyStored = false
+                } catch where Self.isDuplicateKey(error) {
+                    // A lost acknowledgement can leave a committed row behind. Verify the
+                    // original payload before retiring its local recovery record.
+                    guard let row = try await repository.fetchEntry(id: reply.id),
+                          row.id == reply.id, row.user_id == reply.user_id, row.root_id == rootId,
+                          row.parent_id == parentId, row.depth == reply.depth, row.content == reply.content
+                    else { throw error }
+                    confirmed = row
+                    alreadyStored = true
+                }
+                guard currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id else { return }
+                try outbox.removeConfirmedReply(reply)
+                pendingReplies.removeAll { $0.id == reply.id }
+                if !initialSend && !alreadyStored {
+                    applyCommentCountDelta(rootId: rootId, delta: 1)
+                } else {
+                    noteThreadChanged(rootId: rootId)
+                }
+                onReplyConfirmed?(confirmed, alreadyStored)
+                replyConfirmed.send(confirmed)
+            } catch {
+                if initialSend, currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id {
+                    applyCommentCountDelta(rootId: rootId, delta: -1)
+                }
+                // The submitted text stays on disk. Retry is explicit and reuses this ID.
+            }
         }
     }
 

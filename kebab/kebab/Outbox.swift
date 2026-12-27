@@ -110,6 +110,36 @@ nonisolated final class OutboxStore: @unchecked Sendable {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    // Reply records have their own directory. The root-entry drain never sees them.
+    private func replyDirectory(owner: UUID) -> URL {
+        directory.appendingPathComponent("replies", isDirectory: true)
+            .appendingPathComponent(owner.uuidString, isDirectory: true)
+    }
+
+    func saveReply(_ reply: Entry) throws {
+        let folder = replyDirectory(owner: reply.user_id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try writeAtomically(encoder.encode(reply), folder.appendingPathComponent("\(reply.id).json"))
+    }
+
+    func loadReplies(owner: UUID) -> [Entry] {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: replyDirectory(owner: owner), includingPropertiesForKeys: nil
+        )) ?? []
+        return files.compactMap { url -> Entry? in
+            guard let bytes = try? Data(contentsOf: url),
+                  let reply = try? decoder.decode(Entry.self, from: bytes),
+                  reply.user_id == owner, reply.parent_id != nil, reply.root_id != nil,
+                  url.lastPathComponent == "\(reply.id).json" else { return nil }
+            return reply
+        }.sorted { ($0.created_at, $0.id.uuidString) < ($1.created_at, $1.id.uuidString) }
+    }
+
+    func removeConfirmedReply(_ reply: Entry) throws {
+        try FileManager.default.removeItem(at: replyDirectory(owner: reply.user_id)
+            .appendingPathComponent("\(reply.id).json"))
+    }
+
     /// Stages pre-encoded images: attach time already produced upload-ready
     /// JPEG bytes, so send-time staging is just small file writes — no
     /// resize, no encode, no main-thread image work.

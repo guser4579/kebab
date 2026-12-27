@@ -48,7 +48,7 @@ struct CommentDetailView: View {
     /// The thread revision this screen's local state reflects — reappearing
     /// with an unchanged revision skips the refetch (see EntryDetailView).
     @State private var loadedThreadRevision: Int?
-    @State private var commentSendFailed = false
+    @State private var replySaveFailed = false
     /// Drives the arrival tint; nonzero only during the one-time animation
     /// (set → brief hold → single fade), keyed off the same initial-arrival
     /// guard as the landing scroll so it can never replay.
@@ -84,8 +84,16 @@ struct CommentDetailView: View {
         }
     }
 
+    private var savedReplies: [Entry] {
+        feedViewModel.pendingReplies.filter { $0.root_id == rootId && $0.parent_id == displayedComment.id }
+    }
+
     private var directChildren: [Entry] {
-        threadData?.directChildren(of: displayedComment.id) ?? []
+        let children = threadData?.directChildren(of: displayedComment.id) ?? []
+        guard !savedReplies.isEmpty else { return children }
+        // Until confirmation, the recovery row owns both the text and its retry action.
+        let savedIDs = Set(savedReplies.map(\.id))
+        return children.filter { !savedIDs.contains($0.id) }
     }
 
     private var rootCommentDisplayContent: String {
@@ -151,6 +159,8 @@ struct CommentDetailView: View {
                                     }
                                 }
                             }
+                            PendingReplyRows(replies: savedReplies, sending: feedViewModel.sendingReplyIDs,
+                                             retry: feedViewModel.retryReply)
                         }
                     }
                     .scrollDismissesKeyboard(.interactively)
@@ -189,9 +199,11 @@ struct CommentDetailView: View {
                     text: $composerText,
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
-                    onSent: { content in
-                        sendCommentOptimistically(content: content)
-                        return true
+                    onSent: { _ in
+                        let saved = feedViewModel.queueReply(content: composerText, parentId: displayedComment.id,
+                                                            rootId: rootId, depth: displayedComment.depth + 1)
+                        replySaveFailed = !saved
+                        return saved
                     },
                     onFocus: { }
                 )
@@ -336,10 +348,15 @@ struct CommentDetailView: View {
         .background(Style.Color.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
-        .alert("Couldn\u{2019}t send comment", isPresented: $commentSendFailed) {
+        .onReceive(feedViewModel.replyConfirmed) { reply in
+            guard reply.root_id == rootId else { return }
+            setThread(threadEntries.filter { $0.id != reply.id } + [reply])
+            markThreadCurrent()
+        }
+        .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Your comment wasn\u{2019}t saved. Check your connection and try again.")
+            Text("Your text is still in the composer. Try sending it again.")
         }
         .onAppear {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -360,7 +377,14 @@ struct CommentDetailView: View {
         // Capture the revision at fetch start: a mutation landing mid-fetch
         // leaves us stale, so the next appearance refetches.
         let revision = feedViewModel.threadRevision(rootId: rootId)
-        if let entries = await feedViewModel.loadComments(rootId: rootId) {
+        let result = await feedViewModel.loadComments(rootId: rootId)
+        guard !Task.isCancelled else { return }
+        guard revision == feedViewModel.threadRevision(rootId: rootId) else {
+            // A local confirmation overtook this fetch. Get its older siblings as well.
+            await reloadThread()
+            return
+        }
+        if let entries = result {
             // An identical thread is not re-applied: a normal open → refresh
             // must not reconstruct presentation state that is already correct.
             if !(threadData != nil && FeedViewModel.isSameThread(entries, threadEntries)) {
@@ -432,65 +456,6 @@ struct CommentDetailView: View {
                         anchorHighlightOpacity = 0
                     }
                 }
-            }
-        }
-    }
-
-    /// Local-first reply creation: the reply and every counter it affects
-    /// (this screen's reply count, the root's total across all feed scopes)
-    /// are true immediately; persistence reconciles behind by shared id.
-    private func sendCommentOptimistically(content: String) {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let optimistic = Entry(
-            id: UUID(),
-            user_id: displayedComment.user_id,
-            parent_id: displayedComment.id,
-            root_id: rootId,
-            depth: displayedComment.depth + 1,
-            content: trimmed,
-            created_at: Date(),
-            pinned_at: nil,
-            isContentHidden: false,
-            comment_count: nil,
-            resurface_count: 0,
-            fire_count: 0,
-            attachments: nil,
-            collection_id: nil,
-            collection_name: nil,
-            collection_parent_id: nil,
-            collection_parent_name: nil
-        )
-        setThread(threadEntries + [optimistic])
-        feedViewModel.applyCommentCountDelta(rootId: rootId, delta: 1)
-        markThreadCurrent()
-
-        Task {
-            let ok = await feedViewModel.sendComment(
-                id: optimistic.id,
-                content: trimmed,
-                parentId: displayedComment.id,
-                rootId: rootId,
-                depth: displayedComment.depth + 1
-            )
-            if ok {
-                // One successful comment → one activity event. Recorded on
-                // the success path (not at optimistic insert) so a rolled-
-                // back failure never leaves a phantom event.
-                recentActivityStore.record(
-                    rootId: rootId,
-                    contextEntryId: displayedComment.id,
-                    kind: .commented
-                )
-                // No thread refetch: the optimistic row shares the server
-                // row's id, so local state already IS the merged truth.
-                searchCorpusStore.markStale()
-            } else {
-                setThread(threadEntries.filter { $0.id != optimistic.id })
-                feedViewModel.applyCommentCountDelta(rootId: rootId, delta: -1)
-                markThreadCurrent()
-                commentSendFailed = true
             }
         }
     }

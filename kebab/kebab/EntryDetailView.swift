@@ -57,7 +57,7 @@ struct EntryDetailView: View {
     /// state can center itself in the space the comments would occupy.
     @State private var scrollViewportHeight: CGFloat = 0
     @State private var entryContentHeight: CGFloat = 0
-    @State private var commentSendFailed = false
+    @State private var replySaveFailed = false
     /// Drives the arrival tint; nonzero only during the one-time animation.
     @State private var arrivalHighlightOpacity: Double = 0
     @State private var hasRunArrivalHighlight = false
@@ -86,8 +86,16 @@ struct EntryDetailView: View {
         _threadData = State(initialValue: seed.isEmpty ? nil : ThreadData(entries: seed))
     }
 
+    private var savedReplies: [Entry] {
+        feedViewModel.pendingReplies.filter { $0.root_id == displayedRootEntry.id && $0.parent_id == displayedRootEntry.id }
+    }
+
     private var directChildren: [Entry] {
-        threadData?.directChildren(of: displayedRootEntry.id) ?? []
+        let children = threadData?.directChildren(of: displayedRootEntry.id) ?? []
+        guard !savedReplies.isEmpty else { return children }
+        // Until confirmation, the recovery row owns both the text and its retry action.
+        let savedIDs = Set(savedReplies.map(\.id))
+        return children.filter { !savedIDs.contains($0.id) }
     }
 
     var body: some View {
@@ -147,7 +155,7 @@ struct EntryDetailView: View {
                                     }
                                 }
                             }
-                        } else if threadData != nil {
+                        } else if threadData != nil && savedReplies.isEmpty {
                             // Gated on a resolved thread so the line never
                             // flashes while comments are still loading.
                             commentsEmptyState
@@ -158,6 +166,8 @@ struct EntryDetailView: View {
                                         - Style.Layout.feedBottomReserve
                                 ))
                         }
+                        PendingReplyRows(replies: savedReplies, sending: feedViewModel.sendingReplyIDs,
+                                         retry: feedViewModel.retryReply)
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -198,13 +208,11 @@ struct EntryDetailView: View {
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
                     requestFocus: $composerFocusRequest,
-                    onSent: { content in
-                        sendCommentOptimistically(
-                            content: content,
-                            parentId: displayedRootEntry.id,
-                            depth: 1
-                        )
-                        return true
+                    onSent: { _ in
+                        let saved = feedViewModel.queueReply(content: composerText, parentId: displayedRootEntry.id,
+                                                            rootId: displayedRootEntry.id, depth: 1)
+                        replySaveFailed = !saved
+                        return saved
                     },
                     onFocus: { }
                 )
@@ -456,10 +464,15 @@ struct EntryDetailView: View {
         .background(Style.Color.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
-        .alert("Couldn\u{2019}t send comment", isPresented: $commentSendFailed) {
+        .onReceive(feedViewModel.replyConfirmed) { reply in
+            guard reply.root_id == displayedRootEntry.id else { return }
+            setThread(threadEntries.filter { $0.id != reply.id } + [reply])
+            markThreadCurrent()
+        }
+        .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Your comment wasn\u{2019}t saved. Check your connection and try again.")
+            Text("Your text is still in the composer. Try sending it again.")
         }
         .onAppear {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -514,7 +527,14 @@ struct EntryDetailView: View {
         // A failed fetch (nil) leaves the locally seeded thread standing —
         // offline keeps the geometry it opened with. An identical thread is
         // not re-applied, so a normal open → refresh rebuilds nothing.
-        if let entries = await feedViewModel.loadComments(rootId: displayedRootEntry.id),
+        let result = await feedViewModel.loadComments(rootId: displayedRootEntry.id)
+        guard !Task.isCancelled else { return }
+        guard revision == feedViewModel.threadRevision(rootId: displayedRootEntry.id) else {
+            // A local confirmation overtook this fetch. Get its older siblings as well.
+            await reloadThread()
+            return
+        }
+        if let entries = result,
            !(threadData != nil && FeedViewModel.isSameThread(entries, threadEntries)) {
             setThread(entries)
         }
@@ -530,67 +550,6 @@ struct EntryDetailView: View {
     private func setThread(_ entries: [Entry]) {
         threadEntries = entries
         threadData = ThreadData(entries: entries)
-    }
-
-    /// Local-first comment creation: the comment and the counter exist
-    /// everywhere immediately — the thread list, this screen's counter, and
-    /// (through the count patch) every warm feed scope — while persistence
-    /// runs behind. The client-generated id makes the later authoritative
-    /// reload a clean merge, never a duplicate.
-    private func sendCommentOptimistically(content: String, parentId: UUID, depth: Int) {
-        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
-        let optimistic = Entry(
-            id: UUID(),
-            user_id: displayedRootEntry.user_id,
-            parent_id: parentId,
-            root_id: displayedRootEntry.id,
-            depth: depth,
-            content: trimmed,
-            created_at: Date(),
-            pinned_at: nil,
-            isContentHidden: false,
-            comment_count: nil,
-            resurface_count: 0,
-            fire_count: 0,
-            attachments: nil,
-            collection_id: nil,
-            collection_name: nil,
-            collection_parent_id: nil,
-            collection_parent_name: nil
-        )
-        setThread(threadEntries + [optimistic])
-        feedViewModel.applyCommentCountDelta(rootId: displayedRootEntry.id, delta: 1)
-        markThreadCurrent()
-
-        Task {
-            let ok = await feedViewModel.sendComment(
-                id: optimistic.id,
-                content: trimmed,
-                parentId: parentId,
-                rootId: displayedRootEntry.id,
-                depth: depth
-            )
-            if ok {
-                // One successful comment → one activity event. Recorded on
-                // the success path (not at optimistic insert) so a rolled-
-                // back failure never leaves a phantom event.
-                recentActivityStore.record(
-                    rootId: displayedRootEntry.id,
-                    contextEntryId: displayedRootEntry.id,
-                    kind: .commented
-                )
-                // No thread refetch: the optimistic row shares the server
-                // row's id, so local state already IS the merged truth.
-                searchCorpusStore.markStale()
-            } else {
-                setThread(threadEntries.filter { $0.id != optimistic.id })
-                feedViewModel.applyCommentCountDelta(rootId: displayedRootEntry.id, delta: -1)
-                markThreadCurrent()
-                commentSendFailed = true
-            }
-        }
     }
 
     /// Optimistic root deletion, matching the feed's behavior: the entry

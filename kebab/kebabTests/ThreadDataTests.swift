@@ -63,6 +63,37 @@ struct ThreadDataTests {
         return (rootId, entries)
     }
 
+    @Test func pendingRepliesRecoverByOwnerAndRetireIndividually() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (root, chain) = Self.chain(depth: 2)
+        let otherReply = chain[1].withContent("  more notes\nfor later  ")
+        let store = OutboxStore(directory: folder)
+        try store.saveReply(chain[0])
+        try store.saveReply(otherReply)
+
+        let reopened = OutboxStore(directory: folder)
+        #expect(reopened.loadReplies(owner: Self.user) == [chain[0], otherReply])
+        #expect(reopened.loadReplies(owner: UUID()).isEmpty)
+        #expect(reopened.loadAll().isEmpty)
+        try reopened.removeConfirmedReply(chain[0])
+        let saved = store.loadReplies(owner: Self.user)
+        #expect(saved == [otherReply])
+        let remaining = try #require(saved.first)
+        #expect(remaining.root_id == root && remaining.parent_id == chain[0].id)
+    }
+
+    @Test func replyWriteFailureLeavesExistingReplyRecoverable() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let replies = Self.chain(depth: 2).entries
+        let store = OutboxStore(directory: folder)
+        try store.saveReply(replies[0])
+        let failingStore = OutboxStore(directory: folder) { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        #expect(throws: CocoaError.self) { try failingStore.saveReply(replies[1]) }
+        #expect(store.loadReplies(owner: Self.user) == [replies[0]])
+    }
+
     // MARK: - Ancestry
 
     @Test func directChildOfRootHasNoAncestors() {
