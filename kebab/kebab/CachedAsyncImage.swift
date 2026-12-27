@@ -75,10 +75,22 @@ nonisolated enum ImageDiskCache {
         try? data.write(to: fileURL(for: remote), options: .atomic)
     }
 
+    // Order journal writes against entry deletion and sign-out without doing JPEG I/O on the UI thread.
+    private static let journalWrites = DispatchQueue(label: "kebab.journal-image-cache", qos: .utility)
+
+    static func enqueueJournalWrite(_ data: Data, for remote: URL) {
+        journalWrites.async { write(data, for: remote) }
+    }
+
+    static func remove(for remote: URL) {
+        journalWrites.sync { try? FileManager.default.removeItem(at: fileURL(for: remote)) }
+    }
+
     /// Deletes every cached image byte. Called when a session definitively
     /// ends so one account's entry/avatar imagery cannot linger on disk into
     /// the next account (the memory cache and URLCache are cleared alongside).
     static func removeAll() {
+        journalWrites.sync {} // Finish accepted writes before the session purge.
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil

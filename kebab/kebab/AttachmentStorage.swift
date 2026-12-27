@@ -7,23 +7,7 @@ import Foundation
 import UIKit
 import Supabase
 
-/// Everything attachments keep in Supabase Storage, across two buckets.
-///
-/// **Images** live in the public `entry-images` bucket. Paths are unguessable —
-/// `{userId}/{entryId}-{index}.jpg` — which is the privacy model for the public bucket:
-/// objects are only reachable with the exact URL stored on the entry. Images
-/// are resized to max 2048pt and JPEG-compressed before upload so a 48MP photo
-/// doesn't burn user bandwidth or storage quota.
-///
-/// **File originals** live in the private `entry-files` bucket, because a
-/// document can be far more sensitive than a photo. They're reached only through
-/// short-lived signed URLs, created when the user opens one.
-///
-/// **File thumbnails** (a PDF's first page, a video's poster) deliberately go in
-/// `entry-images`: the same privacy model photos already have, and they render
-/// through `CachedAsyncImage` with no signed-URL churn on every feed row. The
-/// trade-off is that a first page is reachable by anyone holding its unguessable
-/// URL, while the document itself isn't.
+/// Journal images and file originals keep stable object keys; readers sign on demand.
 final class AttachmentStorage {
 
     nonisolated static let imagesBucket = "entry-images"
@@ -38,7 +22,7 @@ final class AttachmentStorage {
     }
 
     /// Uploads already-encoded JPEG payloads sequentially (max 4 per entry)
-    /// and returns image attachments with their public URLs, in the order
+    /// and returns image attachments with their object keys, in the order
     /// given. The outbox stages bytes in exactly this format, so there is no
     /// second decode/encode (and no second lossy generation) at upload time.
     /// Safe to call again for the same entry: images that already landed on an
@@ -54,12 +38,9 @@ final class AttachmentStorage {
             } catch where Self.isDuplicateUpload(error) {
                 // Landed on an earlier attempt, before a later step failed.
             }
-            let url = try supabase.storage
-                .from(Self.imagesBucket)
-                .getPublicURL(path: path)
             attachments.append(EntryAttachment(
                 type: "image",
-                url: url.absoluteString,
+                url: path,
                 title: nil,
                 favicon_url: nil,
                 image_url: nil
@@ -111,14 +92,11 @@ final class AttachmentStorage {
         let path = Self.filePath(fileId: file.id, name: file.name, userId: userId)
         try await upload(fileURL, to: Self.filesBucket, path: path, mime: file.mime)
 
-        var thumbURL: String?
+        var thumbnailKey: String?
         if let thumbnailURL {
             let thumbPath = Self.thumbnailPath(fileId: file.id, userId: userId)
             try await upload(thumbnailURL, to: Self.imagesBucket, path: thumbPath, mime: "image/jpeg")
-            thumbURL = try supabase.storage
-                .from(Self.imagesBucket)
-                .getPublicURL(path: thumbPath)
-                .absoluteString
+            thumbnailKey = thumbPath
         }
 
         return EntryAttachment(
@@ -133,7 +111,7 @@ final class AttachmentStorage {
                 mime: file.mime,
                 size: file.size,
                 kind: file.kind.rawValue,
-                thumb_url: thumbURL,
+                thumb_url: thumbnailKey,
                 duration: file.duration,
                 page_count: file.pageCount
             )
@@ -187,20 +165,23 @@ final class AttachmentStorage {
 
     // MARK: - Cleanup
 
-    /// The objects a set of attachments owns, per bucket. Link preview images
-    /// live on remote hosts, so `storagePath(fromPublicUrl:)` returns nil for
-    /// them — nothing outside these buckets can be touched.
-    nonisolated static func objectPaths(for attachments: [EntryAttachment]) -> (images: [String], files: [String]) {
+    func imageObject(_ reference: String) -> JournalImageObject? {
+        guard let owner = supabase.auth.currentSession?.user.id else { return nil }
+        return JournalImageObject(reference: reference, storageURL: supabase.storage.configuration.url,
+                                  owner: owner.uuidString.lowercased())
+    }
+
+    static func objectPaths(for attachments: [EntryAttachment], storageURL: URL, owner: String) -> (images: [String], files: [String]) {
         var images: [String] = []
         var files: [String] = []
         for attachment in attachments {
             switch attachment.attachmentType {
             case .image:
-                if let path = storagePath(fromPublicUrl: attachment.url) { images.append(path) }
+                if let path = JournalImageObject(reference: attachment.url, storageURL: storageURL, owner: owner)?.path { images.append(path) }
             case .file:
                 guard let file = attachment.file else { continue }
                 files.append(file.path)
-                if let thumb = file.thumb_url, let path = storagePath(fromPublicUrl: thumb) {
+                if let thumb = file.thumb_url, let path = JournalImageObject(reference: thumb, storageURL: storageURL, owner: owner)?.path {
                     images.append(path)
                 }
             case .link, nil:
@@ -219,7 +200,9 @@ final class AttachmentStorage {
     /// failure here leaves an unreachable orphan rather than resurrecting content
     /// the user already deleted. Failures are logged, never thrown.
     func removeObjects(for attachments: [EntryAttachment]) async {
-        let paths = Self.objectPaths(for: attachments)
+        guard let owner = supabase.auth.currentSession?.user.id else { return }
+        let paths = Self.objectPaths(for: attachments, storageURL: supabase.storage.configuration.url, owner: owner.uuidString.lowercased())
+        for path in paths.images { imageObject(path)?.evict() }
         for path in paths.files {
             FileCache.shared.evict(path: path)
         }
@@ -247,19 +230,6 @@ final class AttachmentStorage {
             // transport error only — never entry content.
             print("Attachment cleanup failed for \(paths.count) object(s) in \(bucket):", error.localizedDescription)
         }
-    }
-
-    /// Extracts the in-bucket object path from a public URL
-    /// (`…/object/public/entry-images/<path>`). The canonical way back from a
-    /// stored attachment URL to the key Storage expects: `remove(paths:)` takes
-    /// in-bucket paths, and handing it a public URL deletes nothing while
-    /// reporting success. Lives here because this type owns the bucket and
-    /// mints the paths in the first place.
-    nonisolated static func storagePath(fromPublicUrl url: String) -> String? {
-        guard let range = url.range(of: "/object/public/\(imagesBucket)/")
-        else { return nil }
-        let raw = String(url[range.upperBound...])
-        return raw.removingPercentEncoding ?? raw
     }
 
     nonisolated static func jpegData(

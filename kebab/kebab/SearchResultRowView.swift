@@ -280,8 +280,8 @@ struct SearchResultRowView: View {
                     HStack(alignment: .top, spacing: Style.Spacing.x3) {
                         SearchSnippetView(snippet: item.snippet)
 
-                        if let thumbnail = thumbnailURL {
-                            CachedAsyncImage(url: thumbnail)
+                        if let thumbnail = thumbnailReference {
+                            JournalThumbnail(reference: thumbnail)
                                 .frame(width: 40, height: 40)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
@@ -338,10 +338,10 @@ struct SearchResultRowView: View {
         return time
     }
 
-    private var thumbnailURL: URL? {
+    private var thumbnailReference: String? {
         guard !item.entry.isContentHidden, !item.isComment else { return nil }
         if let image = item.entry.imageAttachments.first {
-            return URL(string: image.url)
+            return image.url
         }
         return nil
     }

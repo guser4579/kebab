@@ -71,7 +71,7 @@ struct AccountPageView: View {
         switch stagedAvatar {
         case .replace: return true
         case .remove: return false
-        case nil: return profileStore.avatarURL != nil
+        case nil: return profileStore.avatarReference != nil
         }
     }
 
@@ -287,8 +287,8 @@ struct AccountPageView: View {
         case .remove:
             placeholderCircle
         case nil:
-            if let url = profileStore.avatarURL {
-                CachedAsyncImage(url: url, contentMode: .fill)
+            if let reference = profileStore.avatarReference {
+                JournalThumbnail(reference: reference)
                     .frame(width: avatarSize, height: avatarSize)
                     .clipShape(Circle())
             } else {
@@ -338,7 +338,7 @@ struct AccountPageView: View {
     private func stageRemovePhoto() {
         // Removing a photo that only ever existed as a staged pick simply
         // unstages it; removing a persisted photo stages the removal.
-        if profileStore.avatarURL != nil {
+        if profileStore.avatarReference != nil {
             stagedAvatar = .remove
         } else {
             stagedAvatar = nil

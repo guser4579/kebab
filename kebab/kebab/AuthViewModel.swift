@@ -88,6 +88,7 @@ final class AuthViewModel: ObservableObject {
         ReminderStore.cancelAllDeliveryForSessionEnd()
         UserDefaults.standard.removeObject(forKey: "composer.draft.feed")
         UserDefaults.standard.removeObject(forKey: "composer.draft.feed.link")
+        JournalImageObject.cancelPendingLoads()
         ImageDiskCache.removeAll()
         ImageCache.shared.removeAllObjects()
         FileCache.shared.removeAll()
@@ -233,7 +234,8 @@ final class AuthViewModel: ObservableObject {
             .eq("user_id", value: uid)
             .execute()
             .value
-        let owned = AttachmentStorage.objectPaths(for: rows.flatMap { $0.attachments ?? [] })
+        let owned = AttachmentStorage.objectPaths(for: rows.flatMap { $0.attachments ?? [] },
+                                                storageURL: supabase.storage.configuration.url, owner: uid.uuidString.lowercased())
         paths.formUnion(owned.images)
         filePaths.formUnion(owned.files)
 
@@ -246,7 +248,7 @@ final class AuthViewModel: ObservableObject {
             .execute()
             .value
         if let avatar = profileRows.first?.avatar_url,
-           let path = ProfileRepository.storagePath(fromPublicUrl: avatar) {
+           let path = AttachmentStorage(supabase: supabase).imageObject(avatar)?.path {
             paths.insert(path)
         }
 

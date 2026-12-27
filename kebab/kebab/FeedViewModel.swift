@@ -312,16 +312,15 @@ final class FeedViewModel: ObservableObject {
                     // decode/encode generation at flush time.
                     let uploaded = try await attachmentStorage.uploadImageData(imagePayloads, entryId: pending.id, userId: session.user.id)
                     // Seed the shared image cache so the promoted row renders
-                    // the uploaded URLs straight from memory — the
-                    // file:// → https:// swap never shows a placeholder.
+                    // the uploaded object keys straight from memory.
                     // Decode happens off-main; the swap waits for it.
                     for (payload, attachment) in zip(imagePayloads, uploaded) {
-                        if let url = URL(string: attachment.url) {
+                        if let object = attachmentStorage.imageObject(attachment.url) {
                             let decoded = await Task.detached(priority: .userInitiated) {
                                 ImageDecode.downsampled(payload)
                             }.value
-                            if let decoded {
-                                ImageCache.insert(decoded, for: url)
+                            if let decoded, attachmentStorage.imageObject(attachment.url) == object {
+                                ImageCache.insert(decoded, for: object.cacheURL)
                             }
                         }
                     }
@@ -469,7 +468,7 @@ final class FeedViewModel: ObservableObject {
 
     /// The author already has these bytes, so a promoted card opens instantly and
     /// offline: originals move into the file cache, and thumbnails seed the image
-    /// cache so the file:// → https:// swap shows no placeholder.
+    /// cache under their stable object keys.
     private func adoptUploadedFiles(of pending: PendingEntry, attachments: [EntryAttachment]) {
         for (file, attachment) in zip(pending.files ?? [], attachments) {
             guard let metadata = attachment.file else { continue }
@@ -479,9 +478,9 @@ final class FeedViewModel: ObservableObject {
                 name: file.name
             )
             if let thumbnail = file.thumbnailFilename,
-               let remote = metadata.thumb_url.flatMap(URL.init(string:)),
+               let object = metadata.thumb_url.flatMap(attachmentStorage.imageObject),
                let image = UIImage(contentsOfFile: outbox.fileURL(for: thumbnail).path) {
-                ImageCache.insert(image, for: remote)
+                ImageCache.insert(image, for: object.cacheURL)
             }
         }
     }

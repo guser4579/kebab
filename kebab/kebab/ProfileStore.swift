@@ -20,7 +20,7 @@ import Supabase
 final class ProfileStore: ObservableObject {
 
     @Published private(set) var displayName: String?
-    @Published private(set) var avatarURL: URL?
+    @Published private(set) var avatarReference: String?
 
     private let repository: ProfileRepository
     private var userId: UUID?
@@ -46,10 +46,10 @@ final class ProfileStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: cacheKey),
            let cached = try? JSONDecoder().decode(CachedProfile.self, from: data) {
             displayName = cached.displayName
-            avatarURL = cached.avatarURL.flatMap(URL.init(string:))
+            avatarReference = cached.avatarURL
         } else {
             displayName = nil
-            avatarURL = nil
+            avatarReference = nil
         }
         Task { await refresh() }
     }
@@ -58,9 +58,9 @@ final class ProfileStore: ObservableObject {
     /// copy keeps rendering, next open retries).
     func refresh() async {
         guard let userId else { return }
-        guard let profile = try? await repository.fetchProfile(userId: userId) else { return }
+        guard let profile = try? await repository.fetchProfile(userId: userId), self.userId == userId else { return }
         displayName = profile.display_name
-        avatarURL = profile.avatar_url.flatMap(URL.init(string:))
+        avatarReference = profile.avatar_url
         persistCache()
     }
 
@@ -80,42 +80,44 @@ final class ProfileStore: ObservableObject {
         guard let userId else { return false }
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let newName = trimmed.isEmpty ? nil : String(trimmed.prefix(50))
-        let previousAvatarURL = avatarURL
+        let previousReference = avatarReference
 
-        var newAvatarURL = previousAvatarURL?.absoluteString
-        var uploadedURL: String?
+        var newReference = previousReference
+        var uploadedKey: String?
         do {
             switch avatarEdit {
             case .keep:
                 break
             case .replace(let image):
-                uploadedURL = try await repository.uploadAvatar(image, userId: userId)
-                newAvatarURL = uploadedURL
+                uploadedKey = try await repository.uploadAvatar(image, userId: userId)
+                newReference = uploadedKey
             case .remove:
-                newAvatarURL = nil
+                newReference = nil
             }
 
+            guard self.userId == userId else { return false }
             try await repository.upsertProfile(Profile(
                 id: userId,
                 email: email,
                 display_name: newName,
-                avatar_url: newAvatarURL
+                avatar_url: newReference
             ))
 
+            guard self.userId == userId else { return false }
             displayName = newName
-            avatarURL = newAvatarURL.flatMap(URL.init(string:))
+            avatarReference = newReference
             persistCache()
 
             // The old object is unreferenced now (replaced or removed).
-            if case .keep = avatarEdit { } else if let previousAvatarURL {
-                await repository.deleteAvatarObject(publicUrl: previousAvatarURL.absoluteString)
+            if case .keep = avatarEdit { } else if let previousReference {
+                await repository.deleteAvatarObject(reference: previousReference)
             }
             return true
         } catch {
             // If the upload landed but the row write failed, the fresh object
             // is unreferenced — clean it up so retries don't accumulate.
-            if let uploadedURL {
-                await repository.deleteAvatarObject(publicUrl: uploadedURL)
+            if let uploadedKey {
+                await repository.deleteAvatarObject(reference: uploadedKey)
             }
             return false
         }
@@ -124,7 +126,7 @@ final class ProfileStore: ObservableObject {
     private func persistCache() {
         let cached = CachedProfile(
             displayName: displayName,
-            avatarURL: avatarURL?.absoluteString
+            avatarURL: avatarReference
         )
         if let data = try? JSONEncoder().encode(cached) {
             UserDefaults.standard.set(data, forKey: cacheKey)

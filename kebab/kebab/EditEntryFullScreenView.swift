@@ -100,7 +100,7 @@ struct EditEntryFullScreenView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(entry.imageAttachments, id: \.url) { attachment in
-                                    CachedAsyncImage(url: URL(string: attachment.url))
+                                    JournalThumbnail(reference: attachment.url)
                                         .frame(width: 56, height: 56)
                                         .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }

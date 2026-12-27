@@ -22,7 +22,7 @@ nonisolated struct FileMetadata: Codable, Sendable, Equatable {
     /// `FileKind`'s raw value. Stored as a string so a kind added later still
     /// decodes in this build, as a plain file.
     let kind: String
-    /// Public `entry-images` URL of the poster or first page.
+    /// Object key or legacy public URL of the poster or first page.
     let thumb_url: String?
     /// Seconds, for video.
     let duration: Double?

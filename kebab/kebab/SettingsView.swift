@@ -390,8 +390,8 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var cardAvatar: some View {
-        if let url = profileStore.avatarURL {
-            CachedAsyncImage(url: url, contentMode: .fill)
+        if let reference = profileStore.avatarReference {
+            JournalThumbnail(reference: reference)
                 .frame(width: avatarSize, height: avatarSize)
                 .clipShape(Circle())
         } else {

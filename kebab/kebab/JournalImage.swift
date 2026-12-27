@@ -1,0 +1,139 @@
+// Journal photos, generated thumbnails and avatars share the entry-images bucket.
+import Supabase
+import SwiftUI
+
+struct JournalImageObject: Equatable {
+    let path: String
+    let cacheURL: URL
+    private let legacyURL: URL
+
+    init?(reference: String, storageURL: URL, owner: String) {
+        let publicBase = storageURL.appendingPathComponent("object/public/\(AttachmentStorage.imagesBucket)")
+        let prefix = publicBase.absoluteString + "/"
+        let key: String
+        if reference.hasPrefix(prefix) {
+            let encoded = reference.dropFirst(prefix.count).prefix { $0 != "?" && $0 != "#" }
+            guard let decoded = String(encoded).removingPercentEncoding else { return nil }
+            key = decoded
+        } else {
+            key = reference
+        }
+        let parts = key.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].lowercased() == owner.lowercased(), !parts[1].isEmpty,
+              parts[1] != ".", parts[1] != "..",
+              parts[1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) })
+        else { return nil }
+        path = key
+        legacyURL = publicBase.appendingPathComponent(key)
+        cacheURL = storageURL.appendingPathComponent("object/authenticated/\(AttachmentStorage.imagesBucket)/\(key)")
+    }
+
+    private static var loads: [URL: Task<UIImage?, Never>] = [:]
+
+    static func cancelPendingLoads() {
+        for task in loads.values { task.cancel() }
+        loads.removeAll()
+    }
+
+    func evict() {
+        Self.loads.removeValue(forKey: cacheURL)?.cancel()
+        for url in [cacheURL, legacyURL] {
+            ImageCache.shared.removeObject(forKey: url as NSURL)
+            ImageDiskCache.remove(for: url)
+            URLCache.shared.removeCachedResponse(for: URLRequest(url: url))
+        }
+    }
+
+    // Transport URLs are ephemeral. Only the stable, owner-scoped identity is cached.
+    private static let transport: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
+    func load(using client: SupabaseClient) async -> UIImage? {
+        guard AttachmentStorage(supabase: client).imageObject(path) == self else { return nil }
+        if let cached = ImageCache.shared.object(forKey: cacheURL as NSURL) { return cached }
+        if let running = Self.loads[cacheURL] { return await running.value }
+        let task = Task {
+            let image = await read(using: client)
+            if !Task.isCancelled { Self.loads[cacheURL] = nil }
+            return image
+        }
+        Self.loads[cacheURL] = task
+        return await task.value
+    }
+
+    private func read(using client: SupabaseClient) async -> UIImage? {
+        func current() -> Bool {
+            !Task.isCancelled && AttachmentStorage(supabase: client).imageObject(path) == self
+        }
+        let disk = await Task.detached(priority: .userInitiated) {
+            (ImageDiskCache.read(for: cacheURL) ?? ImageDiskCache.read(for: legacyURL)).flatMap { ImageDecode.downsampled($0) }
+        }.value
+        guard current() else { return nil }
+        if let disk {
+            ImageCache.insert(disk, for: cacheURL)
+            return disk
+        }
+        do {
+            for attempt in 0..<2 {
+                let signed = try await client.storage.from(AttachmentStorage.imagesBucket)
+                    .createSignedURL(path: path, expiresIn: AttachmentStorage.signedURLLifetime)
+                guard current() else { return nil }
+                let (bytes, response) = try await Self.transport.data(from: signed)
+                guard current(), let http = response as? HTTPURLResponse else { return nil }
+                if attempt == 0, [400, 401, 403].contains(http.statusCode) { continue }
+                guard (200..<300).contains(http.statusCode) else { return nil }
+                let decoded = await Task.detached(priority: .userInitiated) {
+                    ImageDecode.downsampled(bytes)
+                }.value
+                guard current(), let decoded else { return nil }
+                ImageDiskCache.enqueueJournalWrite(bytes, for: cacheURL)
+                ImageCache.insert(decoded, for: cacheURL)
+                return decoded
+            }
+        } catch { return nil }
+        return nil
+    }
+}
+
+struct JournalImage<Content: View>: View {
+    let reference: String
+    @ViewBuilder let content: (UIImage?) -> Content
+    @Environment(\.supabase) private var client
+    @State private var loaded: (key: URL, image: UIImage)?
+
+    var body: some View {
+        let object = client.flatMap { AttachmentStorage(supabase: $0).imageObject(reference) }
+        let local = URL(string: reference).flatMap { $0.isFileURL ? $0 : nil }
+        let key = object?.cacheURL ?? local
+        let cached = key.flatMap { ImageCache.shared.object(forKey: $0 as NSURL) }
+        content(loaded?.key == key ? loaded?.image ?? cached : cached)
+            .task(id: key) {
+                guard let key else { loaded = nil; return }
+                let image: UIImage?
+                if let object, let client {
+                    image = await object.load(using: client)
+                } else if let local {
+                    image = await CachedAsyncImage.fetch(local)
+                } else { return }
+                guard !Task.isCancelled, let image else { return }
+                loaded = (key, image)
+            }
+    }
+}
+
+struct JournalThumbnail: View {
+    let reference: String
+
+    var body: some View {
+        JournalImage(reference: reference) { image in
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Color.clear
+            }
+        }
+    }
+}

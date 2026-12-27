@@ -32,11 +32,7 @@ struct Profile: Codable, Equatable {
     }
 }
 
-/// Reads and writes the user's profile row, and manages avatar objects in
-/// storage. Avatars reuse the existing public `entry-images` bucket under the
-/// user's folder (`{userId}/avatar-{uuid}.jpg`) — same unguessable-URL privacy
-/// model and the same folder-scoped RLS policies as entry images, so no new
-/// storage infrastructure is needed.
+/// Profiles store avatar references in the same bucket as journal photos.
 final class ProfileRepository {
 
     private let supabase: SupabaseClient
@@ -77,41 +73,22 @@ final class ProfileRepository {
         _ = try await supabase.storage
             .from(AttachmentStorage.imagesBucket)
             .upload(path, data: data, options: FileOptions(contentType: "image/jpeg"))
-        return try supabase.storage
-            .from(AttachmentStorage.imagesBucket)
-            .getPublicURL(path: path)
-            .absoluteString
+        return path
     }
 
-    /// Best-effort cleanup of a replaced or removed avatar object. A failure
-    /// here never surfaces: the profile row is the source of truth and the
-    /// orphaned object is unreachable (unguessable path).
-    ///
-    /// This is garbage collection, not a privacy guarantee — the object it
-    /// drops is one the account no longer references, and the account-deletion
-    /// purge covers the *current* avatar separately and strictly. So a failure
-    /// stays non-throwing (same contract as per-entry image cleanup), but it
-    /// must not be INVISIBLE: Storage answers 200 with an empty list when RLS
-    /// filters the DELETE, so without this check a permanently no-opping
-    /// cleanup looks identical to a working one.
-    func deleteAvatarObject(publicUrl: String) async {
-        guard let path = Self.storagePath(fromPublicUrl: publicUrl) else { return }
+    /// Best-effort cleanup after a successful profile change or a failed upload adoption.
+    func deleteAvatarObject(reference: String) async {
+        guard let object = AttachmentStorage(supabase: supabase).imageObject(reference) else { return }
+        object.evict()
         do {
             let removed = try await supabase.storage
                 .from(AttachmentStorage.imagesBucket)
-                .remove(paths: [path])
+                .remove(paths: [object.path])
             if removed.isEmpty {
                 print("Avatar cleanup removed 0/1 object(s) — check the entry-images select+delete policies on storage.objects")
             }
         } catch {
             print("Avatar cleanup failed:", error.localizedDescription)
         }
-    }
-
-    /// Extracts the in-bucket object path from a public URL. Moved to
-    /// `AttachmentStorage`, which owns the bucket and mints these paths;
-    /// kept here so existing avatar/account-deletion call sites read unchanged.
-    static func storagePath(fromPublicUrl url: String) -> String? {
-        AttachmentStorage.storagePath(fromPublicUrl: url)
     }
 }

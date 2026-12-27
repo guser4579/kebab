@@ -287,8 +287,8 @@ struct FileLeadingTile: View {
         RoundedRectangle(cornerRadius: 8)
             .fill(Style.Color.separator.opacity(0.5))
             .overlay {
-                if let thumb = file.thumb_url.flatMap(URL.init(string:)) {
-                    CachedAsyncImage(url: thumb)
+                if let thumb = file.thumb_url {
+                    JournalThumbnail(reference: thumb)
                 } else {
                     Icon(FileIcon.name(forKind: file.fileKind, filename: file.name))
                         .foregroundColor(Style.Color.secondary)
@@ -319,8 +319,8 @@ struct VideoPosterCard: View {
             Rectangle()
                 .fill(Style.Color.separator)
                 .overlay {
-                    if let thumb = attachment.file?.thumb_url.flatMap(URL.init(string:)) {
-                        CachedAsyncImage(url: thumb)
+                    if let thumb = attachment.file?.thumb_url {
+                        JournalThumbnail(reference: thumb)
                     }
                 }
                 .overlay {

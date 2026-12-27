@@ -47,7 +47,7 @@ struct EntryImageStripView: View {
             Rectangle()
                 .fill(Style.Color.separator)
                 .overlay {
-                    CachedAsyncImage(url: URL(string: attachments[index].url))
+                    JournalThumbnail(reference: attachments[index].url)
                 }
                 .frame(width: cellWidth, height: cellHeight)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
@@ -91,11 +91,14 @@ private struct ImageViewerView: View {
 
             TabView(selection: $currentIndex) {
                 ForEach(Array(attachments.enumerated()), id: \.offset) { index, attachment in
-                    ZoomableImagePage(
-                        url: URL(string: attachment.url),
-                        isCurrent: index == currentIndex,
-                        onDismissDrag: handleDismissDrag
-                    )
+                    JournalImage(reference: attachment.url) { image in
+                        if let image {
+                            ZoomableImageView(image: image, isCurrent: index == currentIndex, onDismissDrag: handleDismissDrag)
+                        } else {
+                            ProgressView().tint(Style.Color.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
                     .tag(index)
                 }
             }
@@ -133,43 +136,6 @@ private struct ImageViewerView: View {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { dismiss() }
-        }
-    }
-}
-
-/// Loads one page's image through the shared cache-through fetch (the cached
-/// image is already the full 2048px upload), then hands it to the zoomable
-/// scroll view.
-private struct ZoomableImagePage: View {
-
-    let url: URL?
-    let isCurrent: Bool
-    let onDismissDrag: (DismissDragEvent) -> Void
-
-    @State private var image: UIImage?
-
-    init(url: URL?, isCurrent: Bool, onDismissDrag: @escaping (DismissDragEvent) -> Void) {
-        self.url = url
-        self.isCurrent = isCurrent
-        self.onDismissDrag = onDismissDrag
-        _image = State(initialValue: url.flatMap { ImageCache.shared.object(forKey: $0 as NSURL) })
-    }
-
-    var body: some View {
-        Group {
-            if let image {
-                ZoomableImageView(image: image, isCurrent: isCurrent, onDismissDrag: onDismissDrag)
-            } else {
-                ProgressView()
-                    .tint(Style.Color.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .task(id: url) {
-            guard let url, image == nil else { return }
-            if let loaded = await CachedAsyncImage.fetch(url) {
-                image = loaded
-            }
         }
     }
 }

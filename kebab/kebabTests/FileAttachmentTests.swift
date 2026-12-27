@@ -14,6 +14,8 @@ import Testing
 import UniformTypeIdentifiers
 @testable import kebab
 
+private let storageURL = URL(string: "https://x.supabase.co/storage/v1")!
+
 private let fileJSON = """
 {
   "type": "file",
@@ -471,7 +473,21 @@ struct FileAttachmentTests {
     func imagePathCleanup() {
         let path = AttachmentStorage.imagePath(entryId: UUID(), index: 2, userId: UUID())
         let url = "https://x.supabase.co/storage/v1/object/public/entry-images/\(path)"
-        #expect(AttachmentStorage.storagePath(fromPublicUrl: url) == path)
+        let owner = String(path.split(separator: "/")[0])
+        let key = JournalImageObject(reference: path, storageURL: storageURL, owner: owner)
+        #expect(key?.path == path)
+        #expect(JournalImageObject(reference: url, storageURL: storageURL, owner: owner) == key)
+        #expect(JournalImageObject(reference: url, storageURL: storageURL, owner: "other") == nil)
+        #expect(JournalImageObject(reference: url, storageURL: URL(string: "https://other.invalid/storage/v1")!, owner: owner) == nil)
+    }
+
+    @Test("Legacy photos keep their original case-sensitive storage key")
+    func legacyPhotoKey() {
+        let owner = UUID()
+        let key = "\(owner.uuidString)/\(UUID().uuidString).jpg"
+        let url = storageURL.appendingPathComponent("object/public/entry-images/\(key)")
+        #expect(JournalImageObject(reference: url.absoluteString, storageURL: storageURL,
+                                   owner: owner.uuidString.lowercased())?.path == key)
     }
 
     @Test("A duplicate image upload counts as success, and nothing else does")
@@ -619,7 +635,7 @@ struct FileAttachmentTests {
             title: nil, favicon_url: nil, image_url: nil
         )
         let link = EntryAttachment(type: "link", url: "https://example.com/a.pdf", title: nil, favicon_url: nil, image_url: nil)
-        let paths = AttachmentStorage.objectPaths(for: [image, link, try decodeFile()])
+        let paths = AttachmentStorage.objectPaths(for: [image, link, try decodeFile()], storageURL: storageURL, owner: "uid")
         #expect(paths.images == ["uid/photo.jpg", "uid/abc-thumb.jpg"])
         #expect(paths.files == ["uid/abc.pdf"])
     }
@@ -630,7 +646,7 @@ struct FileAttachmentTests {
             type: "file", url: "uid/a.zip", title: nil, favicon_url: nil, image_url: nil,
             file: FileMetadata(path: "uid/a.zip", name: "a.zip", mime: "application/zip", size: 1, kind: "file", thumb_url: nil, duration: nil, page_count: nil)
         )
-        let paths = AttachmentStorage.objectPaths(for: [attachment])
+        let paths = AttachmentStorage.objectPaths(for: [attachment], storageURL: storageURL, owner: "uid")
         #expect(paths.images.isEmpty)
         #expect(paths.files == ["uid/a.zip"])
     }
