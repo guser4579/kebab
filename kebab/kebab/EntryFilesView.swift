@@ -53,7 +53,15 @@ final class FileOpener: ObservableObject {
     /// Non-nil presents Quick Look.
     @Published var previewURL: URL?
 
-    private var isOpening = false
+    private var requestID: UUID?
+    private var request: Task<Void, Never>?
+
+    func cancelPending() {
+        requestID = nil
+        request?.cancel()
+        request = nil
+        progress = nil
+    }
 
     private func localURL(for attachment: EntryAttachment) -> URL? {
         guard let file = attachment.file else { return nil }
@@ -73,45 +81,56 @@ final class FileOpener: ObservableObject {
     }
 
     func openDocument(_ attachment: EntryAttachment, storage: AttachmentStorage?, onFailure: @escaping (String) -> Void) {
-        guard !isOpening, let file = attachment.file else { return }
+        guard requestID == nil, let file = attachment.file else { return }
         if let local = localURL(for: attachment) {
             previewURL = file.path.isEmpty ? Self.named(local, as: file.name) : local
             return
         }
-        guard let storage else { return }
-        isOpening = true
-        progress = 0
-        Task {
-            defer {
-                isOpening = false
-                progress = nil
-            }
-            do {
-                let signed = try await storage.signedURL(forPath: file.path)
-                let temporary = try await FileDownload.run(from: signed) { [weak self] fraction in
-                    self?.progress = fraction
-                }
-                previewURL = try FileCache.shared.adopt(temporary, path: file.path, name: file.name)
-            } catch {
-                onFailure("Couldn\u{2019}t open that file. Try again.")
-            }
-        }
+        openRemote(file, storage: storage, video: false, onFailure: onFailure)
     }
 
     func playVideo(_ attachment: EntryAttachment, storage: AttachmentStorage?, onFailure: @escaping (String) -> Void) {
-        guard !isOpening, let file = attachment.file else { return }
+        guard requestID == nil, let file = attachment.file else { return }
         if let local = localURL(for: attachment) {
             VideoPresenter.present(local, title: file.name)
             return
         }
-        guard let storage else { return }
-        isOpening = true
-        Task {
-            defer { isOpening = false }
+        openRemote(file, storage: storage, video: true, onFailure: onFailure)
+    }
+
+    private func openRemote(_ file: FileMetadata, storage: AttachmentStorage?, video: Bool,
+                            onFailure: @escaping (String) -> Void) {
+        guard let storage, let owner = storage.currentUserID else { return }
+        let id = UUID()
+        requestID = id
+        if !video { progress = 0 }
+
+        func isCurrent() -> Bool { requestID == id && storage.currentUserID == owner }
+        request = Task {
+            defer {
+                if requestID == id {
+                    requestID = nil
+                    request = nil
+                    progress = nil
+                }
+            }
             do {
-                VideoPresenter.present(try await storage.signedURL(forPath: file.path), title: file.name)
+                guard isCurrent() else { return }
+                let signed = try await storage.signedURL(forPath: file.path)
+                guard isCurrent() else { return }
+                if video {
+                    VideoPresenter.present(signed, title: file.name)
+                    return
+                }
+                let temporary = try await FileDownload.run(from: signed) { fraction in
+                    if isCurrent() { self.progress = fraction }
+                }
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                guard isCurrent() else { return }
+                previewURL = try FileCache.shared.adopt(temporary, path: file.path, name: file.name)
             } catch {
-                onFailure("Couldn\u{2019}t play that video. Try again.")
+                guard isCurrent() else { return }
+                onFailure(video ? "Couldn’t play that video. Try again." : "Couldn’t open that file. Try again.")
             }
         }
     }
@@ -164,9 +183,17 @@ private final class FileDownload: NSObject, URLSessionDownloadDelegate, @uncheck
         let download = FileDownload(onProgress: onProgress)
         let session = URLSession(configuration: .ephemeral, delegate: download, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        return try await withCheckedThrowingContinuation { continuation in
-            download.continuation = continuation
-            session.downloadTask(with: url).resume()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                download.continuation = continuation
+                let task = session.downloadTask(with: url)
+                task.resume()
+                // Cancellation can arrive before the session has registered its task.
+                if Task.isCancelled { task.cancel() }
+            }
+        } onCancel: {
+            // This session owns only this transfer.
+            session.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
         }
     }
 
@@ -232,6 +259,7 @@ struct FileCardView: View {
             }
             .buttonStyle(.plain)
             .quickLookPreview($opener.previewURL)
+            .onDisappear { opener.cancelPending() }
         }
     }
 
@@ -350,6 +378,7 @@ struct VideoPosterCard: View {
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
         .buttonStyle(.plain)
+        .onDisappear { opener.cancelPending() }
         .accessibilityLabel("Play \(attachment.file?.name ?? "video")")
     }
 }

@@ -16,6 +16,7 @@ final class AttachmentStorage {
     nonisolated static let signedURLLifetime = 3600
 
     private let supabase: SupabaseClient
+    var currentUserID: UUID? { supabase.auth.currentSession?.user.id }
 
     init(supabase: SupabaseClient) {
         self.supabase = supabase
