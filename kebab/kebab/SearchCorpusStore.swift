@@ -31,6 +31,7 @@ final class SearchCorpusStore: ObservableObject {
     private let supabase: SupabaseClient
     private var userId: UUID?
     private var isStale = true
+    private var refreshGeneration = UUID()
     private var isRefreshing = false
     private var lastRefreshAt: Date?
     /// Quiet revalidation cadence when nothing marked the corpus stale.
@@ -73,6 +74,9 @@ final class SearchCorpusStore: ObservableObject {
     func configure(userId: UUID) {
         guard self.userId != userId else { return }
         self.userId = userId
+        refreshGeneration = UUID()
+        isRefreshing = false
+        lastRefreshAt = nil
         isStale = true
         // The whole-corpus snapshot decodes off-main; adoption hops back to
         // the main actor when it's ready. Launch never blocks on this.
@@ -102,19 +106,22 @@ final class SearchCorpusStore: ObservableObject {
     func refreshIfNeeded() async {
         // The cached corpus must finish adopting first — otherwise a refresh
         // could compare against (and briefly present) an empty mirror.
+        let generation = refreshGeneration
         await cacheLoad?.value
-        guard userId != nil, !isRefreshing else { return }
+        guard generation == refreshGeneration, userId != nil, !isRefreshing else { return }
         let overdue = lastRefreshAt.map {
             Date().timeIntervalSince($0) > Self.refreshInterval
         } ?? true
         guard isStale || overdue else { return }
         isRefreshing = true
-        defer { isRefreshing = false }
+        defer {
+            if generation == refreshGeneration { isRefreshing = false }
+        }
 
         do {
             // Both orderings are TOTAL (a tiebreaker after the sort key), so
             // rows can't shuffle between pages and get skipped or duplicated.
-            async let fetchedEntries: [Entry] = fetchAllPages { from, to in
+            async let fetchedEntries: [Entry] = fetchAllPages(generation: generation) { from, to in
                 try await supabase
                     .from("entries")
                     .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
@@ -124,7 +131,7 @@ final class SearchCorpusStore: ObservableObject {
                     .execute()
                     .value
             }
-            async let fetchedMemberships: [MembershipRow] = fetchAllPages { from, to in
+            async let fetchedMemberships: [MembershipRow] = fetchAllPages(generation: generation) { from, to in
                 try await supabase
                     .from("collection_entries")
                     .select("entry_id,collection_id")
@@ -136,6 +143,7 @@ final class SearchCorpusStore: ObservableObject {
             }
 
             let (freshEntries, memberships) = try await (fetchedEntries, fetchedMemberships)
+            guard generation == refreshGeneration else { return }
             let membershipMap = Dictionary(
                 memberships.map { ($0.entry_id, $0.collection_id) },
                 uniquingKeysWith: { first, _ in first }
@@ -161,11 +169,13 @@ final class SearchCorpusStore: ObservableObject {
     /// data" or "the server clipped this request", which a `count < pageSize`
     /// test would get wrong in the second case.
     private func fetchAllPages<T: Decodable & Sendable>(
+        generation: UUID,
         _ page: (_ from: Int, _ to: Int) async throws -> [T]
     ) async throws -> [T] {
         var all: [T] = []
         var offset = 0
         for _ in 0..<Self.corpusMaxPages {
+            guard generation == refreshGeneration else { throw CancellationError() }
             let rows = try await page(offset, offset + Self.corpusPageSize - 1)
             guard !rows.isEmpty else { return all }
             all.append(contentsOf: rows)
