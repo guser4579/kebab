@@ -13,6 +13,17 @@ struct AccountPurgeTests {
         Set(names.map { "\(uid)/\($0)" })
     }
 
+    @Test("Only the deleting account's reference folders enter the storage inventory")
+    func referenceFoldersPreserveOwnerAndCase() {
+        let owner = UUID()
+        for folder in [owner.uuidString, owner.uuidString.lowercased()] {
+            #expect(AuthViewModel.ownerFolder(for: "\(folder)/fixture.pdf", userId: owner) == folder)
+        }
+        for reference in ["\(UUID().uuidString)/fixture.pdf", "fixture.pdf", "\(owner)/", "\(owner)/../other/file"] {
+            #expect(AuthViewModel.ownerFolder(for: reference, userId: owner) == nil)
+        }
+    }
+
     @Test("Nothing left in the bucket is a clean purge")
     func everythingAbsentPasses() {
         let targeted = paths(["a.jpg", "b.jpg", "c.jpg"])

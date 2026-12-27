@@ -174,15 +174,12 @@ final class AuthViewModel: ObservableObject {
             )
         }
 
-        // 1. Physically remove the user's own uploaded images (entry photos +
-        //    avatar, all under entry-images/{uid}/). Ownership is enforced
-        //    twice: every path is derived from the user's own rows, and the
-        //    bucket's folder-scoped DELETE policy rejects anything outside
-        //    {uid}/, so this can never touch another account's files.
+        // 1. Remove media under the owner's folders while Storage access is available.
         try await purgeUserStorageObjects(userId: uid)
 
         // 2. Server-side teardown: entries, collections, memberships, any
         //    straggler storage metadata rows, profile, and the auth user.
+        guard supabase.auth.currentSession?.user.id == uid else { throw CancellationError() }
         try await supabase.rpc("delete_account").execute()
 
         // 3. ProfileStore caches each account's display name + avatar URL under
@@ -199,26 +196,8 @@ final class AuthViewModel: ObservableObject {
         handleSessionEnded()
     }
 
-    /// Deletes every Storage object the user owns, by the URLs the account
-    /// actually references (entry image attachments + the current avatar) —
-    /// the only URLs that could have been shared or persisted anywhere. Uses
-    /// the Storage API `remove`, which deletes the underlying bytes (not just
-    /// the metadata row). Throws on a real transport/permission failure so the
-    /// caller aborts the account deletion and the user can retry.
-    ///
-    /// THE GATE IS ABSENCE, NOT THE REMOVAL COUNT. Storage answers 200 with a
-    /// short (often empty) list whenever the DELETE affected fewer rows than
-    /// asked — because RLS filtered it, OR simply because the object was
-    /// already gone. Those two look identical in the response and mean opposite
-    /// things, so the count cannot be the gate: trusting it either waves
-    /// through a purge that removed nothing (the bug this call had for its
-    /// whole life) or wedges a retry forever after a partial success.
-    ///
-    /// So removal is attempted, and then every targeted path is checked against
-    /// what is actually still in the bucket. Already-absent counts as purged;
-    /// still-present is the only failure. Teardown proceeds only when the
-    /// targeted set is confirmed empty, which keeps the privacy contract exact
-    /// AND makes the whole operation safely retryable after partial success.
+    /// Combine entry and avatar references with Storage's inventory of the owner's
+    /// folders. An interrupted upload can leave an object without a database reference.
     private func purgeUserStorageObjects(userId uid: UUID) async throws {
         struct AttachmentsRow: Decodable { let attachments: [EntryAttachment]? }
         struct AvatarRow: Decodable { let avatar_url: String? }
@@ -228,16 +207,25 @@ final class AuthViewModel: ObservableObject {
 
         // Stored attachments across all of the user's entries (RLS scopes the
         // select to user_id = auth.uid(), so this is the user's own content).
-        let rows: [AttachmentsRow] = try await supabase
-            .from("entries")
-            .select("attachments")
-            .eq("user_id", value: uid)
-            .execute()
-            .value
-        let owned = AttachmentStorage.objectPaths(for: rows.flatMap { $0.attachments ?? [] },
-                                                storageURL: supabase.storage.configuration.url, owner: uid.uuidString.lowercased())
-        paths.formUnion(owned.images)
-        filePaths.formUnion(owned.files)
+        let owner = uid.uuidString.lowercased()
+        var offset = 0
+        let pageSize = 1000
+        while true {
+            let rows: [AttachmentsRow] = try await supabase
+                .from("entries")
+                .select("attachments")
+                .eq("user_id", value: uid)
+                .order("id", ascending: true)
+                .range(from: offset, to: offset + pageSize - 1)
+                .execute()
+                .value
+            guard !rows.isEmpty else { break }
+            let owned = AttachmentStorage.objectPaths(for: rows.flatMap { $0.attachments ?? [] },
+                                                      storageURL: supabase.storage.configuration.url, owner: owner)
+            paths.formUnion(owned.images)
+            filePaths.formUnion(owned.files)
+            offset += rows.count
+        }
 
         // The current avatar object (avatars share the entry-images bucket).
         let profileRows: [AvatarRow] = try await supabase
@@ -252,91 +240,92 @@ final class AuthViewModel: ObservableObject {
             paths.insert(path)
         }
 
-        try await purge(paths, from: AttachmentStorage.imagesBucket)
-        try await purge(filePaths, from: AttachmentStorage.filesBucket)
+        let buckets = [(AttachmentStorage.imagesBucket, paths), (AttachmentStorage.filesBucket, filePaths)]
+        // Include the original casing of historical references as well as both upload conventions.
+        var folders: Set<String> = [owner, uid.uuidString]
+        for (_, references) in buckets {
+            folders.formUnion(references.compactMap { Self.ownerFolder(for: $0, userId: uid) })
+        }
+
+        var targets: [String: Set<String>] = [:]
+        for (bucket, references) in buckets {
+            let owned = references.filter { Self.ownerFolder(for: $0, userId: uid) != nil }
+            let listed = try await listedObjects(in: folders, bucket: bucket)
+            let paths = owned.union(listed)
+            targets[bucket] = paths
+            try await removeForPurge(paths, from: bucket, owner: uid)
+        }
+
+        // Re-list both inventories after all removal batches. This also catches objects
+        // that appeared during cleanup and were absent from the initial inventory.
+        for (bucket, targeted) in targets {
+            let remaining = try await listedObjects(in: folders, bucket: bucket)
+            guard remaining.isEmpty else {
+                let survivors = Self.stillPresent(targeted: targeted, presentInBucket: remaining)
+                print("Account storage purge: \(survivors.count) targeted and \(remaining.count - survivors.count) newly listed object(s) remain")
+                throw NSError(
+                    domain: "Kebab.DeleteAccount",
+                    code: 2,
+                    userInfo: [NSLocalizedDescriptionKey:
+                        "Couldn’t remove your uploaded files, so your account wasn’t deleted. Please try again."]
+                )
+            }
+        }
     }
 
-    private func purge(_ paths: Set<String>, from bucket: String) async throws {
-        guard !paths.isEmpty else { return }
+    /// Entry references use a single filename beneath the owner's UUID. The folder
+    /// spelling is part of the storage key, including for legacy uppercase UUIDs.
+    nonisolated static func ownerFolder(for reference: String, userId: UUID) -> String? {
+        let parts = reference.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, UUID(uuidString: String(parts[0])) == userId,
+              !parts[1].isEmpty, parts[1] != ".", parts[1] != ".." else { return nil }
+        return String(parts[0])
+    }
 
-        // Remove in bounded batches so a large account doesn't send one huge
-        // request. A batch that errors is NOT fatal on its own: the objects it
-        // targeted may already be gone from an earlier attempt, and the
-        // verification below is what actually decides.
+    private func removeForPurge(_ paths: Set<String>, from bucket: String, owner: UUID) async throws {
         let all = Array(paths)
-        var index = 0
-        var aBatchErrored = false
-        while index < all.count {
-            let batch = Array(all[index..<min(index + 100, all.count)])
+        for start in stride(from: 0, to: all.count, by: 100) {
+            guard supabase.auth.currentSession?.user.id == owner else { throw CancellationError() }
+            let batch = Array(all[start..<min(start + 100, all.count)])
             do {
-                _ = try await supabase.storage
-                    .from(bucket)
-                    .remove(paths: batch)
+                _ = try await supabase.storage.from(bucket).remove(paths: batch)
             } catch {
-                aBatchErrored = true
+                // A retry may already have removed these objects. The final listing decides.
+                print("Account storage purge: could not confirm removal of a batch of \(batch.count)")
             }
-            index += 100
-        }
-
-        // The gate. A listing failure throws out of here, which is correct:
-        // absence that cannot be confirmed must never be assumed.
-        let stillPresent = try await presentObjects(among: paths, in: bucket)
-        guard stillPresent.isEmpty else {
-            // Counts and status only — never a path (the first segment is the
-            // user id), never content.
-            print("Account storage purge: \(all.count) targeted, \(stillPresent.count) still present\(aBatchErrored ? " (a removal batch also errored)" : "") — aborting account deletion")
-            throw NSError(
-                domain: "Kebab.DeleteAccount",
-                code: 2,
-                userInfo: [NSLocalizedDescriptionKey:
-                    "Couldn\u{2019}t remove your uploaded files, so your account wasn\u{2019}t deleted. Please try again."]
-            )
         }
     }
 
-    /// Which of `paths` are STILL in the bucket.
-    ///
-    /// Uses the Storage list API — a POST that queries `storage.objects`
-    /// directly. That matters twice over: it is the authoritative record
-    /// (rather than a claim about what a DELETE affected), and it cannot be
-    /// answered from Cloudflare's cache. A public object URL can keep serving a
-    /// deleted object for its full `max-age=3600`, so verifying absence that
-    /// way would report freshly purged files as still present and wedge exactly
-    /// the retry this design exists to allow.
-    ///
-    /// Every path this purge targets is `{uid}/{file}` — entry images and
-    /// avatars both upload into the user's own folder — so in practice this is
-    /// one folder listing; deriving the folder set keeps it correct if that
-    /// ever changes. RLS scopes the listing to the caller's own folder anyway.
-    private func presentObjects(among paths: Set<String>, in bucket: String) async throws -> Set<String> {
-        let folders = Set(
-            paths.map { $0.split(separator: "/").dropLast().joined(separator: "/") }
-        ).filter { !$0.isEmpty }
-
-        var present: Set<String> = []
-        for folder in folders {
-            let pageSize = 100
+    /// Storage lists direct children. A folder has a nil id; descend only from
+    /// owner roots and preserve the case of every returned object key.
+    private func listedObjects(in roots: Set<String>, bucket: String) async throws -> Set<String> {
+        var folders = Array(roots)
+        var objects: Set<String> = []
+        while let folder = folders.popLast() {
             var offset = 0
-            // Page: a folder can hold more objects than one listing returns.
             while true {
-                let page = try await supabase.storage
-                    .from(bucket)
-                    .list(
-                        path: folder,
-                        options: SearchOptions(limit: pageSize, offset: offset)
-                    )
-                for object in page {
-                    present.insert("\(folder)/\(object.name)")
+                let page = try await supabase.storage.from(bucket).list(
+                    path: folder,
+                    options: SearchOptions(limit: 100, offset: offset, sortBy: SortBy(column: "name", order: "asc"))
+                )
+                guard !page.isEmpty else { break }
+                for child in page {
+                    guard !child.name.isEmpty, child.name != ".", child.name != "..",
+                          !child.name.contains("/") else { throw URLError(.cannotParseResponse) }
+                    let path = "\(folder)/\(child.name)"
+                    if child.id == nil {
+                        folders.append(path)
+                    } else {
+                        objects.insert(path)
+                    }
                 }
-                if page.count < pageSize { break }
-                offset += pageSize
+                offset += page.count
             }
         }
-        return Self.stillPresent(targeted: paths, presentInBucket: present)
+        return objects
     }
 
-    /// The purge's decision rule, isolated from the network so it can be
-    /// pinned by tests: of everything we targeted, what is still there?
+    /// Of the remaining objects, which were in the original removal batch?
     /// Anything targeted but absent has been successfully purged — whether by
     /// this attempt or an earlier one — and must not block teardown.
     nonisolated static func stillPresent(
