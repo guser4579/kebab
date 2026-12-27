@@ -28,8 +28,8 @@ final class VoiceTranscriber: ObservableObject {
     /// shows a brief alert.
     @Published var startFailed = false
 
-    /// Full transcript of the current session, called on every partial result.
-    var onTranscript: ((String) -> Void)?
+    private var sessionID: UUID?
+    var isActive: Bool { sessionID != nil }
 
     private let audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -37,16 +37,26 @@ final class VoiceTranscriber: ObservableObject {
 
     // MARK: - Toggle
 
-    func start() async {
-        guard !isRecording else { return }
+    func start(onTranscript: @escaping (String) -> Void) {
+        guard !isActive else { return }
+        let id = UUID()
+        sessionID = id
+        Task { await beginSession(id, onTranscript: onTranscript) }
+    }
 
-        guard await requestPermissions() else {
+    private func beginSession(_ id: UUID, onTranscript: @escaping (String) -> Void) async {
+        guard sessionID == id else { return }
+        let permitted = await requestPermissions(for: id)
+        guard sessionID == id else { return }
+        guard permitted else {
+            sessionID = nil
             permissionDenied = true
             return
         }
 
         let recognizer = SFSpeechRecognizer()
         guard let recognizer, recognizer.isAvailable else {
+            sessionID = nil
             startFailed = true
             return
         }
@@ -75,47 +85,43 @@ final class VoiceTranscriber: ObservableObject {
 
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.sessionID == id else { return }
                     if let result {
-                        self.onTranscript?(result.bestTranscription.formattedString)
+                        onTranscript(result.bestTranscription.formattedString)
                     }
-                    if error != nil || result?.isFinal == true {
-                        self.teardown()
+                    if self.sessionID == id, error != nil || result?.isFinal == true {
+                        self.stop()
                     }
                 }
             }
         } catch {
             print("Voice transcription failed to start:", error)
             startFailed = true
-            teardown()
+            stop()
         }
     }
 
     func stop() {
-        guard isRecording else { return }
-        // endAudio lets the recognizer finalize; teardown runs on the final
-        // result (or immediately below if the task already ended).
-        recognitionRequest?.endAudio()
-        teardown()
-    }
-
-    private func teardown() {
+        // Invalidate before ending audio or cancelling, which can deliver a final callback.
+        sessionID = nil
+        guard let recognitionRequest else { return } // Still awaiting permission.
+        recognitionRequest.endAudio()
         if audioEngine.isRunning {
             audioEngine.stop()
         }
         audioEngine.inputNode.removeTap(onBus: 0)
         recognitionTask?.cancel()
         recognitionTask = nil
-        recognitionRequest = nil
+        self.recognitionRequest = nil
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     // MARK: - Permissions
 
-    private func requestPermissions() async -> Bool {
+    private func requestPermissions(for id: UUID) async -> Bool {
         let micGranted = await AVAudioApplication.requestRecordPermission()
-        guard micGranted else { return false }
+        guard micGranted, sessionID == id else { return false }
 
         let speechStatus = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in

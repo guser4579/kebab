@@ -66,6 +66,7 @@ private struct GrowingTextView: UIViewRepresentable {
     let leadingInset: CGFloat
     let trailingInset: CGFloat
     var onFocus: (() -> Void)?
+    let onUserEdit: () -> Void
     /// Fires when the content height crosses the max-inline-height boundary
     /// (the composer's constrained state).
     var onConstrainedChange: ((Bool) -> Void)?
@@ -194,6 +195,7 @@ private struct GrowingTextView: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            parent.onUserEdit()
             parent.text = textView.text ?? ""
         }
 
@@ -286,9 +288,6 @@ struct ComposerView: View {
     /// changes must land instantly instead.
     @State private var suppressLayoutAnimation = false
     @StateObject private var voice = VoiceTranscriber()
-    /// Text present when dictation started; the streaming transcript is
-    /// appended after it so dictation never destroys typed text.
-    @State private var dictationBaseline: String = ""
     // Attachment picker presentation
     @State private var isPhotosPickerPresented = false
     @State private var isCameraPresented = false
@@ -562,6 +561,7 @@ struct ComposerView: View {
                 leadingInset: textLeadingInset,
                 trailingInset: textTrailingInset,
                 onFocus: onFocus,
+                onUserEdit: voice.stop,
                 onConstrainedChange: { isConstrained = $0 },
                 onPasteImages: allowsAttachments ? { appendPastedImages($0) } : nil,
                 // Standard iOS paste of a bare URL converges on the same
@@ -585,6 +585,7 @@ struct ComposerView: View {
 
     private var expandButton: some View {
         Button {
+            voice.stop()
             onExpandTapped?()
         } label: {
             // Outward chevrons: expand this draft into the full-screen
@@ -669,6 +670,7 @@ struct ComposerView: View {
 
     private func insertPastedText(_ string: String) {
         guard !string.isEmpty else { return }
+        voice.stop()
         text = text.isEmpty ? string : text + string
     }
 
@@ -718,6 +720,7 @@ struct ComposerView: View {
             }
             if let onOpenLongNote {
                 Button {
+                    voice.stop()
                     onOpenLongNote()
                 } label: {
                     Label("Long note", systemImage: "doc.text")
@@ -744,15 +747,13 @@ struct ComposerView: View {
     // lands in the text field after whatever was already typed.
     private var micButton: some View {
         Button {
-            if voice.isRecording {
+            if voice.isActive {
                 voice.stop()
             } else {
                 let baseline = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                dictationBaseline = baseline
-                voice.onTranscript = { transcript in
+                voice.start { transcript in
                     text = baseline.isEmpty ? transcript : baseline + " " + transcript
                 }
-                Task { await voice.start() }
             }
         } label: {
             Image(systemName: voice.isRecording ? "waveform" : "mic")
@@ -799,9 +800,7 @@ struct ComposerView: View {
     }
 
     func sendIfNeeded() {
-        if voice.isRecording {
-            voice.stop()
-        }
+        voice.stop()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Images, files or a staged link alone are sendable — text context is
         // optional. The host reads attachedImages/attachedLink itself (and
