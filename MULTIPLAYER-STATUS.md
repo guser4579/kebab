@@ -75,6 +75,8 @@ to inspect the migration digest.
   12-point gap with the keyboard hidden and visible. An outside tap
   dismissed the menu without hiding the focused keyboard.
 - The copied app URL opened the original entry on the author's simulator.
+  Blake opened the same link while viewing a nested reply. The access
+  prompt appeared without entry content and accepted the access request.
   With the REST transport disconnected, a reply survived termination,
   replayed on relaunch after connectivity returned, and reached the
   database exactly once. The hosted API contract covered nested replies

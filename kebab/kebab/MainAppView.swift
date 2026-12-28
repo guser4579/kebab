@@ -1289,18 +1289,6 @@ struct MainAppView: View {
                     }
                 }
             }
-            .sheet(item: $presentedSharedLink) { link in
-                if let repository = feedViewModel.multiplayer {
-                    SharedEntryLinkView(link: link, repository: repository, open: openMultiplayerEntry)
-                        .presentationDetents([.height(240)])
-                        .presentationDragIndicator(.hidden)
-                }
-            }
-            .task(id: scenePhase == .active ? sharedLink : nil) {
-                guard scenePhase == .active, let sharedLink else { return }
-                presentedSharedLink = sharedLink
-                self.sharedLink = nil
-            }
             .task(id: scenePhase == .active ? onboarding : nil) {
                 if scenePhase == .active { await continueOnboarding() }
             }
@@ -1385,6 +1373,19 @@ struct MainAppView: View {
                 }
             }
         }
+        }
+        // Route from the stack so a copied link can present above a pushed thread.
+        .sheet(item: $presentedSharedLink) { link in
+            if let repository = feedViewModel.multiplayer {
+                SharedEntryLinkView(link: link, repository: repository, open: openMultiplayerEntry)
+                    .presentationDetents([.height(240)])
+                    .presentationDragIndicator(.hidden)
+            }
+        }
+        .task(id: scenePhase == .active ? sharedLink : nil) {
+            guard scenePhase == .active, let sharedLink else { return }
+            presentedSharedLink = sharedLink
+            self.sharedLink = nil
         }
         // Shared collections model for every screen in this stack (including
         // pushed destinations and overlays) — the Add-to-collection picker

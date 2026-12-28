@@ -173,6 +173,12 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Kebab reference"].exists)
         XCTAssertTrue(app.buttons["Request access"].exists)
         capture("recipient-thread")
+        let reply = app.staticTexts["1 comment"].firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        tap(reply)
+        XCTAssertTrue(app.staticTexts["Avery replies"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(identifier: "By Avery").firstMatch.exists)
+        capture("recipient-nested-reply")
     }
 
     func testReplyRecoversAfterOfflineRelaunch() throws {
