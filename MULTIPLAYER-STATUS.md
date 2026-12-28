@@ -8,6 +8,66 @@ A verified existing account receives active membership and one Activity Center
 item immediately. An unregistered email receives a seven-day onboarding link
 that opens the shared entry after the recipient signs in with that verified email.
 
+## Hosted release preflight · December 28, 2026
+
+The multiplayer implementation is at `bbd5620892534dae3fe538c8843c4c9aae8c4c46`
+on `codex/multiplayer-v1`. A Git push dry run passed. The feature branch
+is local and `origin/release/1.0-readiness` remains at `a861415a1854`.
+The local authorization, API, simulator and iOS results below apply to
+that implementation. The existing `LiveHandoffTests.xcresult` confirms
+260 passed tests in 16 suites. The invite landing tests passed again during
+this preflight.
+
+| Check | Result |
+| --- | --- |
+| Production Supabase | Management API and read-only SQL access confirmed for `bjhyaqjimicxtgulvnrl` on the Free plan. PostgreSQL reports 17.6. The initial inventory found 25 policies across the public and storage schemas and three storage buckets, two public. The catalogs contain neither the CLI migration ledger nor the multiplayer context table. |
+| Production safeguards | No migrations or configuration changes applied. Captured metadata for 68 storage objects across three buckets using one read-only query. The complete hosted schema reconciliation and logical database backup are pending. Verify a private, restorable backup before applying migrations. |
+| App Store Connect | Kebab 1.0 lists 97 as its latest build and upload. Build 98 is available and has had no upload. The current source still identifies itself as build 97. |
+| Xcode archive and signing | The current worktree archived for a generic iOS device in Release. Local App Store Connect export succeeded. Strict signature verification passed with an Apple Distribution certificate. The IPA identifies itself as `com.sean.kebab`, build 97. |
+| Invite routing | Blocked on an approved HTTPS hostname and deployment access. The repository has a placeholder hostname and an Apple association template. Supabase has a localhost site URL and an empty redirect allowlist. App Store Connect supplied no Kebab website URL. |
+
+Supabase reports leaked-password protection disabled. Its built-in protection
+requires Pro or above, so the project remains on Free with the current auth
+setting. [Supabase password security](https://supabase.com/docs/guides/auth/password-security)
+
+The migration-history API returned zero versions. The hosted `entries` table
+has 14 legacy columns and four owner-only policies. PostgREST exposes
+`public` and `graphql_public` with a 1,000-row cap. Its OpenAPI document
+contains the legacy feed RPC and no multiplayer feed or sharing RPCs. The
+Auth, Realtime, security advisor and bounded logs endpoints are accessible.
+The initial security advisor reported 12 warnings.
+
+The storage inventory SHA-256 is
+`2f7f69882a0e730764dc979fc8642fe89b530210fdb9afd7d0afd7893b56126d`.
+The file holds object metadata and is stored outside Git in the private folder
+`/tmp/kebab-private-storage-preflight.m5QAoY`. Refresh the inventory before the
+first migration if production storage has changed.
+
+| Unapplied migration | SHA-256 |
+| --- | --- |
+| `20261228_multiplayer_v1.sql` | `9603d8cc5531703e0810105840dd823aafd7fd20cb3e5f1eb758f192585c1c6e` |
+| `20261229_multiplayer_direct_share.sql` | `fddb5ad1fe29d3d40bb1fddeda449112810096ce529ba7e1cc31dd6977baa307` |
+
+The local preflight used `xcodebuild archive` with the `kebab` scheme,
+`Release` configuration and `generic/platform=iOS`. It then ran
+`xcodebuild -exportArchive` with `method=app-store-connect` and
+`destination=export`. The export SHA-256 is
+`c5c1fa1ccdbbc15d68dc84e95bc3f8421652e3a75b058bbbbe7313340e436dc9`.
+The private archive, export and logs are in
+`/tmp/kebab-hosted-release-preflight.sOm53Pxw`.
+
+The remaining access inputs are an approved invite hostname and deployment
+access for the landing page and Apple association file, plus a local Supabase
+session-pooler credential or authorization to issue a temporary read-only login.
+Supabase's CLI login endpoint creates or changes a database role even for a
+read-only login. Once access is available, complete the production backup,
+schema reconciliation and hosted checks before the build 98 upload. The current
+Release build has the single-player behavior.
+
+Production rollback is currently unnecessary. Before deployment, record how
+to disable multiplayer while preserving legacy reads and writes. Prepare and
+test any database recovery on a disposable instance using the private backup.
+
 ## Run in Xcode
 
 Open `kebab/kebab.xcodeproj` in this worktree with the `kebab` Debug scheme.
