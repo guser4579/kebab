@@ -48,7 +48,7 @@ nonisolated struct ComposerPresentation: Equatable {
 extension View {
     /// Out of sight and out of reach behind a full-screen editor. It vanishes on
     /// the tap, inside that tap's slide animation, and only the return fades.
-    func hiddenBehindFullScreen(_ hidden: Bool) -> some View {
+    func hiddenBehindFullScreen(_ hidden: Bool, accessibilityCovered: Bool = false) -> some View {
         opacity(hidden ? 0 : 1)
             .animation(hidden ? nil : .easeOut(duration: 0.15), value: hidden)
             // Not allowsHitTesting: that disables the text view underneath, which
@@ -60,6 +60,7 @@ extension View {
                         .onTapGesture {}
                 }
             }
-            .accessibilityHidden(hidden)
+            .accessibilityElement(children: (hidden || accessibilityCovered) ? .ignore : .contain)
+            .accessibilityHidden(hidden || accessibilityCovered)
     }
 }

@@ -86,6 +86,10 @@ struct AllFeedEmptyStateView: View {
             }
         }
         .onAppear(perform: startLightPass)
+        .onDisappear { lightPhase = LightPass.start }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced { lightPhase = LightPass.start } else { startLightPass() }
+        }
     }
 
     // MARK: - Copy

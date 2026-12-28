@@ -96,6 +96,17 @@ extension URL {
         return self
     }
 
+    /// Automatic previews are for named websites. Local and literal-address
+    /// links stay usable as explicit taps without background metadata lookups.
+    var automaticPreviewURL: URL? {
+        guard webDestination != nil, let host = host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+              host.contains("."), !host.contains(":"),
+              !host.allSatisfy({ $0.isNumber || $0 == "." }),
+              !["localhost", "local", "internal", "home.arpa"].contains(where: { host == $0 || host.hasSuffix("." + $0) })
+        else { return nil }
+        return self
+    }
+
     /// "www.nytimes.com" → "nytimes.com"
     var rootDomainDisplay: String {
         guard let host else { return absoluteString }
@@ -104,7 +115,7 @@ extension URL {
 
     /// Best-effort favicon location — an enhancement, never a dependency.
     var faviconURL: URL? {
-        guard webDestination != nil, let host, let scheme else { return nil }
+        guard automaticPreviewURL != nil, let host, let scheme else { return nil }
         return URL(string: "\(scheme)://\(host)/favicon.ico")
     }
 }

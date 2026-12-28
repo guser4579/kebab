@@ -181,6 +181,8 @@ struct ScopeFeedView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Jump to newest entry")
+                .accessibilityValue(store.unseenCount == 0 ? "" : "\(store.unseenCount) new entries")
                 .padding(.top, 12)
                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }

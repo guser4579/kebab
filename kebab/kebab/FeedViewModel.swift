@@ -632,7 +632,7 @@ final class FeedViewModel: ObservableObject {
         existingAttachments: [EntryAttachment]
     ) async {
         guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
-              let url = URL(string: attachment.url)?.webDestination else { return }
+              let url = URL(string: attachment.url)?.automaticPreviewURL else { return }
 
         // Run title fetch and og:image extraction concurrently.
         // Title is required to proceed. Image is strictly best-effort and never blocks title persistence.

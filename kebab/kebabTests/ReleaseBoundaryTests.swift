@@ -8,6 +8,10 @@ import Testing
         let extracted = FeedViewModel.extractFirstLink(from: note)
         #expect(extracted.content == note)
         #expect(extracted.attachment?.url == "https://example.org/path?q=2")
+        for raw in ["http://localhost/note", "http://192.168.1.2/a", "https://journal.local/a", "http://[::1]/"] {
+            #expect(URL(string: raw)?.webDestination != nil)
+            #expect(URL(string: raw)?.automaticPreviewURL == nil)
+        }
         for raw in ["file:///test", "mailto:user@example.invalid", "custom:abc", "https://user:pw@example.invalid/"] {
             #expect(URL(string: raw)?.webDestination == nil)
         }

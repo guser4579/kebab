@@ -164,6 +164,7 @@ struct CollectionNavBarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var plusButton: some View {

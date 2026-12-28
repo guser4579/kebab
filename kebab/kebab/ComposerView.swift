@@ -228,6 +228,7 @@ struct ComposerView: View {
     @Binding var requestFocus: Bool
     /// Returning from full screen: the draft rests as one line until focused.
     @Binding var restsCollapsed: Bool
+    let sendLabel: String
     let onSent: (String) -> Bool
     var onFocus: (() -> Void)?
     /// Present ⇒ the constrained state shows the expand affordance, which
@@ -251,6 +252,7 @@ struct ComposerView: View {
         attachedLink: Binding<URL?> = .constant(nil),
         requestFocus: Binding<Bool> = .constant(false),
         restsCollapsed: Binding<Bool> = .constant(false),
+        sendLabel: String = "Send entry",
         onSent: @escaping (String) -> Bool,
         onFocus: (() -> Void)? = nil,
         onExpandTapped: (() -> Void)? = nil,
@@ -265,6 +267,7 @@ struct ComposerView: View {
         self._attachedLink = attachedLink
         self._requestFocus = requestFocus
         self._restsCollapsed = restsCollapsed
+        self.sendLabel = sendLabel
         self.onSent = onSent
         self.onFocus = onFocus
         self.onExpandTapped = onExpandTapped
@@ -746,10 +749,11 @@ struct ComposerView: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(voice.isRecording ? Style.Color.destructive : Style.Color.secondary)
                 .symbolEffect(.variableColor.iterative, options: .repeating, isActive: voice.isRecording)
-                .frame(width: buttonSize, height: buttonSize)
-                .contentShape(Circle())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(voice.isActive ? "Stop dictation" : "Start dictation")
     }
 
     // Send button column — width is fixed; height fills the HStack naturally.
@@ -758,7 +762,7 @@ struct ComposerView: View {
     private var sendButtonColumn: some View {
         sendButton
             .padding(.bottom, buttonInset)
-            .frame(width: buttonSize, alignment: .bottom)
+            .frame(width: 44, alignment: .bottom)
     }
 
     private var sendButton: some View {
@@ -780,8 +784,11 @@ struct ComposerView: View {
                         : Style.Color.secondary
                     )
             }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(sendLabel)
         .disabled(!hasContent || isPreparingAttachments)
     }
 

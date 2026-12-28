@@ -41,13 +41,12 @@ final class FocusingTextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil, !didRequestFocus, !Self.suppressesAutoFocus else { return }
+        guard let window, !didRequestFocus, !Self.suppressesAutoFocus else { return }
         didRequestFocus = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + EditorPrewarm.focusDelay) { [weak self] in
-            guard let self, self.window != nil else { return }
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window,
+                  window.isKeyWindow, self.isEditable, !self.isFirstResponder else { return }
             self.becomeFirstResponder()
-            let end = self.endOfDocument
-            self.selectedTextRange = self.textRange(from: end, to: end)
         }
     }
 
@@ -181,6 +180,8 @@ struct FullScreenTextEditor: UIViewRepresentable {
         tv.textContainer.lineBreakMode = .byWordWrapping
         tv.delegate = context.coordinator
         tv.text = text
+        tv.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        tv.adjustsFontForContentSizeCategory = true
         tv.tintColor = Style.Color.composerSendUIColor
         // A serious writing surface: dragging the text tracks the keyboard
         // down interactively, and alwaysBounceVertical keeps that gesture

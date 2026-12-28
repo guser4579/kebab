@@ -58,9 +58,8 @@ struct DraggableSheetModifier: ViewModifier {
                     isDismissing = true
                     withAnimation(.easeOut(duration: 0.2)) {
                         dragOffset = max(sheetHeight, 300) + bottomInset
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                        onDismiss()
+                    } completion: {
+                        if isDismissing { onDismiss() }
                     }
                 } else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {

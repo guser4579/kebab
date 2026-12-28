@@ -199,6 +199,7 @@ struct EntryDetailView: View {
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
                     requestFocus: $composerFocusRequest,
+                    sendLabel: "Send comment",
                     onSent: { _ in
                         let saved = feedViewModel.queueReply(content: composerText, parentId: displayedRootEntry.id,
                                                             rootId: displayedRootEntry.id, depth: 1)
@@ -209,13 +210,12 @@ struct EntryDetailView: View {
                 )
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil)
             }
-            .onAppear {
-                // Wait out the push transition so the focus lands after the
-                // screen has settled.
+            .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil || isAddToCollectionVisible)
+            .task {
                 if autoFocusComposer {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        composerFocusRequest = true
-                    }
+                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                    guard !Task.isCancelled, fullScreenEditEntry == nil, activeEntryMenuEntry == nil else { return }
+                    composerFocusRequest = true
                 }
             }
             .overlay(alignment: .bottom) {

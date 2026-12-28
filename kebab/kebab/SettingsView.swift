@@ -77,6 +77,8 @@ struct SettingsView: View {
                     .ignoresSafeArea()
 
                 rootPage
+                    .accessibilityElement(children: isOpen && openDetail == nil ? .contain : .ignore)
+                    .accessibilityHidden(!isOpen || openDetail != nil)
                     // Pages are transparent planes over the shared field, so
                     // root and detail tile edge-to-edge during the slide
                     // (full-width travel, not parallax) — anything less and
@@ -121,7 +123,7 @@ struct SettingsView: View {
         .onChange(of: openDetail) { _, detail in
             isDetailPresented = detail != nil
         }
-        .accessibilityHidden(legalPolicy != nil)
+        .accessibilityHidden(!isOpen || legalPolicy != nil)
         .sheet(item: $legalPolicy) { LegalPolicyView(policy: $0) }
         .alert("Delete your account?", isPresented: $isDeleteConfirmPresented) {
             Button("Delete account", role: .destructive) {
@@ -185,6 +187,8 @@ struct SettingsView: View {
             .contentShape(Rectangle())
             .offset(x: (isOpen ? detailDragOffset : 0) + (isOpen ? 0 : geometry.size.width))
             .allowsHitTesting(isOpen)
+            .accessibilityElement(children: isOpen ? .contain : .ignore)
+            .accessibilityHidden(!isOpen)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 15)
                     .onChanged { value in
@@ -328,6 +332,7 @@ struct SettingsView: View {
                     Icon("close")
                         .foregroundColor(Style.Color.primaryText)
                 }
+                .accessibilityLabel("Close settings")
             }
         }
         .padding(.horizontal, 16)

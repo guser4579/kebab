@@ -33,6 +33,7 @@ struct EntryRootActionRow: View {
                         }
                     }
                 }
+                .accessibilityLabel("Open entry")
             }
 
             if showResurface {
@@ -44,7 +45,11 @@ struct EntryRootActionRow: View {
                 } label: {
                     Icon("refresh-04")
                         .foregroundColor(Style.Color.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Resurface entry")
+                .accessibilityValue(String(entry.resurface_count))
             }
 
             Button {
@@ -53,7 +58,11 @@ struct EntryRootActionRow: View {
             } label: {
                 Icon("fire-03")
                     .foregroundColor(Style.Color.secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Fire")
+            .accessibilityValue(String(entry.fire_count))
         }
         .frame(minHeight: 24, alignment: .leading)
         .onChange(of: entry.resurface_count) {

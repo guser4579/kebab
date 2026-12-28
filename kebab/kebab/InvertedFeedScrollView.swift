@@ -38,6 +38,8 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     @ViewBuilder let row: (Item) -> Row
 
     @State private var position = ScrollPosition(idType: UUID.self)
+    @State private var lastRequestedHistoryHeight: CGFloat?
+
     private struct Thresholds: Equatable {
         var live: Bool
         var beyondScreen: Bool
@@ -65,7 +67,10 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
         } action: { old, new in
             if old.live != new.live { onLiveEdgeChange?(new.live) }
             if old.beyondScreen != new.beyondScreen { onBeyondOneScreen?(new.beyondScreen) }
-            if new.historyHeight != nil, old.historyHeight != new.historyHeight { onApproachHistoryEnd?() }
+            if lastRequestedHistoryHeight != new.historyHeight {
+                lastRequestedHistoryHeight = new.historyHeight
+                if new.historyHeight != nil { onApproachHistoryEnd?() }
+            }
         }
         .onScrollPhaseChange { _, newPhase in
             if newPhase == .interacting { onUserScroll?() }

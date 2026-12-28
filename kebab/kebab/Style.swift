@@ -30,7 +30,7 @@ enum Style {
         /// Primary text (entries + header title)
         static let primaryText = dynamic(light: "161718", dark: "F0EFEC")
         /// Secondary/meta text, icon/meta tint, composer placeholder, composer mic idle
-        static let secondary = dynamic(light: "8B8A86", dark: "84837F")
+        static let secondary = dynamic(light: "696864", dark: "84837F")
         /// Separator/divider
         static let separator = dynamic(light: "E7E5E1", dark: "232324")
         /// Composer background
@@ -40,7 +40,7 @@ enum Style {
         /// Glyph/label on top of a composerSend fill
         static let composerSendForeground = dynamic(light: "FFFFFF", dark: "111112")
         /// Link-card title text + link glyph tint — the single azure moment per screen
-        static let linkAccent = SwiftUI.Color(hex: "2AA2FF")
+        static let linkAccent = dynamic(light: "0068B4", dark: "2AA2FF")
         /// Destructive actions (e.g. delete)
         static let destructive = dynamic(light: "C42B44", dark: "FF6478")
         /// Success feedback surface (transient toasts) — pale green in light,
@@ -105,7 +105,7 @@ enum Style {
         }
         static let secondaryUIColor = UIColor { trait in
             trait.userInterfaceStyle == .light
-                ? UIColor(hex: "8B8A86")
+                ? UIColor(hex: "696864")
                 : UIColor(hex: "84837F")
         }
         static let primaryTextUIColor = UIColor { trait in
@@ -206,7 +206,8 @@ enum Style {
 
         /// UIKit twin for the UITextView-backed editors.
         static func faceUIFont(_ size: CGFloat, _ weight: FaceWeight = .regular) -> UIFont {
-            UIFont(name: weight.fontName, size: size) ?? .systemFont(ofSize: size)
+            let font = UIFont(name: weight.fontName, size: size) ?? .systemFont(ofSize: size)
+            return UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
         }
 
         static let bodyLineHeight: CGFloat = 24

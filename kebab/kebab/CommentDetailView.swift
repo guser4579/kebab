@@ -193,6 +193,7 @@ struct CommentDetailView: View {
                     text: $composerText,
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
+                    sendLabel: "Send comment",
                     onSent: { _ in
                         let saved = feedViewModel.queueReply(content: composerText, parentId: displayedComment.id,
                                                             rootId: rootId, depth: displayedComment.depth + 1)
@@ -203,6 +204,7 @@ struct CommentDetailView: View {
                 )
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil)
             }
+            .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil)
             .overlay(alignment: .bottom) {
                 if activeEntryMenuEntry != nil {
                     ZStack(alignment: .bottom) {

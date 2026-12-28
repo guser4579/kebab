@@ -35,7 +35,7 @@ struct RichLinkCardView: View {
     // Parsed image URL — nil if imageURL is absent, empty, or not a valid URL.
     private var parsedImageURL: URL? {
         guard let raw = imageURL, !raw.isEmpty else { return nil }
-        return URL(string: raw)?.webDestination
+        return URL(string: raw)?.automaticPreviewURL
     }
 
     private var displayDomain: String {

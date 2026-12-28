@@ -178,6 +178,9 @@ nonisolated enum MarkupEditing {
     /// Rewrites stored numbers so each numbered run counts up from its first
     /// number, keeping stored and displayed numbers the same.
     static func renumbered(_ state: EditState) -> EditState {
+        // A numbered prefix always ends in ". " or ") ". Ordinary typing
+        // does not need a line array or a parse of every paragraph.
+        guard state.text.utf8.contains(0x2E) || state.text.utf8.contains(0x29) else { return state }
         let lines = state.text.components(separatedBy: "\n")
         var newPrefixes: [Int: String] = [:]
         for (index, number) in Markup.displayNumbers(for: lines) {

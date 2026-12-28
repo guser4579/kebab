@@ -172,6 +172,8 @@ enum VideoPresenter {
 /// One download with progress, ending in a temporary file the caller now owns.
 private final class FileDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
 
+    // URLSession serializes delegate callbacks for this single download.
+    nonisolated(unsafe) private var lastPercentage = -1
     private let onProgress: @MainActor (Double) -> Void
     private var continuation: CheckedContinuation<URL, Error>?
 
@@ -206,6 +208,9 @@ private final class FileDownload: NSObject, URLSessionDownloadDelegate, @uncheck
     ) {
         guard totalBytesExpectedToWrite > 0 else { return }
         let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        let percentage = Int(min(1, fraction) * 100)
+        guard percentage > lastPercentage else { return }
+        lastPercentage = percentage
         let report = onProgress
         Task { @MainActor in report(fraction) }
     }

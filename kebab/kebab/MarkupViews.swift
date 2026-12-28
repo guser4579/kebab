@@ -195,6 +195,9 @@ struct MarkupBlocksView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(content)
+        .accessibilityValue(checked ? "Checked" : "Unchecked")
+        .disabled(!allowsChecklistToggle)
         .allowsHitTesting(allowsChecklistToggle)
     }
 }

@@ -683,6 +683,7 @@ struct MainAppView: View {
                             )
                             .opacity(scope == activeScope ? 1 : 0)
                             .allowsHitTesting(scope == activeScope)
+                            .accessibilityHidden(scope != activeScope || isSettingsOpen)
                         }
                         }
                     }
@@ -829,6 +830,9 @@ struct MainAppView: View {
                     }
                 }
                 .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(!isSettingsOpen)
+                .accessibilityElement(children: isSettingsOpen ? .ignore : .contain)
+                .accessibilityHidden(isSettingsOpen)
                 // The feed layer is keyboard-independent, always: the keyboard
                 // is an input surface that covers the feed, never one that
                 // resizes it. The composer floats in its own keyboard-avoiding
@@ -913,7 +917,8 @@ struct MainAppView: View {
                 )
                 .frame(maxWidth: .infinity)
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .hiddenBehindFullScreen(composerPresentation.hidesInline || fullScreenEditEntry != nil)
+                .allowsHitTesting(!isSettingsOpen)
+                .hiddenBehindFullScreen(composerPresentation.hidesInline || fullScreenEditEntry != nil, accessibilityCovered: isSettingsOpen)
 
                 // Settings layer: lives conceptually on the left side of the
                 // app. An always-mounted panel (stable node identity) that
@@ -934,6 +939,9 @@ struct MainAppView: View {
                 .compositingGroup()
                 .shadow(color: .black.opacity(isSettingsOpen ? 0.18 : 0), radius: 24, x: 8, y: 0)
                 .offset(x: (isSettingsOpen ? 0 : -geometry.size.width) + settingsDragOffset)
+                .accessibilityHidden(!isSettingsOpen)
+                .accessibilityAddTraits(isSettingsOpen ? .isModal : [])
+                .allowsHitTesting(isSettingsOpen)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 15)
                         .onChanged { value in

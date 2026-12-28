@@ -50,14 +50,20 @@ struct StickyHeaderView: View {
                     // Hamburger: settings lives on the left side of the app.
                     Icon("menu")
                         .foregroundColor(Style.Color.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Settings")
                 Spacer(minLength: 0)
                 Button {
                     onSearchTapped?()
                 } label: {
                     Icon("search")
                         .foregroundColor(Style.Color.primaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Search")
             }
             .padding(.horizontal, Style.Spacing.x4)
         }
