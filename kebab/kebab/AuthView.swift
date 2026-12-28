@@ -10,6 +10,7 @@ struct AuthView: View {
     }
 
     @ObservedObject var viewModel: AuthViewModel
+    @State private var legalPolicy: LegalPolicy?
     @State private var flow: AuthFlow = .welcome
     /// Tracks keyboard presence so bottom CTAs can sit close above the keyboard
     /// (contemporary ~12pt) while keeping a comfortable 40pt resting position
@@ -51,6 +52,8 @@ struct AuthView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .accessibilityHidden(legalPolicy != nil)
+        .sheet(item: $legalPolicy) { LegalPolicyView(policy: $0) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             withAnimation(.easeOut(duration: 0.25)) { isKeyboardVisible = true }
         }
@@ -448,17 +451,31 @@ struct AuthView: View {
     }
 
     private var legalText: some View {
-        Text("By continuing you are agreeing to the ")
-            .foregroundColor(Style.Color.secondary)
-        + Text("Terms of Service")
-            .foregroundColor(Style.Color.secondary)
-            .underline()
-        + Text(" and ")
-            .foregroundColor(Style.Color.secondary)
-        + Text("Privacy Policy")
-            .foregroundColor(Style.Color.secondary)
-            .underline()
-        + Text(".")
-            .foregroundColor(Style.Color.secondary)
+        VStack(spacing: 0) {
+            Text("By continuing you are agreeing to the")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { legalLinks }
+                VStack(spacing: 0) { legalLinks }
+            }
+        }
+        .foregroundStyle(Style.Color.primaryText)
+    }
+
+    @ViewBuilder private var legalLinks: some View {
+        legalButton(.terms)
+        Text("and")
+        legalButton(.privacy)
+    }
+
+    private func legalButton(_ policy: LegalPolicy) -> some View {
+        Button {
+            legalPolicy = policy
+        } label: {
+            Text(policy.title)
+                .underline()
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
     }
 }

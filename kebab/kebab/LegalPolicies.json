@@ -1,0 +1,82 @@
+{
+  "notice": "Draft for attorney review. The effective date is pending.",
+  "policies": {
+    "privacy": {
+      "title": "Privacy Policy",
+      "sections": [
+        {
+          "heading": "Your account and entries",
+          "paragraphs": [
+            "Kebab uses your email address to send a sign-in code and connect you to your account. If you add a display name or avatar, Kebab stores it with your profile.",
+            "Kebab uses Supabase to sign you in, sync entries, replies and collections, and store attachments such as photos, thumbnails and files. The app keeps drafts, queued saves and cached content on your device so you can keep writing offline. Queued items can upload when a connection returns."
+          ]
+        },
+        {
+          "heading": "Optional features",
+          "paragraphs": [
+            "You choose which photos or files to attach. If you take a photo in Kebab, the app requests camera access. Photos you save can be uploaded with smaller versions for previews.",
+            "When you dictate, Kebab asks for microphone and speech recognition access. It requests on-device recognition when supported. Otherwise Apple’s speech service may process audio to return a transcript. You can type instead and manage these permissions in iOS Settings.",
+            "Saving a link can cause Kebab to request a preview from the destination or a preview service. For supported X links, Kebab sends the link to its backend to retrieve post details. If you enable reminders, iOS can show notifications on your device."
+          ]
+        },
+        {
+          "heading": "Feedback",
+          "paragraphs": [
+            "When you send feedback, Kebab sends your message and app version. It also sends your account identifier, name and email address when available."
+          ]
+        },
+        {
+          "heading": "Removing your information",
+          "paragraphs": [
+            "You can request account deletion from Settings under Manage account. The app attempts to remove account media and requests deletion of the account and its associated records. Timing for backups, logs and feedback is under review."
+          ]
+        },
+        {
+          "heading": "Details awaiting attorney review",
+          "paragraphs": [
+            "Confirm the operator’s legal name, mailing address, privacy contact, effective date and how changes will be communicated. Confirm who may use Kebab, including applicable age limits.",
+            "Verify service providers and their practices, hosting regions, international transfers, legal bases, disclosures, retention periods and backup deletion. Verify security practices, diagnostic logs, analytics, tracking, advertising and any sale or sharing of information for the app and public site.",
+            "Identify applicable privacy rights, how people can make or appeal a request, how identity is verified and where complaints can be made."
+          ]
+        }
+      ]
+    },
+    "terms": {
+      "title": "Terms of Service",
+      "sections": [
+        {
+          "heading": "Using Kebab",
+          "paragraphs": [
+            "Kebab lets you keep entries, organize collections, attach files and reply to earlier entries. Use an email account you control to sign in and keep your sign-in codes private."
+          ]
+        },
+        {
+          "heading": "Content you add",
+          "paragraphs": [
+            "Only add content you have permission to use. Kebab processes entries and attachments to save, display and sync them for you. A saved link may show a preview from another service. That service controls its own content and availability."
+          ]
+        },
+        {
+          "heading": "Acceptable use",
+          "paragraphs": [
+            "Use Kebab lawfully. Do not use it to infringe someone else’s rights, interfere with the service or access another person’s account without permission."
+          ]
+        },
+        {
+          "heading": "Availability and closing your account",
+          "paragraphs": [
+            "Items saved offline may stay on your device until they sync. Keep a separate copy of material you need to retain. You can request account deletion in Settings under Manage account."
+          ]
+        },
+        {
+          "heading": "Details awaiting attorney review",
+          "paragraphs": [
+            "Confirm the contracting entity, address, contact method, effective date, eligibility and minimum age. Confirm how users accept the terms and receive notice of changes.",
+            "Confirm ownership and the scope and duration of permissions for user content, Kebab’s software license and applicable App Store terms. Confirm pricing or purchase terms, if applicable, and the process for infringement reports, suspension and termination.",
+            "Confirm governing law, dispute resolution, mandatory consumer rights and any permitted warranties, disclaimers or limits of liability."
+          ]
+        }
+      ]
+    }
+  }
+}

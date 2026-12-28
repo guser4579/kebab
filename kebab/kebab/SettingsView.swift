@@ -37,6 +37,7 @@ struct SettingsView: View {
     /// Live finger translation while dragging the open detail page back.
     @State private var detailDragOffset: CGFloat = 0
 
+    @State private var legalPolicy: LegalPolicy?
     @State private var isDeleteConfirmPresented = false
     @State private var isDeleting = false
     @State private var deleteErrorMessage: String?
@@ -120,6 +121,8 @@ struct SettingsView: View {
         .onChange(of: openDetail) { _, detail in
             isDetailPresented = detail != nil
         }
+        .accessibilityHidden(legalPolicy != nil)
+        .sheet(item: $legalPolicy) { LegalPolicyView(policy: $0) }
         .alert("Delete your account?", isPresented: $isDeleteConfirmPresented) {
             Button("Delete account", role: .destructive) {
                 Task { await handleDeleteAccount() }
@@ -440,6 +443,16 @@ struct SettingsView: View {
                 withAnimation(Self.pushTransition) {
                     openDetail = .manageAccount
                 }
+            }
+
+            rowDivider
+            navigationRow(label: LegalPolicy.privacy.title, icon: "file-01", value: nil) {
+                legalPolicy = .privacy
+            }
+
+            rowDivider
+            navigationRow(label: LegalPolicy.terms.title, icon: "file-01", value: nil) {
+                legalPolicy = .terms
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
