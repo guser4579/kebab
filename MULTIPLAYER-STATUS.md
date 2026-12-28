@@ -127,13 +127,29 @@ from Git.
 
 ## TestFlight and invite routing
 
-The owner reported TestFlight build 98 available and requested that it remain
-untouched. The visible App Store Connect record for Kebab app 6760504777
-showed build 97 as its latest upload during this work. An independently
-verifiable build 98 binary or provenance record was unavailable. The
-feature-branch Release configuration leaves multiplayer disabled. The hosted
-iPhone verification above used a signed Debug build. TestFlight and App Store
-Review received no submissions or changes.
+On December 28 the refreshed build and upload lists for Kebab app
+`6760504777` ended at build 97. Xcode then uploaded the Apple
+Distribution-signed iOS Release build 1.0 (98) to team `CPAS7LJ7Q5`
+as TestFlight Internal Only. App Store Connect reports the upload
+**Complete** and the build **Ready to Test**, assigned to the existing
+`kebab-beta` internal group. [Build 1.0 (98)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/1e0542b8-e0d1-41bf-8d2c-1f9a3958e94e)
+
+The archive source is client-only commit
+`fe814de0d73ab79e234344270e32ff2137987a3e` in
+`codex/multiplayer-testflight-98`, based on verified backend commit
+`c1009747a5db697fbaa659df8c3dcea2a4b7c82b`. The packaged Release app
+enables hosted multiplayer and Realtime with normal sign-in. The signed
+IPA contains no synthetic QA sign-in bootstrap. The hosted backend
+received no configuration, migration, or function changes.
+
+All 263 Release tests passed, including the packaged multiplayer enablement
+check. The local iPhone 17 simulator build launched to normal sign-in.
+Installing the TestFlight-delivered binary from this session requires
+Mac App Store authentication to download TestFlight or an eligible
+connected Apple device. The App Store sign-in prompt remains open.
+Release evidence is in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-98-Evidence.pGc8FyMi`.
+The upload did not enter App Store Review.
 
 Invite links remain a follow-up for new-recipient onboarding. The current
 web landing passes its local tests. A compatible authenticated free host with
@@ -145,7 +161,9 @@ hosted backend independently of the invite page.
 
 ## Run and verify from the worktree
 
-Open `kebab/kebab.xcodeproj` using the `kebab` Debug scheme. For an explicitly
+Internal testers can select Kebab 1.0 (98) in TestFlight and sign in to two
+existing Kebab accounts. For source-level QA, open `kebab/kebab.xcodeproj`
+using the `kebab` Debug scheme. For an explicitly
 authorized hosted QA session, set `KEBAB_MULTIPLAYER_SUPABASE_URL` to
 `https://bjhyaqjimicxtgulvnrl.supabase.co` and set
 `KEBAB_MULTIPLAYER_SUPABASE_KEY` to that project's publishable key. Use launch
