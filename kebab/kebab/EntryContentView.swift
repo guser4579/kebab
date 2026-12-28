@@ -193,7 +193,8 @@ struct EntryContentView: View {
             } else {
                 MarkupBlocksView(
                     blocks: markup.blocks,
-                    allowsChecklistToggle: onToggleChecklistItem != nil,
+                    allowsChecklistToggle: onToggleChecklistItem != nil &&
+                        entry.user_id == sharingViewModel?.currentUserId,
                     onToggleChecklistItem: { onToggleChecklistItem?(entry, $0) }
                 )
             }
