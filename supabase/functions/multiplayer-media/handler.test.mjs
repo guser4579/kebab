@@ -11,6 +11,7 @@ const bucket = "multiplayer-entry-files";
 const object = { bucket_id: bucket, object_path: `${actor}/${attachment}/payload` };
 const session = "test.user.token";
 const service = "test.service.token";
+const operator = "independent.service.token";
 
 function fixture(respond, publicOrigin = origin) {
   const calls = [];
@@ -23,6 +24,11 @@ function fixture(respond, publicOrigin = origin) {
       if (path === "/auth/v1/user") {
         assert.equal(options.headers.Authorization, `Bearer ${session}`);
         return Response.json({ id: actor, is_anonymous: false });
+      }
+      if (path.endsWith("/multiplayer_pending_retirement_finalizations") && options.headers.apikey === "test-publishable") {
+        return options.headers.Authorization === `Bearer ${operator}`
+          ? Response.json([])
+          : Response.json({}, { status: 403 });
       }
       assert.equal(options.headers.Authorization,
         `Bearer ${path.endsWith("/multiplayer_prepare_account_deletion") ? session : service}`);
@@ -112,8 +118,8 @@ test("cleanup is service-only and removes only leased multiplayer paths", async 
     return new Response(null, { status: 204 });
   });
   assert.equal((await handle(edgeRequest("cleanup"))).status, 404);
-  assert.deepEqual(calls, []);
-  const response = await handle(edgeRequest("cleanup", "", null, service));
+  assert.deepEqual(calls, ["/rest/v1/rpc/multiplayer_pending_retirement_finalizations"]);
+  const response = await handle(edgeRequest("cleanup", "", null, operator));
   assert.deepEqual(await response.json(), { leased: 1, removed: 1 });
 });
 

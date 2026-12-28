@@ -34,9 +34,9 @@ Bundle SHA-256
 Hosted requests with stale revisions previously timed out with SQLSTATE
 `40001`. The two mutation RPCs now return `PT409` without committing the write.
 
-Edge Function `multiplayer-media` version 2 is active with JWT verification
+Edge Function `multiplayer-media` version 3 is active with JWT verification
 enabled. Bundle SHA-256
-`3effd90595fdf6e26b19310c695d73688877abb92133564627d1e4243983b637`.
+`4f1b536416b9ccf4cad623d1f0806bee243b2c43182c027e15c28a508280fd1a`.
 The function revalidates the user, checks media authorization in the
 database, and uses a 60-second signed download URL on the public API origin.
 The private multiplayer bucket denies direct client delivery. Legacy bucket
@@ -122,6 +122,8 @@ from Git.
   worker. Periodic scheduling for abandoned uploads is a follow-up.
   Operators can drain a bounded batch with
   `node supabase/operations/hosted_multiplayer_release.mjs --maintenance bjhyaqjimicxtgulvnrl`.
+  Version 3 verifies the invoking database role and returned zero queued
+  items in the final operator check.
 
 ## TestFlight and invite routing
 

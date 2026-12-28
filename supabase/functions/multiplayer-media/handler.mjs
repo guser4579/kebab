@@ -151,8 +151,8 @@ export function createMultiplayerMediaHandler({ origin, publicOrigin = origin, p
     return json({ url: signed.href, expires_in: expiresIn });
   }
 
-  async function cleanup() {
-    const retirements = await rpc("pending_retirement_finalizations");
+  async function cleanup(pendingRetirements) {
+    const retirements = pendingRetirements ?? await rpc("pending_retirement_finalizations");
     for (const { user_id: userID } of retirements) {
       try {
         await purgeLegacyObjects(userID);
@@ -237,8 +237,19 @@ export function createMultiplayerMediaHandler({ origin, publicOrigin = origin, p
       const operation = url.pathname.split("/").at(-1);
       const authorization = input.headers.get("Authorization");
       if (operation === "cleanup") {
-        if (authorization !== `Bearer ${serviceKey}`) return json({ error: "media_unavailable" }, 404);
-        return await cleanup();
+        const credential = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
+        if (credential.length > 8192 || !jwtPattern.test(credential)) {
+          return json({ error: "media_unavailable" }, 404);
+        }
+        // Verify the caller's actual database role. A project service-role
+        // JWT and the runtime's own service-role JWT may be different.
+        let retirements;
+        try {
+          retirements = await rpc("pending_retirement_finalizations", {}, authorization);
+        } catch {
+          return json({ error: "media_unavailable" }, 404);
+        }
+        return await cleanup(retirements);
       }
       if (operation !== "upload" && operation !== "download" && operation !== "account-deletion") {
         return json({ error: "media_unavailable" }, 404);
