@@ -353,19 +353,13 @@ struct SearchResultRowView: View {
         if item.entry.parent_id == nil {
             EntryDetailView(
                 entry: item.entry,
-                feedViewModel: feedViewModel,
-                // Same orientation cue the comment results get: mark what was
-                // tapped, then fade.
-                highlightOnArrival: true
+                feedViewModel: feedViewModel
             )
         } else {
             CommentDetailView(
                 comment: item.entry,
                 rootId: item.rootId,
-                feedViewModel: feedViewModel,
-                // Arriving from Search lands mid-thread: the one-time
-                // orientation tint marks the tapped result.
-                highlightAnchorOnArrival: true
+                feedViewModel: feedViewModel
             )
         }
     }

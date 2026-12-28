@@ -1293,10 +1293,9 @@ struct MainAppView: View {
             )) {
                 if let entry = multiplayerTarget {
                     if entry.parent_id != nil, let root = entry.root_id {
-                        CommentDetailView(comment: entry, rootId: root, feedViewModel: feedViewModel,
-                                          highlightAnchorOnArrival: true)
+                        CommentDetailView(comment: entry, rootId: root, feedViewModel: feedViewModel)
                     } else {
-                        EntryDetailView(entry: entry, feedViewModel: feedViewModel, highlightOnArrival: true)
+                        EntryDetailView(entry: entry, feedViewModel: feedViewModel)
                     }
                 }
             }

@@ -22,7 +22,6 @@ struct CommentRowView: View {
     var delivery: ReplyDelivery? = nil
     var onMoreTapped: (() -> Void)?
     var onReplyTapped: (() -> Void)? = nil
-    var focusHighlightOpacity: Double = 0
 
     private var displayContent: String {
         if comment.isTombstone { return "Comment deleted" }
@@ -62,17 +61,6 @@ struct CommentRowView: View {
                                 .frame(height: 12)
 
                             actionRow
-                        }
-                    }
-                    .background {
-                        if onReplyTapped != nil {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Style.Color.composerBackground)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(Style.Color.secondary.opacity(focusHighlightOpacity * 0.25))
-                                }
-                                .padding(-Style.Spacing.x2)
                         }
                     }
                 }

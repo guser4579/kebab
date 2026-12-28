@@ -31,12 +31,25 @@ struct ThreadRailTests {
                 Issue.record("Unexpected path element")
             }
         }
-        #expect(points.first == CGPoint(x: parent.midX, y: parent.maxY + 0.5))
-        #expect(points.last == CGPoint(x: child.midX, y: child.minY - 0.5))
+        let inset = ThreadRailGeometry.avatarGap + ThreadRailGeometry.stroke.lineWidth / 2
+        #expect(points.first == CGPoint(x: parent.midX, y: parent.maxY + inset))
+        #expect(points.last == CGPoint(x: child.midX, y: child.minY - inset))
         #expect(points.allSatisfy { $0.y > parent.maxY && $0.y < child.minY })
         #expect(points.allSatisfy { (min(parent.midX, child.midX)...max(parent.midX, child.midX)).contains($0.x) })
         #expect(zip(points, points.dropFirst()).allSatisfy { $0.y <= $1.y })
         if parent.midX == child.midX { #expect(points.count == 2) }
+    }
+
+    @Test("The rendered rail is centered and leaves three points of air at both avatar edges")
+    func paintedClearance() {
+        let parent = CGRect(x: 16, y: 16, width: 40, height: 40)
+        let child = parent.offsetBy(dx: 0, dy: 192)
+        let painted = ThreadRailGeometry.connector(from: parent, to: child)
+            .strokedPath(ThreadRailGeometry.stroke).boundingRect
+        #expect(painted.width == 1.5)
+        #expect(painted.midX == parent.midX)
+        #expect(painted.minY - parent.maxY == 3)
+        #expect(child.minY - painted.maxY == 3)
     }
 
     @Test("No connector is invented for unresolved or overlapping avatar bounds")
@@ -44,5 +57,6 @@ struct ThreadRailTests {
         let parent = CGRect(x: 16, y: 16, width: 40, height: 40)
         #expect(ThreadRailGeometry.connector(from: parent, to: .zero).isEmpty)
         #expect(ThreadRailGeometry.connector(from: parent, to: parent.offsetBy(dx: 16, dy: 35)).isEmpty)
+        #expect(ThreadRailGeometry.connector(from: parent, to: parent.offsetBy(dx: 0, dy: 47)).isEmpty)
     }
 }

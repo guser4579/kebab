@@ -16,10 +16,6 @@ struct EntryDetailView: View {
     /// Focuses the comment composer on arrival (post-capture Comment quick
     /// action): keyboard up, zero extra taps between jot and think.
     var autoFocusComposer: Bool = false
-    /// True when opened from the Search surface: the entry gets the same
-    /// one-time orientation tint a comment result gets, so the tapped result
-    /// is immediately findable. Never set on in-app navigation.
-    var highlightOnArrival: Bool = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -53,9 +49,6 @@ struct EntryDetailView: View {
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
-    /// Drives the arrival tint; nonzero only during the one-time animation.
-    @State private var arrivalHighlightOpacity: Double = 0
-    @State private var hasRunArrivalHighlight = false
     @State private var isReminderSheetVisible = false
     @State private var isReminderSheetPresented = false
 
@@ -63,14 +56,12 @@ struct EntryDetailView: View {
         entry: Entry,
         feedViewModel: FeedViewModel,
         onRemoveFromCollection: (() async -> Void)? = nil,
-        autoFocusComposer: Bool = false,
-        highlightOnArrival: Bool = false
+        autoFocusComposer: Bool = false
     ) {
         self.entry = entry
         self.feedViewModel = feedViewModel
         self.onRemoveFromCollection = onRemoveFromCollection
         self.autoFocusComposer = autoFocusComposer
-        self.highlightOnArrival = highlightOnArrival
         _displayedRootEntry = State(initialValue: entry)
         // Thread geometry is decided before the first frame, not after the
         // fetch: the comments are already on-device, so seed from them here.
@@ -124,21 +115,7 @@ struct EntryDetailView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxWidth: .infinity)
-                .onAppear {
-                    // Orientation tint for Search arrivals: appears with the
-                    // first frame, holds, fades once. Guarded so reappearing
-                    // from a deeper screen never replays it.
-                    if highlightOnArrival, !hasRunArrivalHighlight {
-                        hasRunArrivalHighlight = true
-                        arrivalHighlightOpacity = 0.55
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            withAnimation(.easeOut(duration: 0.7)) {
-                                arrivalHighlightOpacity = 0
-                            }
-                        }
-                    }
-                    syncDisplayedRootFromWarmScopes()
-                }
+                .onAppear { syncDisplayedRootFromWarmScopes() }
                 .background(Style.Color.background)
                 .foregroundColor(Style.Color.primaryText)
             }
@@ -602,7 +579,6 @@ struct EntryDetailView: View {
     private var entryContentSection: some View {
         entryContent
             .padding(.vertical, Style.Spacing.x4)
-            .background(Style.Color.composerBackground.opacity(arrivalHighlightOpacity))
     }
 
     // Shared presentation with the thread spine in CommentDetailView; this

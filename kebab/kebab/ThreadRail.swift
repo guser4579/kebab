@@ -9,10 +9,14 @@ struct ThreadAvatarAnchors: PreferenceKey {
 }
 
 enum ThreadRailGeometry {
+    static let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round)
+    static let avatarGap: CGFloat = 3
+
     static func connector(from parent: CGRect, to child: CGRect) -> Path {
-        // The inset accounts for the stroke cap at either avatar edge.
-        let start = CGPoint(x: parent.midX, y: parent.maxY + 0.5)
-        let end = CGPoint(x: child.midX, y: child.minY - 0.5)
+        // Measure the gap to the painted edge, including the round cap.
+        let inset = avatarGap + stroke.lineWidth / 2
+        let start = CGPoint(x: parent.midX, y: parent.maxY + inset)
+        let end = CGPoint(x: child.midX, y: child.minY - inset)
         guard end.y > start.y, !parent.isEmpty, !child.isEmpty else { return Path() }
 
         var path = Path()
@@ -38,7 +42,7 @@ extension View {
                         path.addPath(ThreadRailGeometry.connector(from: geometry[parent], to: geometry[child]))
                     }
                 }
-                .stroke(Style.Color.secondary.opacity(0.36), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+                .stroke(Style.Color.secondary.opacity(0.40), style: ThreadRailGeometry.stroke)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)

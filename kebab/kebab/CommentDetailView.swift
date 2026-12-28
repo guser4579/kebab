@@ -9,11 +9,6 @@ struct CommentDetailView: View {
 
     let comment: Entry
     let rootId: UUID
-    /// True when the screen was opened from the Search surface: the anchor
-    /// gets a one-time orientation tint after the landing scroll, so the
-    /// tapped result is immediately findable. Never set on in-thread
-    /// navigation.
-    let highlightAnchorOnArrival: Bool
     @ObservedObject var feedViewModel: FeedViewModel
 
     @Environment(\.dismiss) private var dismiss
@@ -48,10 +43,6 @@ struct CommentDetailView: View {
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
-    /// Drives the arrival tint; nonzero only during the one-time animation
-    /// (set → brief hold → single fade), keyed off the same initial-arrival
-    /// guard as the landing scroll so it can never replay.
-    @State private var anchorHighlightOpacity: Double = 0
 
     nonisolated private struct FocusMeasurement: Equatable, Sendable {
         let top: CGFloat
@@ -62,13 +53,11 @@ struct CommentDetailView: View {
         comment: Entry,
         rootId: UUID,
         feedViewModel: FeedViewModel,
-        highlightAnchorOnArrival: Bool = false,
         snapshot: FeedViewModel.LocalThread? = nil
     ) {
         self.comment = comment
         self.rootId = rootId
         self.feedViewModel = feedViewModel
-        self.highlightAnchorOnArrival = highlightAnchorOnArrival
         _displayedComment = State(initialValue: comment)
         // Confirmed rows from the previous focus are already authorized
         // and let the new screen present its history on the first frame.
@@ -420,12 +409,6 @@ struct CommentDetailView: View {
                 proxy.scrollTo(focusedID, anchor: UnitPoint(x: 0, y: 0.2))
             }
         }
-        if highlightAnchorOnArrival {
-            anchorHighlightOpacity = 0.55
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                withAnimation(.easeOut(duration: 0.7)) { anchorHighlightOpacity = 0 }
-            }
-        }
     }
 
     /// Local-first deletion of a comment (possibly this screen's own):
@@ -515,8 +498,7 @@ struct CommentDetailView: View {
             subtreeCount: threadData?.subtreeCount(for: displayedComment.id) ?? 0,
             inHistory: true,
             onMoreTapped: { showCommentMenu(displayedComment) },
-            onReplyTapped: { composerFocusRequest = true },
-            focusHighlightOpacity: anchorHighlightOpacity
+            onReplyTapped: { composerFocusRequest = true }
         )
     }
 }

@@ -189,8 +189,7 @@ private struct SearchContentView: View {
             case .thought(let entry):
                 EntryDetailView(
                     entry: entry,
-                    feedViewModel: feedViewModel,
-                    highlightOnArrival: true
+                    feedViewModel: feedViewModel
                 )
             case .lens(let tile):
                 SearchLensListView(
@@ -537,16 +536,12 @@ private struct SearchContentView: View {
             CommentDetailView(
                 comment: context,
                 rootId: root.id,
-                feedViewModel: feedViewModel,
-                // Recent Activity is a Search-surface arrival too — same
-                // mid-thread landing, same one-time orientation tint.
-                highlightAnchorOnArrival: true
+                feedViewModel: feedViewModel
             )
         } else {
             EntryDetailView(
                 entry: root,
-                feedViewModel: feedViewModel,
-                highlightOnArrival: true
+                feedViewModel: feedViewModel
             )
         }
     }

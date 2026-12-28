@@ -9,6 +9,26 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 105
+
+Branch `codex/multiplayer-105` starts at
+`375554de22c511f3ede2471ee40908e196fa40f9`.
+
+- Entry and comment detail share the thread surface, including arrivals
+  from Search and Activity. The focus card and temporary row tint are
+  removed. The title, landing scroll, reply composer, and separate Replies
+  section still identify the selected post.
+- The muted avatar rail uses a 1.5-point stroke and leaves a 3-point gap
+  at each avatar edge, measured to the rounded cap. It still uses the
+  measured avatar centers and stops at the focused comment. Avatar size,
+  lane alignment, reading width, and reply spacing are unchanged.
+- Geometry tests cover the painted stroke, its clearance at both ends,
+  and a rail that skips a segment when there is too little room.
+
+The written brief and Kebab's own entry reference supplied visual direction.
+The Threads images were unavailable to this workspace. This release has
+no backend changes.
+
 ## Client 104
 
 Branch `codex/multiplayer-104` starts at
