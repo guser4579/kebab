@@ -1,0 +1,60 @@
+# Kebab 1.0 audit queue
+
+Frozen on December 27, 2026 at release commit `1b4c269`. The 41 numbered findings come from *Kebab-Engineering-Handoff.md* section 4 and Appendix A. The companion *Release-baseline.md* supplies release gates and measurements. Historical evidence directories cited below are under the release workspace’s `evidence/`. Status covers the evidence actually obtained.
+
+| ID | Severity | Finding and source | Proposed fix | Validation | Status | Blocks release? |
+|---|---|---|---|---|---|---|
+| A01 | P0 | Draft clears despite local enqueue failure · handoff L319 | Gate draft dismissal on durable enqueue | Fail image and manifest writes in both composers, retry and reload | Fixed e1cf445 · capture-fix | Cleared |
+| A02 | P0 | Failed comment can disappear with no recoverable draft · handoff L326 | Persist replies with owner and stable ID | Retry offline and lost acknowledgement in both reply screens across relaunch | Fixed a5f202f · a02-fix | Cleared |
+| A03 | P0 | Private journal media and file previews use public URLs · handoff L333 | Store keys, sign and renew URLs, plan private bucket transition | Exercise legacy and modern media, confirm actual private delivery on approved staging | Client fixed d076b44 · a03-fix. Blocked on staging and owner-controlled migration | Yes |
+| A04 | P0 | Session change can race old tasks and local data · handoff L340 | Retire old-account work, validate ownership before adoption | Switch during search, private media, and outbox callbacks | Search fixed 8be43b4 · a04-fix. Review outstanding session paths with B09/B16 | Yes |
+| A05 | P0 | Launch compliance and privacy disclosures · handoff L347 | Use canonical native and mirrored policies and validate reviewer access | Native navigation, content parity, review approved public destinations and disclosures | Native and mirror fixed ebddeee · a05-native. Blocked on legal facts, publication and reviewer access | Yes |
+| A06 | P1 | Outbox can stall while online · handoff L354 | Drain until empty and back off after transient errors | Queue during upload, simulate 429, 503, dropped connection and lost acknowledgement | Fixed 39869b4 · a06-fix | Cleared |
+| A07 | P1 | Collection context can be silently lost after root insert · handoff L361 | Persist filing intent independently after successful insert | Relaunch after 503, retry, deleted collection, revoked access | Fixed bc012af · a07-fix | Cleared |
+| A08 | P1 | Missing image bytes and partial stages · handoff L368 | Reject incomplete photo sets, roll back only files created by a failed enqueue | Remove middle photo, fail manifest and verify pre-existing files | Fixed e1cf445 · capture-fix | Cleared |
+| A09 | P1 | Image imports can race send; draft media is not process-durable · handoff L375 | Bind imports to the draft and persist ready photos in order | Send during import, superseded draft, failed send and relaunch | Fixed d2fef6a · a09-fix | Cleared |
+| A10 | P1 | Duplicate pending/server row identity · handoff L382 | Reconcile pending and persisted IDs in place | All and collection, live edge and history, refresh before and after filing | Fixed 6f22099 · a10-fix | Cleared |
+| A11 | P1 | Startup imposes a deliberate 1.6-second minimum · handoff L389 | Remove the timed launch floor once auth state is known | Time signed-out launch and inspect cached and pending auth transitions | Open | No |
+| A12 | P1 | Failed cold fetch can strand skeleton; valid empty cache isn't recognized · handoff L396 | Distinguish cold failure, confirmed empty, and cached content with retry | Empty success, initial failure and retry, cached offline load | Open | No |
+| A13 | P1 | Cache reconciliation may retain entries that no longer exist in remote scope · handoff L403 | Reconcile only the part of a scope the server proves complete | Deletion and move on another client, partial pages, pending rows, history | Open | Yes if removed content remains exposed |
+| A14 | P1 | Synchronous feed/outbox cache work; warm-scope growth · handoff L410 | Profile before changing scope residency or cache I/O | Matched device scroll, foreground, 0/10/50 scopes and memory traces | Measurement required | No |
+| A15 | P1 | Image pipeline memory/disk/network boundaries · handoff L417 | Bound persistent image bytes and measure decode and network load | Synthetic eviction and recovery, device mixed-media memory and bandwidth | Open | See B09 |
+| A16 | P1 | Keyboard/transition resilience · handoff L424 | Bind delayed focus to active editor and measure transitions | Rapid focus/expand/back, IME, keyboard and device timings | Open | No |
+| A17 | P1 | Link capture may alter text; non-web URL scheme validation · handoff L431 | Preserve exactly typed content and validate web destinations | Multiline, URL-only, encoded, malformed and unsupported links | Open | Yes for loss of authored text |
+| A18 | P1 | Search refresh can overwrite local mutation; pagination isn't a consistent snapshot · handoff L438 | Discard same-session stale reads and page stably with unique IDs | Mutate during refresh and page across equal timestamps and duplicate IDs | Open | Yes |
+| A19 | P1 | Search/history interaction and readiness · handoff L445 | Prevent activation of results for an older query and distinguish unavailable corpus | Rapid queries, empty/unavailable/offline, intent history | Open | No |
+| A20 | P1 | Supabase permission and account purge verification · handoff L452 | Page deletion, remove orphaned uploads, validate deployed owner boundaries | Local retry and other-account preservation, approved staging deletion | Client fixed e70b78b · a20-fix. Deployed validation blocked on approved staging and accounts | Yes |
+| A21 | P1 | X enrichment cost limits / external resource protection · handoff L457 | Constrain enrichment requests and verify approved service quotas | Local response limits and errors, verify actual gateway and upstream budgets | Open. Deployment budgets require owner access | Conditional |
+| A22 | P1 | Color contrast · handoff L464 | Improve light secondary and link contrast without changing hierarchy | Calculate semantic ratios, verify light/dark text and device rendering | Open | No |
+| A23 | P1 | Accessibility and UI consistency · handoff L477 | Expose accessible actions, selection and active surfaces | Simulator semantics and size checks, device VoiceOver and Switch Control | Open, grouped with B12–B14 | No |
+| A24 | P2 | Return to reading position after new-entry jump · handoff L484 | Design per-scope return to reading position | Check anchor stability on jump, insert, scope switch and deletion | Deferred to post-release discovery per baseline | No |
+| B01 | P0 | Dictation session can outlive its draft · handoff L158 | Bind callbacks to recording and draft | Delayed permission/result/stop, manual edits, recording B | Fixed a0395a9 · b01-fix | Cleared |
+| B02 | P0 | Private preview work survives its originating session · handoff L162 | Scope pending and downloaded previews to account and lifetime | Switch account with delayed file delivery and inspect temporary aliases | Fixed 518b61e · b02 | Cleared |
+| B03 | P1 | Thread refresh can replace newer optimistic state · handoff L166 | Gate thread reads on revision and pending writes, page all replies | Stale edit/delete/create, failed read retry, anchor at 1,001 | Fixed 1b4c269 · b03-fix | Cleared |
+| B04 | P1 | Repeated thread derivation and eagerly laid out descendants · handoff L170 | Make graph walks cycle-safe and profile thread derivation | Deep chains, cyclic fixtures, device open/back traces | Open | Yes for crash |
+| B05 | P1 | Full-document work on every editor key · handoff L174 | Profile renumbering before narrowing work to edited runs | Long notes, IME, paste, numbering, selection and measured key latency | Measurement required | No |
+| B06 | P1 | Broad feed invalidation from draft and global observation · handoff L178 | Profile view invalidation before changing draft ownership | Count view updates under typing and collection changes on a phone | Measurement required | No |
+| B07 | P1 | Repeated rich text representation and layout in feed · handoff L182 | Preserve rich text whitespace and profile duplicate layout | Multiline links, expanding rows, device text layout and scroll trace | Open | No |
+| B08 | P1 | Scroll geometry produces per-frame pagination attempts · handoff L186 | Schedule paging on threshold transitions, keep retry available | Short history, repeated failure, fast reverse and device scroll trace | Open | No |
+| B09 | P1 | Image cell may retain previous logical image or cache transient HTTP failures · handoff L190 | Tie imagery to represented URL and session, retry temporary status codes | Switch A to B during fetch, failed replacement, rate limit and renewal | Open | Yes |
+| B10 | P1 | Rapid optimistic operations can overwrite later intent · handoff L194 | Serialize per-entry operations, project pending changes over confirmed fields | Nine delayed-write pairs on feed and detail, repeat checks through refresh | In simulator verification · b10-fix | Yes |
+| B11 | P1 | Keyboard/focus and interactive transitions deserve ownership, not timers · handoff L198 | Retire stale focus/transition requests on dismissal | Rapid navigation and first/warm keyboard, pair with A16 | Open | No |
+| B12 | P1 | Icon controls, checklists and collection selection lack explicit semantics · handoff L202 | Label icon actions, checklist values and selected collections | Check accessible names, selected/disabled states, device traversal | Open | No |
+| B13 | P1 | Hidden or covered views may remain reachable to assistive tech · handoff L206 | Hide inactive scopes and backgrounds behind modal surfaces | Inspect active accessibility tree and modal return focus | Open | No |
+| B14 | P1 | Dynamic text, contrast, motion and surface consistency · handoff L210 | Support changing type and motion settings on active surfaces | Large type, Reduce Motion and light/dark checks | Open | No |
+| B15 | P1 | Search can queue obsolete expensive queries and lag collection metadata · handoff L214 | Cancel obsolete queries and update membership on local filing | Rapid query replacement and immediate collection matches | Open | No |
+| B16 | P1 | Startup outbox can begin before hooks are wired · handoff L218 | Wire authenticated stores and callbacks before starting the outbox | Seed outbox, fast acknowledgement, logout during promotion | Open | Yes |
+| B17 | P1 | Per-callback file progress and sync cache operations · handoff L222 | Profile download progress and cache operations before tuning | Slow file transfer, terminal progress and on-device I/O trace | Measurement required | No |
+
+## Release sign-off gates
+
+| ID | Severity | Source and requirement | Proposed action | Validation | Status | Blocks release? |
+|---|---|---|---|---|---|---|
+| G01 | P1 | Baseline sign-off, device measurements | Compare cached/cold capture, launch, keyboard, scroll, search and accessibility on a connected phone | Matched unchanged build 94 and candidate traces | Blocked on physical test phone | Device sign-off |
+| G02 | P0 | Baseline sign-off, build and distribution | Test ordinary scheme, check release build and signed archive locally | Test bundle and distribution signing evidence | Open locally. Distribution and submission reserved for owner | Yes |
+| G03 | P0 | Baseline gates 3/4, deployment and legal | Obtain staging, disposable reviewer account and approved public destinations | Owner verifies private delivery, purge, disclosure accuracy, reviewer journey and published URLs | Blocked on owner and approved staging | Yes |
+| G04 | P0 | Baseline App Store sign-off | Owner confirms screenshots, ratings, privacy and reviewer instructions for candidate | Verify in App Store Connect before submission | Blocked on owner, metadata excluded from changes | Yes |
+
+## Discoveries after the freeze
+
+Record new findings here. Expand this queue only for confirmed release blockers or clear P0 loss, privacy, security or crash risks. Multiplayer, web, reactions and speculative design remain in discovery.
