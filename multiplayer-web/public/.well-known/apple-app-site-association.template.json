@@ -1,0 +1,20 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "APP_TEAM_ID.com.sean.kebab"
+        ],
+        "components": [
+          {
+            "/": "/invite/*",
+            "comment": "Kebab opaque invite links only"
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": []
+  }
+}

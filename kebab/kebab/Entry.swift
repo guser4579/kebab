@@ -94,12 +94,82 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
     let collection_name: String?
     let collection_parent_id: UUID?
     let collection_parent_name: String?
+    /// Explicit collaboration boundary. Nil keeps every pre-multiplayer row
+    /// private and on the legacy single-player path.
+    let share_context_id: UUID?
+    /// Server mutation revision. Shared edits compare an expected value and
+    /// reject stale intent instead of silently overwriting it.
+    let revision: Int
+    let updated_at: Date?
+    /// Shared deletion clears authored content and attachments but keeps this
+    /// canonical row as a minimal thread tombstone.
+    let deleted_at: Date?
+    let deleted_by: UUID?
+    /// Last accepted client mutation, used only for reconciliation/debugging.
+    /// The authoritative idempotency receipt remains server-side.
+    let last_mutation_id: UUID?
     /// True for entries still in the local outbox (composed offline, not yet
     /// synced). Display-only — never encoded or sent to the server.
     var isPending: Bool = false
     /// True when the outbox gave up after repeated server rejections; shows
     /// the tappable warning glyph.
     var pendingFailed: Bool = false
+
+    init(
+        id: UUID,
+        user_id: UUID,
+        parent_id: UUID?,
+        root_id: UUID?,
+        depth: Int,
+        content: String,
+        created_at: Date,
+        pinned_at: Date?,
+        isContentHidden: Bool,
+        comment_count: Int?,
+        resurface_count: Int,
+        fire_count: Int,
+        attachments: [EntryAttachment]?,
+        collection_id: UUID?,
+        collection_name: String?,
+        collection_parent_id: UUID?,
+        collection_parent_name: String?,
+        share_context_id: UUID? = nil,
+        revision: Int = 0,
+        updated_at: Date? = nil,
+        deleted_at: Date? = nil,
+        deleted_by: UUID? = nil,
+        last_mutation_id: UUID? = nil,
+        isPending: Bool = false,
+        pendingFailed: Bool = false
+    ) {
+        self.id = id
+        self.user_id = user_id
+        self.parent_id = parent_id
+        self.root_id = root_id
+        self.depth = depth
+        self.content = content
+        self.created_at = created_at
+        self.pinned_at = pinned_at
+        self.isContentHidden = isContentHidden
+        self.comment_count = comment_count
+        self.resurface_count = resurface_count
+        self.fire_count = fire_count
+        self.attachments = attachments
+        self.collection_id = collection_id
+        self.collection_name = collection_name
+        self.collection_parent_id = collection_parent_id
+        self.collection_parent_name = collection_parent_name
+        self.share_context_id = share_context_id
+        self.revision = revision
+        self.updated_at = updated_at
+        self.deleted_at = deleted_at
+        self.deleted_by = deleted_by
+        self.last_mutation_id = last_mutation_id
+        self.isPending = isPending
+        self.pendingFailed = pendingFailed
+    }
+
+    var isTombstone: Bool { deleted_at != nil }
 
     var linkAttachment: EntryAttachment? {
         attachments?.first { $0.attachmentType == .link }
@@ -143,6 +213,12 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         case collection_name
         case collection_parent_id
         case collection_parent_name
+        case share_context_id
+        case revision
+        case updated_at
+        case deleted_at
+        case deleted_by
+        case last_mutation_id
     }
 }
 
@@ -166,6 +242,12 @@ nonisolated extension Entry: Codable {
         collection_name = try c.decodeIfPresent(String.self, forKey: .collection_name)
         collection_parent_id = try c.decodeIfPresent(UUID.self, forKey: .collection_parent_id)
         collection_parent_name = try c.decodeIfPresent(String.self, forKey: .collection_parent_name)
+        share_context_id = try c.decodeIfPresent(UUID.self, forKey: .share_context_id)
+        revision = try c.decodeIfPresent(Int.self, forKey: .revision) ?? 0
+        updated_at = try c.decodeIfPresent(Date.self, forKey: .updated_at)
+        deleted_at = try c.decodeIfPresent(Date.self, forKey: .deleted_at)
+        deleted_by = try c.decodeIfPresent(UUID.self, forKey: .deleted_by)
+        last_mutation_id = try c.decodeIfPresent(UUID.self, forKey: .last_mutation_id)
     }
 }
 
@@ -188,7 +270,13 @@ extension Entry {
             collection_id: collection_id,
             collection_name: collection_name,
             collection_parent_id: collection_parent_id,
-            collection_parent_name: collection_parent_name
+            collection_parent_name: collection_parent_name,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 
@@ -210,7 +298,13 @@ extension Entry {
             collection_id: collection_id,
             collection_name: collection_name,
             collection_parent_id: collection_parent_id,
-            collection_parent_name: collection_parent_name
+            collection_parent_name: collection_parent_name,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 
@@ -232,7 +326,13 @@ extension Entry {
             collection_id: collection_id,
             collection_name: collection_name,
             collection_parent_id: collection_parent_id,
-            collection_parent_name: collection_parent_name
+            collection_parent_name: collection_parent_name,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 
@@ -254,7 +354,13 @@ extension Entry {
             collection_id: collection_id,
             collection_name: collection_name,
             collection_parent_id: collection_parent_id,
-            collection_parent_name: collection_parent_name
+            collection_parent_name: collection_parent_name,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 
@@ -276,7 +382,13 @@ extension Entry {
             collection_id: collection_id,
             collection_name: collection_name,
             collection_parent_id: collection_parent_id,
-            collection_parent_name: collection_parent_name
+            collection_parent_name: collection_parent_name,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 
@@ -303,7 +415,13 @@ extension Entry {
             collection_id: newCollectionId,
             collection_name: newCollectionName,
             collection_parent_id: newParentId,
-            collection_parent_name: newParentName
+            collection_parent_name: newParentName,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 
@@ -325,7 +443,13 @@ extension Entry {
             collection_id: collection_id,
             collection_name: collection_name,
             collection_parent_id: collection_parent_id,
-            collection_parent_name: collection_parent_name
+            collection_parent_name: collection_parent_name,
+            share_context_id: share_context_id,
+            revision: revision,
+            updated_at: updated_at,
+            deleted_at: deleted_at,
+            deleted_by: deleted_by,
+            last_mutation_id: last_mutation_id
         )
     }
 }

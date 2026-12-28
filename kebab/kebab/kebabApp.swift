@@ -38,8 +38,14 @@ struct kebabApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(supabase: supabase)
-                .environment(\.supabase, supabase)
+            Group {
+                if MultiplayerFeatureFlag.usesDemoAdapter {
+                    MultiplayerDemoView()
+                } else {
+                    RootView(supabase: supabase)
+                        .environment(\.supabase, supabase)
+                }
+            }
                 // Dynamic Style.Color tokens resolve app-wide from this.
                 // "system" (nil) follows the device appearance.
                 .preferredColorScheme(
