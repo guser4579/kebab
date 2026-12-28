@@ -9,6 +9,71 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 100
+
+Branch `codex/multiplayer-100` starts at status commit
+`2d5e4edeb1697663e47a136e3e7f137da7360be4`. TestFlight build 99
+remains available for internal testing.
+
+- Feed entries, detail views, comments, nested replies and activity items
+  share a compact avatar, name and metadata treatment. Shared roots distinguish
+  the author from the sharer. The identity API scopes lookups to readable
+  content and visible activity, and preserves the deleted-account labels.
+  Avatar paths are limited to current profile objects. The legacy image bucket
+  serves objects by known public URL. Shared entry files use the existing
+  signed media delivery.
+- A checklist toggle addresses the stable item ID, expected item revision,
+  desired state and mutation ID. The server atomically updates the canonical
+  text and emits authorized invalidation signals. Private checklists retain
+  author-only editing. An outbox stores pending mutation IDs and desired states
+  across relaunch. On a conflict the client reloads the current item and lets
+  the collaborator retry. Unique items keep their IDs through reordering.
+  Ambiguous duplicates on structural edits receive new IDs so a stale write
+  cannot update the wrong item.
+- The composer panel springs in and dismisses smoothly. Reduce Motion selects
+  a fade. The panel follows the composer's width and 12-point gap. Share and
+  Reminder retain the same presentation. Share shows an announced transient
+  Copy Link toast and exposes Revoke Link when a live link exists.
+- Share, both bell states and the four composer option glyphs share the icon
+  grid. Entry actions and header controls use the common 44-point hit target.
+  The unread bell art aligns its measured vertical center to the read bell.
+  The written identity layout reference was available for this pass.
+
+### Client 100 hosted migration and tests
+
+Management API migration `20261228193049`
+(`kebab_multiplayer_client_100_4aea05736e9b`) applied
+`20261231130000_multiplayer_client_100.sql` to `bjhyaqjimicxtgulvnrl`.
+
+- File SHA-256 `e1613fdbc9a30e33efeacb88721eb330991b67be8e940cd4d6c7a82ec575d13c`
+- Bundle SHA-256 `4aea05736e9b18124522264f2f697f6275be6cd3cfee8834aea4373a4b2876bb`
+
+The additive migration adds private checklist metadata, an authenticated
+checklist mutation contract, scoped identity and activity projections, an
+avatar-read policy and an owner-only link status query. It replayed twice
+against the hosted-schema restore. The live pre/post inventory matched all
+11 active account IDs, 1,648 entries, 98 collections and 68 Storage objects.
+The existing feed signature remained compatible.
+
+The four-account hosted test verified the checklist contract, recipient and
+owner Realtime signals with zero outsider events, stale edit and delete
+conflicts, link creation and revocation, private references, signed shared
+media and account retirement. A mixed private post kept the exact JPEG and
+MP4 bytes after a partial transfer failure and retry. All four synthetic
+fixtures were cleaned up. Generate synthetic media with
+`swift supabase/tests/multiplayer_client_100_media_fixture.swift <empty-directory>`,
+then set `KEBAB_CLIENT100_MEDIA_DIRECTORY` to that directory when running
+`node supabase/tests/multiplayer_hosted_test.mjs bjhyaqjimicxtgulvnrl --create-and-clean-up-fixtures --client-100`.
+
+### Client 100 iOS verification
+
+275 Release tests and 276 Debug tests passed across 18 suites per build.
+The native Avery and Blake runs covered author, sharer and reply identity,
+checklists across two accounts, offline recovery after relaunch, locked
+private references, Share/Reminder parity, link toast and revocation, read
+and unread bells, both keyboard states and the system Reduce Motion setting.
+Evidence is in the local `Kebab-TestFlight-100-Evidence.LymtEZ` directory.
+
 ## Client 99
 
 Client branch `codex/multiplayer-99` starts from the build 98 release branch.

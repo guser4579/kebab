@@ -13,6 +13,7 @@ nonisolated struct MultiplayerActivity: Decodable, Identifiable {
     let entry_id: UUID?
     let created_at: Date
     let read_at: Date?
+    let actor: EntryIdentity.Person?
 
     var title: String {
         switch kind {
@@ -151,7 +152,7 @@ struct MultiplayerRepository {
     }
 
     func activity() async throws -> [MultiplayerActivity] {
-        try await supabase.rpc("multiplayer_activity_inbox").execute().value
+        try await supabase.rpc("multiplayer_activity_with_identity").execute().value
     }
 
     func markRead(_ id: UUID) async throws {
@@ -222,6 +223,26 @@ struct MultiplayerRepository {
 
     func attribution(_ id: UUID) async throws -> SharedEntryAttribution? {
         try await supabase.rpc("multiplayer_entry_attribution", params: ["p_entry_id": id]).execute().value
+    }
+
+    func entryIdentity(_ id: UUID) async throws -> EntryIdentity? {
+        try await supabase.rpc("multiplayer_entry_identity", params: ["p_entry_id": id]).execute().value
+    }
+
+    func avatarBytes(path: String) async throws -> Data {
+        try await supabase.storage.from(AttachmentStorage.imagesBucket).download(path: path)
+    }
+
+    func checklist(_ id: UUID) async throws -> SharedChecklistState? {
+        try await supabase.rpc("multiplayer_checklist_state", params: ["p_entry_id": id]).execute().value
+    }
+
+    func setChecklistItem(_ change: SharedChecklistChange) async throws {
+        _ = try await supabase.rpc("multiplayer_set_checklist_item", params: change).execute()
+    }
+
+    func hasEntryLink(_ id: UUID) async throws -> Bool {
+        try await supabase.rpc("multiplayer_has_entry_link", params: ["p_entry_id": id]).execute().value
     }
 
     func copyLink(_ id: UUID) async throws -> SharedEntryLink? {

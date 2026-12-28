@@ -55,7 +55,6 @@ struct EntryContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
-            SharedEntryByline(entry: entry, repository: sharingViewModel?.multiplayer)
 
             Color.clear
                 .frame(height: 4)
@@ -136,9 +135,7 @@ struct EntryContentView: View {
             // Passive meta is non-interactive, so a host that backs this view
             // with a NavigationLink (the thread spine's root) receives the
             // taps; the reminder affordance and ellipsis stay live targets.
-            Text(Style.Timestamp.absolute(for: entry.created_at))
-                .font(Style.Typography.meta())
-                .foregroundColor(Style.Color.secondary)
+            EntryIdentityHeader(entry: entry, repository: sharingViewModel?.multiplayer)
                 .allowsHitTesting(false)
 
             if entry.resurface_count > 0 {
@@ -191,14 +188,15 @@ struct EntryContentView: View {
     @ViewBuilder
     private var contentText: some View {
         if let markup, markup.hasLists {
-            // Mirrors the feed row: tappable checklist items, strikethrough
-            // completion. The host's closure owns the optimistic patch.
-            MarkupBlocksView(
-                blocks: markup.blocks,
-                onToggleChecklistItem: { lineIndex in
-                    onToggleChecklistItem?(entry, lineIndex)
-                }
-            )
+            if entry.share_context_id != nil, let store = sharingViewModel?.sharedChecklist {
+                SharedChecklistBlocks(entry: entry, blocks: markup.blocks, store: store)
+            } else {
+                MarkupBlocksView(
+                    blocks: markup.blocks,
+                    allowsChecklistToggle: onToggleChecklistItem != nil,
+                    onToggleChecklistItem: { onToggleChecklistItem?(entry, $0) }
+                )
+            }
         } else {
             bodyTextView
                 .font(Style.Typography.body())

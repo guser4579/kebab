@@ -270,6 +270,7 @@ enum Style {
         static let grid: CGFloat = 24
         /// Default glyph size inside the grid
         static let glyph: CGFloat = 21
+        static let actionHit: CGFloat = 44
         /// Smaller glyph used for optical balance (ellipsis etc)
         static let glyphSmall: CGFloat = 16
     }
@@ -339,6 +340,11 @@ enum Style {
         static let composerStateDuration: Double = 0.22
         static var composerState: SwiftUI.Animation {
             .easeInOut(duration: composerStateDuration)
+        }
+
+        static func compactOverlay(open: Bool, reduceMotion: Bool) -> SwiftUI.Animation {
+            if reduceMotion || !open { return .easeOut(duration: composerStateDuration) }
+            return .spring(duration: 0.32, bounce: 0.16)
         }
     }
 

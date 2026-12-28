@@ -12,65 +12,83 @@ struct MultiplayerShareView: View {
     @State private var busy = false
     @State private var notice: String?
     @State private var error: String?
+    @State private var hasActiveLink = false
+    @State private var linkOperation = 0
+    @StateObject private var toast = TransientNoticeCenter()
 
     var body: some View {
-        EntryPartialSheet(title: "Share entry", onDismiss: onDismiss) {
-            VStack(spacing: 0) {
-                if enteringEmail {
-                    TextField("Recipient’s email", text: $email)
-                        .font(Style.Typography.body())
-                        .foregroundStyle(Style.Color.primaryText)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.emailAddress)
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-                        .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                        .disabled(busy)
-                        .onChange(of: email) {
-                            mutationID = UUID()
-                            onboardingLink = .make()
-                            error = nil
-                        }
-                    EntryPartialSheetPrimary(
-                        title: busy ? "Sharing…" : "Share",
-                        disabled: busy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ) { Task { await share() } }
-                    .padding(.top, Style.Spacing.x4)
-                    EntryPartialSheetBack { enteringEmail = false; error = nil }
-                        .disabled(busy)
-                        .padding(.top, Style.Spacing.base)
-                } else {
-                    EntryPartialSheetRow(title: "Share by email", action: {
-                        enteringEmail = true
-                        notice = nil
-                        error = nil
-                    }) { Icon("email") } trailing: { EmptyView() }
-                    .disabled(busy)
-                    EntryPartialSheetDivider()
-                    EntryPartialSheetRow(title: "Copy Link", action: {
-                        Task { await copyLink() }
-                    }) { Icon("link-02") } trailing: { EmptyView() }
-                    .disabled(busy)
-                    EntryPartialSheetDivider()
-                    EntryPartialSheetRow(title: "Revoke link", action: {
-                        Task { await revokeLink() }
-                    }) { Icon("close") } trailing: { EmptyView() }
-                    .disabled(busy)
-                }
-                if let message = error ?? notice {
-                    Text(message)
-                        .font(Style.Typography.meta())
-                        .foregroundStyle(error == nil ? Style.Color.secondary : Style.Color.destructive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                        .padding(.top, Style.Spacing.x2)
-                }
+        VStack(spacing: Style.Spacing.x3) {
+            if let message = toast.message {
+                SuccessToast(text: message)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("share-success-toast")
             }
-            .padding(.top, 12)
-            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+            EntryPartialSheet(title: "Share entry", onDismiss: onDismiss) {
+                VStack(spacing: 0) {
+                    if enteringEmail {
+                        TextField("Recipient’s email", text: $email)
+                            .font(Style.Typography.body())
+                            .foregroundStyle(Style.Color.primaryText)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .textContentType(.emailAddress)
+                            .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
+                            .padding(.horizontal, Style.Layout.entryContentPadding)
+                            .disabled(busy)
+                            .onChange(of: email) {
+                                mutationID = UUID()
+                                onboardingLink = .make()
+                                error = nil
+                            }
+                        EntryPartialSheetPrimary(
+                            title: busy ? "Sharing…" : "Share",
+                            disabled: busy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ) { Task { await share() } }
+                        .padding(.top, Style.Spacing.x4)
+                        EntryPartialSheetBack { enteringEmail = false; error = nil }
+                            .disabled(busy)
+                            .padding(.top, Style.Spacing.base)
+                    } else {
+                        EntryPartialSheetRow(title: "Share by email", action: {
+                            enteringEmail = true
+                            notice = nil
+                            error = nil
+                        }) { Icon("email") } trailing: { EmptyView() }
+                        .disabled(busy)
+                        EntryPartialSheetDivider()
+                        EntryPartialSheetRow(title: "Copy Link", action: {
+                            Task { await copyLink() }
+                        }) { Icon("link-02") } trailing: { EmptyView() }
+                        .disabled(busy)
+                        if hasActiveLink {
+                            EntryPartialSheetDivider()
+                            EntryPartialSheetRow(title: "Revoke link", action: {
+                                Task { await revokeLink() }
+                            }) { Icon("close") } trailing: { EmptyView() }
+                            .disabled(busy)
+                        }
+                    }
+                    if let message = error ?? notice {
+                        Text(message)
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(error == nil ? Style.Color.secondary : Style.Color.destructive)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, Style.Layout.entryContentPadding)
+                            .padding(.top, Style.Spacing.x2)
+                    }
+                }
+                .padding(.top, 12)
+                .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+            }
+        }
+        .task(id: entry.id) {
+            let operation = linkOperation
+            let active = try? await feedViewModel.multiplayer?.hasEntryLink(entry.id)
+            if !Task.isCancelled, operation == linkOperation { hasActiveLink = active ?? false }
         }
     }
 
@@ -96,25 +114,32 @@ struct MultiplayerShareView: View {
     private func copyLink() async {
         guard !busy, let repository = feedViewModel.multiplayer else { return }
         busy = true
+        linkOperation += 1
         error = nil
+        notice = nil
         defer { busy = false }
         if let link = try? await repository.copyLink(entry.id) {
             UIPasteboard.general.url = link.url
-            notice = "Link copied. People without access can request it in Kebab."
+            hasActiveLink = true
+            toast.show("Link copied", announce: true)
         } else {
             error = "Couldn’t copy a link. Try again."
         }
     }
 
     private func revokeLink() async {
-        guard !busy, let repository = feedViewModel.multiplayer else { return }
+        guard !busy, hasActiveLink, let repository = feedViewModel.multiplayer else { return }
         busy = true
+        linkOperation += 1
+        hasActiveLink = false
         error = nil
+        notice = nil
         defer { busy = false }
         do {
             try await repository.revokeLink(entry.id)
-            notice = "Link revoked. People already added can still open the entry."
+            toast.show("Link revoked", announce: true)
         } catch {
+            hasActiveLink = (try? await repository.hasEntryLink(entry.id)) ?? true
             self.error = "Couldn’t revoke the link. Try again."
         }
     }
@@ -223,11 +248,9 @@ struct MultiplayerActivityView: View {
                     }
                     ForEach(accessRequests) { request in
                         VStack(alignment: .leading, spacing: Style.Spacing.x3) {
-                            Text(request.requester_name.map { "\($0) requested access" } ?? "Private reference access requested")
-                                .font(Style.Typography.body())
-                            Text(Style.Timestamp.absolute(for: request.created_at))
-                                .font(Style.Typography.meta())
-                                .foregroundStyle(Style.Color.secondary)
+                            IdentityLine(person: .init(name: request.requester_name ?? "Member"),
+                                         metadata: Style.Timestamp.absolute(for: request.created_at), repository: repository)
+                            Text("Requested access to a private reference").font(Style.Typography.body())
                             Button("Open private entry") { Task { await open(request.target_entry_id) } }
                             HStack {
                                 Button("Decline") { Task { await resolve(request, approve: false) } }
@@ -243,11 +266,9 @@ struct MultiplayerActivityView: View {
                     }
                     ForEach(linkRequests) { request in
                         VStack(alignment: .leading, spacing: Style.Spacing.x3) {
-                            Text("\(request.requester_name) requested access to a shared link")
-                                .font(Style.Typography.body())
-                            Text(Style.Timestamp.absolute(for: request.created_at))
-                                .font(Style.Typography.meta())
-                                .foregroundStyle(Style.Color.secondary)
+                            IdentityLine(person: .init(name: request.requester_name),
+                                         metadata: Style.Timestamp.absolute(for: request.created_at), repository: repository)
+                            Text("Requested access to a shared link").font(Style.Typography.body())
                             Button("Open entry") { Task { await open(request.entry_id) } }
                             HStack {
                                 Button("Decline") { Task { await decide(request, approve: false) } }
@@ -274,9 +295,13 @@ struct MultiplayerActivityView: View {
                                 Circle().fill(row.read_at == nil ? Style.Color.linkAccent : .clear)
                                     .frame(width: 7, height: 7)
                                 VStack(alignment: .leading, spacing: 4) {
+                                    if let actor = row.actor {
+                                        IdentityLine(person: actor, metadata: Style.Timestamp.absolute(for: row.created_at), repository: repository)
+                                    } else {
+                                        Text(Style.Timestamp.absolute(for: row.created_at))
+                                            .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                                    }
                                     Text(row.title).font(Style.Typography.body())
-                                    Text(Style.Timestamp.absolute(for: row.created_at))
-                                        .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
                                 }
                                 Spacer()
                                 if row.entry_id != nil { Image(systemName: "chevron.right") }
@@ -348,31 +373,6 @@ struct MultiplayerActivityView: View {
             requestError = "Couldn’t resolve the request. Pull to refresh or retry."
         }
         await refresh()
-    }
-}
-
-struct SharedEntryByline: View {
-    let entry: Entry
-    let repository: MultiplayerRepository?
-    @State private var attribution: SharedEntryAttribution?
-
-    var body: some View {
-        if entry.share_context_id != nil {
-            VStack(alignment: .leading, spacing: 0) {
-                if let attribution {
-                    Text(attribution.byline)
-                        .font(Style.Typography.meta())
-                        .foregroundStyle(Style.Color.secondary)
-                        .padding(.top, Style.Spacing.base)
-                        .accessibilityIdentifier("shared-entry-byline")
-                }
-            }
-            .task(id: "\(entry.id)-\(entry.revision)") {
-                attribution = nil
-                let result = try? await repository?.attribution(entry.id)
-                if !Task.isCancelled { attribution = result }
-            }
-        }
     }
 }
 

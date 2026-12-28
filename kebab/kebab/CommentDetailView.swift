@@ -664,7 +664,6 @@ struct CommentDetailView: View {
     private var commentContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
-            SharedEntryByline(entry: displayedComment, repository: feedViewModel.multiplayer)
 
             Color.clear
                 .frame(height: 4)
@@ -700,9 +699,8 @@ struct CommentDetailView: View {
 
     private var headerRow: some View {
         HStack {
-            Text(Style.Timestamp.absolute(for: displayedComment.created_at))
-                .font(Style.Typography.meta())
-                .foregroundColor(Style.Color.secondary)
+            EntryIdentityHeader(entry: displayedComment, repository: feedViewModel.multiplayer)
+                .allowsHitTesting(false)
 
             Spacer(minLength: 0)
 
@@ -729,7 +727,7 @@ struct CommentDetailView: View {
                 .font(Style.Typography.meta())
                 .foregroundStyle(Style.Color.secondary)
         } else {
-            CommentLinkText(text: rootCommentDisplayContent)
+            FormattedCommentBody(entry: displayedComment, maskedText: rootCommentDisplayContent, feedViewModel: feedViewModel)
         }
     }
 }

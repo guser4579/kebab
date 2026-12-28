@@ -22,7 +22,11 @@ struct EntryRootActionRow: View {
                         NavigationLink(destination: EntryDetailView(entry: entry, feedViewModel: feedViewModel)) {
                             Icon("message-circle")
                                 .foregroundColor(Style.Color.secondary)
+                                .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                         .simultaneousGesture(TapGesture().onEnded { onResultActivated?() })
                     } else {
                         Button {
@@ -30,7 +34,11 @@ struct EntryRootActionRow: View {
                         } label: {
                             Icon("message-circle")
                                 .foregroundColor(Style.Color.secondary)
+                                .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                     }
                 }
                 .accessibilityLabel("Open entry")
@@ -46,7 +54,7 @@ struct EntryRootActionRow: View {
                 } label: {
                     Icon("refresh-04")
                         .foregroundColor(Style.Color.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -64,7 +72,7 @@ struct EntryRootActionRow: View {
                 } label: {
                     Icon("share-03")
                         .foregroundColor(Style.Color.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

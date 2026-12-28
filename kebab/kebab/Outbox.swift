@@ -143,6 +143,22 @@ nonisolated final class OutboxStore: @unchecked Sendable {
             .appendingPathComponent("\(reply.id).json"))
     }
 
+    private func checklistURL(owner: UUID) -> URL {
+        directory.appendingPathComponent("checklists", isDirectory: true)
+            .appendingPathComponent(owner.uuidString + ".json")
+    }
+
+    func loadChecklistChanges(owner: UUID) -> [SharedChecklistChange] {
+        guard let data = try? Data(contentsOf: checklistURL(owner: owner)) else { return [] }
+        return (try? decoder.decode([SharedChecklistChange].self, from: data)) ?? []
+    }
+
+    func saveChecklistChanges(_ changes: [SharedChecklistChange], owner: UUID) throws {
+        let file = checklistURL(owner: owner)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try writeAtomically(encoder.encode(changes), file)
+    }
+
     // Draft records share the queue format and directory. Only .json records
     // drain. Renaming an owner's .draft is the commit point for a photo send.
     private func draftURL(owner: UUID) -> URL {
@@ -341,6 +357,7 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         if let draft = try? loadPhotoDraft(owner: owner) { removePayloads(draft) }
         try? FileManager.default.removeItem(at: draftURL(owner: owner))
         try? FileManager.default.removeItem(at: replyDirectory(owner: owner))
+        try? FileManager.default.removeItem(at: checklistURL(owner: owner))
     }
 
     /// Reset an entire outbox, including unowned legacy records.

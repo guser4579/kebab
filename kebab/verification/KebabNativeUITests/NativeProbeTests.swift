@@ -3,7 +3,7 @@ import XCTest
 final class NativeProbeTests: XCTestCase {
     private var app: XCUIApplication!
 
-    private func launch(as name: String, gateway: Int = 55540) throws {
+    private func launch(as name: String, gateway: Int = 55540, fixture: String = "visual") throws {
         continueAfterFailure = false
         app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
         app.launchArguments = ["-multiplayer_v1", "YES", "-kebab.appearance", "dark"]
@@ -14,7 +14,7 @@ final class NativeProbeTests: XCTestCase {
         let next = app.buttons["Continue with email"]
         if next.waitForExistence(timeout: 6) {
             let email = try XCTUnwrap(mail().flatMap { $0["To"] as? [[String: String]] ?? [] }
-                .compactMap { $0["Address"] }.first { $0.hasPrefix("\(name)-visual-") })
+                .compactMap { $0["Address"] }.first { $0.hasPrefix("\(name)-\(fixture)-") })
             next.tap()
             let field = app.textFields.firstMatch
             field.tap()
@@ -48,6 +48,16 @@ final class NativeProbeTests: XCTestCase {
             app.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         }
+    }
+
+    private func identity(_ label: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "entry-identity")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    }
+
+    private func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = 8) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed)
     }
 
     private func capture(_ name: String) {
@@ -104,7 +114,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         capture("share-sheet")
         copy.tap()
-        XCTAssertTrue(app.staticTexts["Link copied. People without access can request it in Kebab."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 5))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         XCTAssertFalse(copy.exists)
 
@@ -135,7 +145,7 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "blake")
         let root = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Weekend picnic")).firstMatch
         XCTAssertTrue(root.waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["By Avery · Shared by Avery"].waitForExistence(timeout: 5))
+        XCTAssertTrue(identity("By Avery, shared by Avery").waitForExistence(timeout: 5))
         let bell = app.buttons["notifications-bell"]
         XCTAssertEqual(bell.label, "Notifications, unread")
         capture("recipient-unread")
@@ -166,10 +176,10 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(bell.label, "Notifications")
         capture("recipient-read")
         tap(root)
-        XCTAssertTrue(app.staticTexts["By Avery · Shared by Avery"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["By Blake"].waitForExistence(timeout: 6))
+        XCTAssertTrue(identity("By Avery, shared by Avery").waitForExistence(timeout: 6))
+        XCTAssertTrue(identity("By Blake").waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["Comment deleted by Blake"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["By Deleted account"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(identity("By Deleted account").waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["Kebab reference"].exists)
         XCTAssertTrue(app.buttons["Request access"].exists)
         capture("recipient-thread")
@@ -177,7 +187,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         tap(reply)
         XCTAssertTrue(app.staticTexts["Avery replies"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.matching(identifier: "By Avery").firstMatch.exists)
+        XCTAssertTrue(identity("By Avery").exists)
         capture("recipient-nested-reply")
     }
 
@@ -209,9 +219,140 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(root.waitForExistence(timeout: 15))
         tap(root)
         XCTAssertTrue(sent.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts.matching(identifier: "By Blake").firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(identity("By Blake").waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts.matching(identifier: String(body)).count, 1)
         capture("recovered-reply")
+    }
+
+    func testClient100AuthorChecklistShareAndMotion() throws {
+        try launch(as: "avery", fixture: "visual-100")
+        XCTAssertTrue(identity("By Avery").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Build 100 personal post"].waitForExistence(timeout: 8))
+        capture("100-author-feed")
+
+        tap(app.buttons["Share entry"].firstMatch)
+        let copy = app.buttons["Copy Link"]
+        let revoke = app.buttons["Revoke link"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertFalse(revoke.exists)
+        capture("100-share-no-active-link")
+        tap(copy)
+        XCTAssertTrue(revoke.waitForExistence(timeout: 5))
+        let toast = app.staticTexts["Link copied"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertLessThan(toast.frame.maxY, app.staticTexts["Share entry"].frame.minY - 32)
+        capture("100-copy-toast")
+        XCTAssertTrue(toast.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(revoke.exists)
+        capture("100-share-active-link")
+        tap(revoke)
+        XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Link revoked"].waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+
+        tap(app.buttons["ellipsis"].firstMatch)
+        tap(app.buttons["Remind me"].firstMatch)
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch.waitForExistence(timeout: 5))
+        capture("100-reminder-sheet")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+
+        let water = app.buttons["Water"].firstMatch
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
+        waitFor(water, value: "Unchecked")
+        tap(water)
+        waitFor(water, value: "Checked")
+        capture("100-owner-checklist")
+
+        checkMenu("100-composer-no-keyboard")
+        tap(app.textViews.firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        checkMenu("100-composer-keyboard")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
+    func testClient100RecipientChecklistOfflineAndReplies() throws {
+        func setNetwork(_ state: String) throws {
+            let url = URL(string: "http://127.0.0.1:55551/__test/network/\(state)?\(UUID())")!
+            _ = try Data(contentsOf: url)
+        }
+        try setNetwork("up")
+        defer { try? setNetwork("up") }
+        try launch(as: "blake", gateway: 55551, fixture: "visual-100")
+        XCTAssertTrue(identity("By Avery, shared by Avery").waitForExistence(timeout: 10))
+        let bell = app.buttons["notifications-bell"]
+        XCTAssertEqual(bell.label, "Notifications, unread")
+        capture("100-recipient-unread")
+
+        let water = app.buttons["Water"].firstMatch
+        let map = app.buttons["Map"].firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 8))
+        waitFor(water, value: "Checked", timeout: 22)
+        waitFor(map, value: "Checked")
+        try setNetwork("down")
+        tap(map)
+        waitFor(map, value: "Unchecked")
+        capture("100-recipient-offline")
+        app.terminate()
+        try setNetwork("up")
+        app.launch()
+        XCTAssertTrue(map.waitForExistence(timeout: 15))
+        waitFor(map, value: "Unchecked")
+        capture("100-recipient-recovered")
+
+        tap(bell)
+        let unread = app.buttons.matching(NSPredicate(format: "value == %@", "Unread")).firstMatch
+        for _ in 0..<5 {
+            guard unread.waitForExistence(timeout: 3) else { break }
+            tap(unread)
+            let back = app.buttons["Back"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 10))
+            tap(back)
+            if !app.staticTexts["Activity Center"].exists {
+                XCTAssertTrue(bell.waitForExistence(timeout: 5))
+                tap(bell)
+            }
+        }
+        XCTAssertFalse(unread.exists)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(bell.waitForExistence(timeout: 5))
+        XCTAssertEqual(bell.label, "Notifications")
+        capture("100-recipient-read")
+
+        tap(app.staticTexts["Weekend checklist"].firstMatch)
+        XCTAssertTrue(identity("By Blake").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Request access"].waitForExistence(timeout: 5))
+        capture("100-comment-identity")
+        tap(app.staticTexts["1 comment"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Avery’s nested reply"].waitForExistence(timeout: 8))
+        XCTAssertTrue(identity("By Avery").waitForExistence(timeout: 5))
+        capture("100-nested-identity")
+    }
+
+    func testClient100ComposerWithReduceMotion() throws {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let accessibility = settings.staticTexts["Accessibility"].firstMatch
+        for _ in 0..<4 where !accessibility.isHittable { settings.swipeUp() }
+        XCTAssertTrue(accessibility.waitForExistence(timeout: 5))
+        accessibility.tap()
+        let motion = settings.staticTexts["Motion"].firstMatch
+        XCTAssertTrue(motion.waitForExistence(timeout: 5))
+        motion.tap()
+        let reduce = settings.switches["Reduce Motion"]
+        XCTAssertTrue(reduce.waitForExistence(timeout: 5))
+        let original = reduce.value as? String
+        let control = reduce.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+        if original != "1" { control.tap() }
+        defer {
+            if original != "1" {
+                settings.activate()
+                if reduce.value as? String == "1" { control.tap() }
+            }
+        }
+        waitFor(reduce, value: "1", timeout: 5)
+        try launch(as: "avery", fixture: "visual-100")
+        checkMenu("100-composer-reduce-motion")
     }
 
 }

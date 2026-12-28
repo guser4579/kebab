@@ -836,6 +836,7 @@ struct MainAppView: View {
                             searchCorpusStore?.updateMembership(entryId: promoted.id, collectionId: promoted.collection_id)
                             searchCorpusStore?.upsert(promoted)
                         }
+                        feedViewModel.sharedChecklist?.showNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         feedViewModel.onEntryChanged = { [weak scopeCoordinator, weak searchCorpusStore] fresh in
                             scopeCoordinator?.reconcile(fresh)
                             searchCorpusStore?.upsert(fresh)
@@ -1307,10 +1308,13 @@ struct MainAppView: View {
                       MultiplayerFeatureFlag.usesRealtimeInvalidation,
                       feedViewModel.multiplayer != nil,
                       let userID = authViewModel.currentUserId else { return }
-                await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) {
+                await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) { subjectID in
                     guard authViewModel.currentUserId == userID else { return }
                     multiplayerActivityRefreshRevision &+= 1
-                    Task { await refreshActivityBell() }
+                    Task {
+                        await refreshActivityBell()
+                        if let subjectID { await feedViewModel.refreshSharedEntry(subjectID, inPlace: true) }
+                    }
                     scopeCoordinator.revalidateAllWarm()
                 }
             }

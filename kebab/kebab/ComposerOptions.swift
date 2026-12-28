@@ -80,18 +80,43 @@ struct ComposerOptionsPreference: PreferenceKey {
     }
 }
 
+nonisolated struct ComposerOptionsMotion: Equatable {
+    let reduceMotion: Bool
+
+    var scale: CGFloat { reduceMotion ? 1 : 0.97 }
+    var travel: CGFloat { reduceMotion ? 0 : Style.Spacing.base }
+
+    var transition: AnyTransition {
+        if reduceMotion { return .opacity }
+        return .asymmetric(
+            insertion: .scale(scale: scale, anchor: .bottom)
+                .combined(with: .offset(y: travel)).combined(with: .opacity),
+            removal: .offset(y: travel).combined(with: .opacity)
+        )
+    }
+}
+
 extension View {
     func composerOptionsHost() -> some View {
-        overlayPreferenceValue(ComposerOptionsPreference.self) { presentation in
-            if let presentation {
-                GeometryReader { geometry in
-                    let composer = geometry[presentation.anchor]
-                    ZStack(alignment: .topLeading) {
+        modifier(ComposerOptionsHost())
+    }
+}
+
+private struct ComposerOptionsHost: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(ComposerOptionsPreference.self) { presentation in
+            GeometryReader { geometry in
+                ZStack(alignment: .topLeading) {
+                    if let presentation {
+                        let composer = geometry[presentation.anchor]
                         Color.clear
                             .frame(height: max(0, composer.minY))
                             .contentShape(Rectangle())
                             .onTapGesture(perform: presentation.dismiss)
                             .accessibilityHidden(true)
+                            .transition(.identity)
 
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
@@ -100,9 +125,13 @@ extension View {
                         }
                         .frame(width: composer.width, height: max(0, composer.minY), alignment: .bottom)
                         .offset(x: composer.minX)
+                        .transition(ComposerOptionsMotion(reduceMotion: reduceMotion).transition)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .animation(Style.Animation.compactOverlay(open: presentation != nil,
+                                                          reduceMotion: reduceMotion),
+                           value: presentation != nil)
             }
         }
     }

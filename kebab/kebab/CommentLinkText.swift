@@ -11,6 +11,8 @@ import SwiftUI
 struct CommentLinkText: View {
 
     let text: String
+    var showsBody = true
+    var usesFormatting = false
 
     // One shared detector — NSDataDetector is expensive to construct.
     private static let detector: NSDataDetector? =
@@ -59,8 +61,8 @@ struct CommentLinkText: View {
     var body: some View {
         let p = parsed
         VStack(alignment: .leading, spacing: 0) {
-            if !p.strippedText.isEmpty {
-                Text(p.strippedText)
+            if showsBody, !p.strippedText.isEmpty {
+                (usesFormatting ? Text(MarkupText.attributed(p.strippedText)) : Text(p.strippedText))
                     .font(Style.Typography.body())
                     .foregroundColor(Style.Color.primaryText)
                     .lineSpacing(4)

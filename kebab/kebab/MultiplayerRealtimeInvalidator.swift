@@ -1,13 +1,12 @@
 import Foundation
 import Supabase
 
-/// Realtime is only a wake-up signal. The signal row is never decoded or
-/// rendered; every event causes a fresh, authorized read of canonical data.
+/// Realtime only selects what to refresh through authorized canonical reads.
 @MainActor
 struct MultiplayerRealtimeInvalidator {
     let supabase: SupabaseClient
 
-    func run(userID: UUID, onInvalidation: @escaping @MainActor () -> Void) async {
+    func run(userID: UUID, onInvalidation: @escaping @MainActor (UUID?) -> Void) async {
         guard supabase.auth.currentSession?.user.id == userID else { return }
 
         // A user-specific topic prevents a channel configured for an old
@@ -28,11 +27,13 @@ struct MultiplayerRealtimeInvalidator {
             }
 
             // Close the subscribe/reconnect race with a canonical refresh.
-            onInvalidation()
-            for await _ in inserts {
+            onInvalidation(nil)
+            for await event in inserts {
                 guard !Task.isCancelled,
                       supabase.auth.currentSession?.user.id == userID else { break }
-                onInvalidation()
+                let subject = event.record["kind"]?.stringValue == "content_changed"
+                    ? event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:)) : nil
+                onInvalidation(subject)
             }
         } catch {
             // Polling remains active. Subscription failures never switch the

@@ -101,7 +101,9 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var sendingReplyIDs: Set<UUID> = []
     let replyConfirmed = PassthroughSubject<Entry, Never>()
     let sharedEntryChanged = PassthroughSubject<Entry, Never>()
+    private var sharedRevisions: [UUID: Int] = [:]
     let multiplayer: MultiplayerRepository?
+    let sharedChecklist: SharedChecklistStore?
     var onReplyConfirmed: ((Entry, Bool) -> Void)?
 
     func configure(userId: UUID) {
@@ -112,6 +114,8 @@ final class FeedViewModel: ObservableObject {
         }
         let firstSession = currentUserId == nil
         currentUserId = userId
+        sharedRevisions.removeAll()
+        sharedChecklist?.configure(userID: userId)
         scheduleDeferredEnrichments(for: userId)
         let restored = outbox.loadAll()
         outbox.sweepOrphanedFiles(keeping: restored)
@@ -226,12 +230,20 @@ final class FeedViewModel: ObservableObject {
     init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false) {
         self.entryWrites = entryWrites ?? EntryMutationQueue()
         self.repository = EntryRepository(supabase: supabase, multiplayerEnabled: multiplayerEnabled)
-        self.multiplayer = multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil
+        let multiplayer = multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil
+        self.multiplayer = multiplayer
+        self.sharedChecklist = multiplayer.map { SharedChecklistStore(repository: $0, outbox: OutboxStore()) }
         self.collectionRepository = CollectionRepository(supabase: supabase)
         self.attachmentStorage = AttachmentStorage(supabase: supabase)
         self.xPosts = XPostRepository(supabase: supabase)
         self.supabase = supabase
-
+        sharedChecklist?.refreshEntry = { [weak self] id in
+            guard let self else { throw CancellationError() }
+            guard let entry = try await self.authorizedEntry(id: id), entry.share_context_id != nil else {
+                throw SharedChecklistStore.RefreshError.accessEnded
+            }
+            self.publishSharedEntry(entry)
+        }
     }
 
     private func startConnectivityMonitor() {
@@ -242,6 +254,7 @@ final class FeedViewModel: ObservableObject {
             guard path.status == .satisfied else { return }
             Task { @MainActor [weak self] in
                 self?.drainSharedReplies()
+                self?.sharedChecklist?.drain()
                 await self?.flushOutbox()
                 // Same signal, same reason: work that was owed to a saved
                 // entry and couldn't complete while the network was gone.
@@ -294,6 +307,7 @@ final class FeedViewModel: ObservableObject {
 
     func kickFlush() {
         drainSharedReplies()
+        sharedChecklist?.drain()
         Task { await flushOutbox() }
     }
 
@@ -1084,9 +1098,19 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    func refreshSharedEntry(_ id: UUID) async {
+    func refreshSharedEntry(_ id: UUID, inPlace: Bool = false) async {
         guard let row = await fetchEntry(id: id), row.share_context_id != nil else { return }
-        if row.parent_id == nil { onEntryChanged?(row) }
+        publishSharedEntry(row, inPlace: inPlace)
+    }
+
+    private func publishSharedEntry(_ row: Entry, inPlace: Bool = true) {
+        guard row.revision >= (sharedRevisions[row.id] ?? 0),
+              row.revision >= resolvedEntry(row).revision else { return }
+        sharedRevisions[row.id] = row.revision
+        if row.parent_id == nil {
+            if inPlace { publishInPlacePatch(row) }
+            else { onEntryChanged?(row) }
+        }
         sharedEntryChanged.send(row)
     }
 
@@ -1110,6 +1134,11 @@ final class FeedViewModel: ObservableObject {
 
     @discardableResult
     func toggleChecklistItem(entry: Entry, lineIndex: Int) -> Task<Bool, Never> {
+        if entry.share_context_id != nil {
+            sharedChecklist?.toggle(entry, lineIndex: lineIndex)
+            return Task { true }
+        }
+        guard entry.user_id == currentUserId, !entry.isTombstone, !entry.isContentHidden else { return Task { false } }
         let base = resolvedEntry(entry)
         let current = entryWrites.pendingContent(for: base) ?? base.content
         let content = Checklist.toggling(current, lineIndex: lineIndex)

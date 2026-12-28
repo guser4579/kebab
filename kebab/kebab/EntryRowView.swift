@@ -117,7 +117,6 @@ struct EntryRowView: View {
                     // zIndex(1) ensures the header's extended tap area sits above the card
                     // in hit-testing order when a link-only entry has no text buffer below it.
                     .zIndex(1)
-                SharedEntryByline(entry: entry, repository: feedViewModel?.multiplayer)
 
                 Color.clear
                     .frame(height: 4)
@@ -194,11 +193,8 @@ struct EntryRowView: View {
                     .padding(.trailing, 2)
             }
 
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                Text(Style.Timestamp.relative(for: entry.created_at, relativeTo: context.date))
-                    .font(Style.Typography.meta())
-                    .foregroundColor(Style.Color.secondary)
-            }
+            EntryIdentityHeader(entry: entry, repository: feedViewModel?.multiplayer, relativeTime: true)
+                .allowsHitTesting(false)
 
             // Pending mark: clock while waiting to sync; tappable warning if
             // the server permanently rejected it. "Indicate the exception,
@@ -417,17 +413,20 @@ struct EntryRowView: View {
     // List bodies render directly in the feed, with checklist items tappable —
     // no detail-screen round trip to check an item. Toggling needs the server
     // row; pending lists sync in under a second online.
+    @ViewBuilder
     private var listContent: some View {
-        MarkupBlocksView(
-            blocks: visibleListBlocks,
-            checklistHitArea: .label,
-            allowsChecklistToggle: !entry.isPending && feedViewModel != nil &&
-                (entry.share_context_id == nil || entry.user_id == feedViewModel?.currentUserId),
-            onToggleChecklistItem: { lineIndex in
-                guard let feedViewModel else { return }
-                feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
-            }
-        )
+        if entry.share_context_id != nil, let store = feedViewModel?.sharedChecklist {
+            SharedChecklistBlocks(entry: entry, blocks: visibleListBlocks, hitArea: .label, store: store)
+        } else {
+            MarkupBlocksView(
+                blocks: visibleListBlocks,
+                checklistHitArea: .label,
+                allowsChecklistToggle: !entry.isPending && entry.user_id == feedViewModel?.currentUserId,
+                onToggleChecklistItem: { lineIndex in
+                    feedViewModel?.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
+                }
+            )
+        }
     }
 
     /// Bottom metadata line: comment count leading (unchanged), and — in the

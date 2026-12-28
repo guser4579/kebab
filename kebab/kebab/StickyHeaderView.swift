@@ -54,7 +54,7 @@ struct StickyHeaderView: View {
                         // Hamburger: settings lives on the left side of the app.
                         Icon("menu")
                             .foregroundColor(Style.Color.primaryText)
-                            .frame(width: 44, height: 44)
+                            .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                             .contentShape(Rectangle())
                     }
                     .frame(width: Style.Icon.grid, height: Style.Icon.grid)
@@ -64,9 +64,10 @@ struct StickyHeaderView: View {
                         Button(action: onActivityTapped) {
                             Icon(notificationBell.asset)
                                 .foregroundStyle(Style.Color.primaryText)
-                                .frame(width: 44, height: 44)
+                                .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                                 .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                         .padding(.trailing, Style.Spacing.x2)
                         .accessibilityLabel(notificationBell.label)
@@ -77,7 +78,7 @@ struct StickyHeaderView: View {
                     } label: {
                         Icon("search")
                             .foregroundColor(Style.Color.primaryText)
-                            .frame(width: 44, height: 44)
+                            .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                             .contentShape(Rectangle())
                     }
                     .frame(width: Style.Icon.grid, height: Style.Icon.grid)

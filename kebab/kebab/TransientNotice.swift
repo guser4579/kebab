@@ -17,7 +17,8 @@ final class TransientNoticeCenter: ObservableObject {
     /// Invalidates a stale auto-clear when a newer notice replaces the text.
     private var generation = 0
 
-    func show(_ message: String) {
+    func show(_ message: String, announce: Bool = false) {
+        if announce { AccessibilityNotification.Announcement(message).post() }
         generation += 1
         let current = generation
         withAnimation(.easeOut(duration: 0.2)) {

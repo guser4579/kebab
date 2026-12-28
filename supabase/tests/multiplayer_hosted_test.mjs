@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
+import { readFile } from "node:fs/promises";
+import { join as joinPath } from "node:path";
 import { createEntry, runMultiplayerContract } from "./multiplayer_live_test.mjs";
+import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
@@ -11,7 +14,8 @@ const fixtureTag = randomUUID();
 const accounts = [];
 const sockets = new Set();
 const checkRealtime = !process.argv.includes("--skip-realtime");
-const checkClient99 = process.argv.includes("--client-99");
+const checkClient100 = process.argv.includes("--client-100");
+const checkClient99 = checkClient100 || process.argv.includes("--client-99");
 
 if (process.argv[2] !== project || process.argv[3] !== "--create-and-clean-up-fixtures") {
   throw new Error("Pass the production project ref and --create-and-clean-up-fixtures.");
@@ -149,7 +153,64 @@ async function verifyMedia({ author, member, outsider, root }) {
   };
 }
 
-async function observeShare({ recipient, outsider }) {
+async function storageObject(user, bucket, object, { method = "GET", bytes, type } = {}) {
+  const path = object.split("/").map(encodeURIComponent).join("/");
+  const segment = method === "GET" ? "authenticated/" : "";
+  const headers = { apikey: keys.publishable, Authorization: `Bearer ${user.jwt}` };
+  if (type) headers["Content-Type"] = type;
+  return fetch(`${origin}/storage/v1/object/${segment}${bucket}/${path}`, {
+    method, headers, body: bytes, redirect: "error", signal: AbortSignal.timeout(20_000)
+  });
+}
+
+async function exactBytes(response, bytes) {
+  assert(response.ok, `Unexpected HTTP ${response.status}.`);
+  assert(Buffer.from(await response.arrayBuffer()).equals(bytes), "Signed download content mismatch");
+}
+
+async function verifyPrivateMixedPost({ writer, outsider, jpeg, video }) {
+  const id = randomUUID();
+  const imageKey = `${writer.id}/${id}-0.jpg`;
+  const videoKey = `${writer.id}/${randomUUID()}.mp4`;
+  const imageOptions = { method: "POST", bytes: jpeg, type: "image/jpeg" };
+  const videoOptions = { method: "POST", bytes: video, type: "video/mp4" };
+  assert((await storageObject(writer, "entry-images", imageKey, imageOptions)).ok);
+  assert(!(await storageObject(outsider, "entry-files", videoKey, videoOptions)).ok);
+  const repeatedFirstStep = await storageObject(writer, "entry-images", imageKey, imageOptions);
+  assert([400, 409].includes(repeatedFirstStep.status));
+  assert.match(await repeatedFirstStep.text(), /already exists|duplicate/i);
+  assert((await storageObject(writer, "entry-files", videoKey, videoOptions)).ok);
+
+  const content = "Private **rich text**\n- [ ] Review the clip";
+  const attachments = [
+    { type: "image", url: imageKey },
+    { type: "file", url: videoKey, file: {
+      path: videoKey, name: "Sample.mp4", mime: "video/mp4", size: video.length, kind: "video"
+    } }
+  ];
+  const [saved] = await request("/rest/v1/entries", {
+    jwt: writer.jwt, method: "POST", body: { id, user_id: writer.id, content, attachments }
+  });
+  assert.equal(saved.content, content);
+  assert.deepEqual(saved.attachments, attachments);
+  const feed = await request("/rest/v1/rpc/multiplayer_get_feed_page", { jwt: writer.jwt, method: "POST", body: {} });
+  assert.deepEqual(feed.find(row => row.id === id)?.attachments, attachments);
+  assert.deepEqual(await request(`/rest/v1/entries?id=eq.${id}&select=id`, { jwt: outsider.jwt }), []);
+  await exactBytes(await storageObject(writer, "entry-images", imageKey), jpeg);
+  await exactBytes(await storageObject(writer, "entry-files", videoKey), video);
+  assert(!(await storageObject(outsider, "entry-files", videoKey)).ok);
+  await request(`/rest/v1/entries?id=eq.${id}`, {
+    jwt: writer.jwt, method: "PATCH", body: { content: content.replace("[ ]", "[x]") }
+  });
+  const [updated] = await request(`/rest/v1/entries?id=eq.${id}&select=content,attachments`, { jwt: writer.jwt });
+  assert.match(updated.content, /- \[x\] Review/);
+  assert.deepEqual(updated.attachments, attachments);
+  await request(`/rest/v1/entries?id=eq.${id}`, { jwt: writer.jwt, method: "DELETE" });
+  assert.deepEqual(await request(`/rest/v1/entries?id=eq.${id}&select=id`, { jwt: writer.jwt }), []);
+  console.log("Private mixed post retained exact JPEG and MP4 bytes after partial transfer failure and retry.");
+}
+
+async function observeShare({ recipient, outsider, subjectID }) {
   stage = "user-scoped Realtime subscription";
   function subscribe(user) {
     const url = new URL(origin.replace("https:", "wss:") + "/realtime/v1/websocket");
@@ -200,7 +261,10 @@ async function observeShare({ recipient, outsider }) {
           clearTimeout(timeout);
           resolve();
         }
-        if (event === "postgres_changes") signalCount++;
+        if (event === "postgres_changes") {
+          const record = payload.data?.record ?? payload.record;
+          if (!subjectID || (record?.subject_id === subjectID && record.kind === "content_changed")) signalCount++;
+        }
       });
     });
     return { socket, ready, signalCount: () => signalCount };
@@ -237,6 +301,39 @@ try {
   if (checkClient99) {
     stage = "client 99 viewer resurface, attribution, copied links and unread state";
     ({ root: client99Root } = await runClient99Contract({ request, author, recipient, outsider, onboarded }));
+  }
+
+  let client100Root;
+  if (checkClient100) {
+    const mediaDirectory = process.env.KEBAB_CLIENT100_MEDIA_DIRECTORY;
+    const [jpeg, video] = mediaDirectory
+      ? await Promise.all(["sample.jpg", "sample.mp4"].map(name => readFile(joinPath(mediaDirectory, name))))
+      : [];
+    const verifyAvatar = jpeg ? async ({ author, recipient, avatar }) => {
+      assert((await storageObject(author, "entry-images", avatar, { method: "POST", bytes: jpeg, type: "image/jpeg" })).ok);
+      await exactBytes(await storageObject(recipient, "entry-images", avatar), jpeg);
+      // The existing image bucket serves public objects by key. The identity
+      // RPC tests enforce disclosure of the avatar reference itself.
+      console.log("Authorized identity avatar downloaded with exact JPEG bytes from the legacy image bucket.");
+    } : undefined;
+    stage = "client 100 collaborative checklists, copy-link lifecycle and attribution";
+    const observeChecklist = checkRealtime ? async ({ author, recipient, outsider, subjectID }) => {
+      const [observeOwner, observeRecipient] = await Promise.all([
+        observeShare({ recipient: author, outsider, subjectID }),
+        observeShare({ recipient, outsider, subjectID })
+      ]);
+      return async () => {
+        await Promise.all([observeOwner(), observeRecipient()]);
+        stage = "client 100 checklist authorization and conflicts";
+      };
+    } : undefined;
+    ({ root: client100Root } = await runClient100Contract({
+      request, author, recipient, outsider, observeChecklist, verifyAvatar, otherSharedRoot: client99Root, onStage: name => { stage = name; }
+    }));
+    if (jpeg && video) {
+      stage = "client 100 private image and video retry";
+      await verifyPrivateMixedPost({ writer: author, outsider, jpeg, video });
+    }
   }
 
   stage = "legacy private entry create, feed, edit and delete";
@@ -291,6 +388,16 @@ try {
       author: "Deleted account", sharer: "Deleted account", deleted_by: "Deleted account"
     });
   }
+  if (client100Root) {
+    stage = "client 100 retired avatar cannot be fetched";
+    const retired = await request("/rest/v1/rpc/multiplayer_entry_identity", {
+      jwt: recipient.jwt, method: "POST", body: { p_entry_id: client99Root }
+    });
+    assert.deepEqual(retired, {
+      author: { name: "Deleted account", avatar_path: null },
+      sharer: { name: "Deleted account", avatar_path: null }
+    });
+  }
   const oldSignedURL = await fetch(signed.url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   assert(!oldSignedURL.ok, "queued media bytes survived the cleanup worker");
   console.log(`Hosted contract passed with four isolated accounts, including ${checkRealtime ? "Realtime and " : ""}private media.`);
@@ -299,7 +406,11 @@ try {
 } catch (error) {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
-  console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}`);
+  const testFrame = error instanceof Error
+    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|hosted)_test[.]mjs:\d+/.test(line))
+       ?.match(/multiplayer_(?:client_100|hosted)_test[.]mjs:\d+/)?.[0]
+    : undefined;
+  console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {
   for (const socket of sockets) socket.close();
   let cleaned = 0;
