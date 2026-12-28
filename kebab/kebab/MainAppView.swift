@@ -1,6 +1,33 @@
 import SwiftUI
 import Supabase
 
+@Observable
+private final class FeedTextDraft {
+    private let storageKey: String
+    var text: String {
+        didSet { UserDefaults.standard.set(text, forKey: storageKey) }
+    }
+
+    init(storageKey: String) {
+        self.storageKey = storageKey
+        text = UserDefaults.standard.string(forKey: storageKey) ?? ""
+    }
+}
+
+/// Read the shared draft inside the editor so typing does not rebuild feed rows.
+private struct FeedDraftEditor<Editor: View>: View {
+    @Bindable var draft: FeedTextDraft
+    let onStartTyping: () -> Void
+    @ViewBuilder let editor: (Binding<String>) -> Editor
+
+    var body: some View {
+        editor($draft.text)
+            .onChange(of: draft.text.isEmpty) { _, empty in
+                if !empty { onStartTyping() }
+            }
+    }
+}
+
 struct MainAppView: View {
 
     /// UserDefaults key backing the feed composer draft, so an in-progress
@@ -15,8 +42,7 @@ struct MainAppView: View {
     /// Session-lived registry of per-scope feed stores: every visited scope
     /// stays warm with its own pages, position, and unseen state.
     @StateObject private var scopeCoordinator: FeedScopeCoordinator
-    @State private var composerText: String
-    private let textDraftKey: String
+    @State private var composerDraft: FeedTextDraft
     private let linkDraftKey: String
     private var composerPhotos: ComposerPhotoDraft { authViewModel.draftPhotos }
     @StateObject private var composerFiles = ComposerFileStager()
@@ -106,7 +132,7 @@ struct MainAppView: View {
     init(supabase: SupabaseClient, authViewModel: AuthViewModel) {
         self.supabase = supabase
         let owner = authViewModel.currentUserId?.uuidString ?? "signed-out"
-        textDraftKey = Self.feedDraftKey + "." + owner
+        let textDraftKey = Self.feedDraftKey + "." + owner
         linkDraftKey = Self.feedLinkDraftKey + "." + owner
         let defaults = UserDefaults.standard
         // The old application kept a single draft and cleared it on sign-out.
@@ -119,7 +145,7 @@ struct MainAppView: View {
                 defaults.removeObject(forKey: old)
             }
         }
-        _composerText = State(initialValue: defaults.string(forKey: textDraftKey) ?? "")
+        _composerDraft = State(initialValue: FeedTextDraft(storageKey: textDraftKey))
         _composerLink = State(initialValue: defaults.string(forKey: linkDraftKey).flatMap(URL.init(string:)))
         let entryWrites = EntryMutationQueue()
         _feedViewModel = StateObject(wrappedValue: FeedViewModel(supabase: supabase, entryWrites: entryWrites))
@@ -293,9 +319,9 @@ struct MainAppView: View {
 
     /// Any meaningful user action dismisses the post-capture state at once.
     private func dismissPostCapture() {
+        guard postCaptureEntryId != nil else { return }
         postCaptureGeneration += 1
         settlingEntryId = nil
-        guard postCaptureEntryId != nil else { return }
         withAnimation(.easeOut(duration: 0.25)) {
             postCaptureEntryId = nil
         }
@@ -876,8 +902,9 @@ struct MainAppView: View {
                             .transition(.opacity)
                     }
 
-                    ComposerView(
-                            text: $composerText,
+                    FeedDraftEditor(draft: composerDraft, onStartTyping: dismissPostCapture) { text in
+                        ComposerView(
+                            text: text,
                             maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                             placeholder: composerPlaceholder,
                             allowsAttachments: true,
@@ -900,6 +927,7 @@ struct MainAppView: View {
                             },
                             fileStager: composerFiles
                         )
+                    }
                 }
                 // No opaque fill: the chips and glass composer float over
                 // the feed, which scrolls visibly behind them. A soft
@@ -1062,19 +1090,18 @@ struct MainAppView: View {
             // and the draft returns to the inline composer unfocused.
             .overlay {
                 if composerPresentation.isFullScreen {
-                    ComposerFullScreenView(
-                        text: $composerText,
-                        photoDraft: composerPhotos,
-                        attachedLink: $composerLink,
-                        fileStager: composerFiles,
-                        onSend: {
-                            let content = composerText
-                            return sendDraft(content)
-                        },
-                        onDismiss: {
-                            closeComposerFullScreen()
-                        }
-                    )
+                    FeedDraftEditor(draft: composerDraft, onStartTyping: dismissPostCapture) { text in
+                        ComposerFullScreenView(
+                            text: text,
+                            photoDraft: composerPhotos,
+                            attachedLink: $composerLink,
+                            fileStager: composerFiles,
+                            onSend: { sendDraft(text.wrappedValue) },
+                            onDismiss: {
+                                closeComposerFullScreen()
+                            }
+                        )
+                    }
                     .transition(.move(edge: .bottom))
                 }
             }
@@ -1210,15 +1237,6 @@ struct MainAppView: View {
                         feedViewModel: feedViewModel,
                         autoFocusComposer: true
                     )
-                }
-            }
-            .onChange(of: composerText) { _, newValue in
-                UserDefaults.standard.set(newValue, forKey: textDraftKey)
-                // Typing a new draft is a meaningful action — the previous
-                // capture's strip yields. (Clearing on send leaves "" and
-                // never triggers this.)
-                if !newValue.isEmpty {
-                    dismissPostCapture()
                 }
             }
             .onChange(of: composerLink) { _, newValue in
