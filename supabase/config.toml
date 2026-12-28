@@ -11,3 +11,6 @@ project_id = "bjhyaqjimicxtgulvnrl"
 # The function still resolves the token to a real user, because the anon
 # publishable key also satisfies verify_jwt.
 verify_jwt = true
+
+[functions.multiplayer-media]
+verify_jwt = true

@@ -74,9 +74,14 @@ struct MultiplayerShareView: View {
 
 struct MultiplayerActivityView: View {
     let repository: MultiplayerRepository
+    var refreshRevision: Int = 0
     let open: (UUID) async -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [MultiplayerActivity] = []
+    @State private var accessRequests: [MultiplayerAccessRequest] = []
+    @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
+    @State private var resolvingRequest: UUID?
+    @State private var requestError: String?
     @State private var status = "Loading activity…"
 
     var body: some View {
@@ -97,9 +102,35 @@ struct MultiplayerActivityView: View {
             Rectangle().fill(Style.Color.separator).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if rows.isEmpty {
+                    if rows.isEmpty && accessRequests.isEmpty {
                         Text(status).foregroundStyle(Style.Color.secondary)
                             .padding(Style.Layout.entryContentPadding)
+                    }
+                    if let requestError {
+                        Text(requestError)
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.destructive)
+                            .padding(Style.Layout.entryContentPadding)
+                    }
+                    ForEach(accessRequests) { request in
+                        VStack(alignment: .leading, spacing: Style.Spacing.x3) {
+                            Text(request.requester_name.map { "\($0) requested access" } ?? "Private reference access requested")
+                                .font(Style.Typography.body())
+                            Text(Style.Timestamp.absolute(for: request.created_at))
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                            Button("Open private entry") { Task { await open(request.target_entry_id) } }
+                            HStack {
+                                Button("Decline") { Task { await resolve(request, approve: false) } }
+                                    .buttonStyle(.bordered)
+                                Button("Approve") { Task { await resolve(request, approve: true) } }
+                                    .buttonStyle(.borderedProminent)
+                            }
+                            .disabled(resolvingRequest != nil)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Style.Layout.entryContentPadding)
+                        Rectangle().fill(Style.Color.separator).frame(height: 1)
                     }
                     ForEach(rows) { row in
                         Button {
@@ -134,17 +165,55 @@ struct MultiplayerActivityView: View {
         .foregroundStyle(Style.Color.primaryText)
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
-        .task { await refresh() }
+        .task(id: refreshRevision) { await refresh() }
     }
 
     private func refresh() async {
+        async let incoming = try? repository.incomingAccessRequests()
         do {
             rows = try await repository.activity()
             status = "No sharing activity yet"
         } catch {
-            rows = []
+            guard !Task.isCancelled else { return }
             status = "Couldn’t load activity. Pull to retry."
         }
+        if let requests = await incoming, !Task.isCancelled {
+            accessRequests = requests
+        }
+    }
+
+    private func resolve(_ request: MultiplayerAccessRequest, approve: Bool) async {
+        guard resolvingRequest == nil else { return }
+        let decision = requestDecisions[request.id]
+        let mutationID = decision?.approve == approve ? decision?.mutationID ?? UUID() : UUID()
+        requestDecisions[request.id] = (approve, mutationID)
+        resolvingRequest = request.id
+        requestError = nil
+        defer { resolvingRequest = nil }
+        do {
+            try await repository.resolveAccessRequest(request.id, approve: approve, mutationID: mutationID)
+            accessRequests.removeAll { $0.id == request.id }
+            requestDecisions.removeValue(forKey: request.id)
+        } catch {
+            requestError = "Couldn’t resolve the request. Pull to refresh or retry."
+        }
+        await refresh()
+    }
+}
+
+struct MultiplayerTombstoneLabel: View {
+    let entry: Entry
+    let repository: MultiplayerRepository?
+    let title: String
+    @State private var author: String?
+
+    var body: some View {
+        Text(author.map { "\(title) by \($0)" } ?? title)
+            .task(id: entry.id) {
+                author = nil
+                let name = try? await repository?.tombstoneAuthor(entry.id)
+                if !Task.isCancelled { author = name }
+            }
     }
 }
 

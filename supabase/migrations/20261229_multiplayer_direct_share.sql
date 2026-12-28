@@ -273,15 +273,19 @@ begin
 end;
 $$;
 
--- Shared media stays sealed until a bounded server-side delivery contract is
--- staged. Existing private buckets and their single-player behavior remain.
-drop policy if exists multiplayer_files_select on storage.objects;
-drop policy if exists multiplayer_files_insert on storage.objects;
-drop policy if exists multiplayer_files_delete on storage.objects;
-drop policy if exists multiplayer_files_require_server_delivery on storage.objects;
-create policy multiplayer_files_require_server_delivery on storage.objects
-  as restrictive for all to anon, authenticated
-  using (bucket_id <> 'multiplayer-entry-files') with check (bucket_id <> 'multiplayer-entry-files');
+-- Disable the first-slice policies and require bounded server-side delivery
+-- for the multiplayer bucket. Legacy bucket policies continue to apply.
+alter policy multiplayer_files_select on storage.objects using (false);
+alter policy multiplayer_files_insert on storage.objects with check (false);
+alter policy multiplayer_files_delete on storage.objects using (false);
+do $$
+begin
+  create policy multiplayer_files_require_server_delivery on storage.objects
+    as restrictive for all to anon, authenticated
+    using (bucket_id <> 'multiplayer-entry-files') with check (bucket_id <> 'multiplayer-entry-files');
+exception when duplicate_object then null;
+end;
+$$;
 revoke select on public.multiplayer_attachments from authenticated;
 revoke execute on function public.multiplayer_register_attachment(uuid, uuid, text, text, bigint, uuid)
   from authenticated;

@@ -32,6 +32,15 @@ struct kebabApp: App {
     }
 
     private static let multiplayerBackend = MultiplayerFeatureFlag.backend
+    private static var hostedProductionQABootstrapEnabled: Bool {
+#if DEBUG
+        MultiplayerFeatureFlag.isEnabled &&
+            MultiplayerFeatureFlag.value(named: "multiplayer_production_qa") &&
+            multiplayerBackend?.url.host?.lowercased() == "bjhyaqjimicxtgulvnrl.supabase.co"
+#else
+        false
+#endif
+    }
     let supabase = multiplayerBackend.map {
         SupabaseClient(supabaseURL: $0.url, supabaseKey: $0.publishableKey)
     } ?? SupabaseClient(
@@ -46,7 +55,11 @@ struct kebabApp: App {
                     ContentUnavailableView("Multiplayer backend unavailable", systemImage: "network.slash",
                                            description: Text("Set a local or staging Supabase URL and publishable key."))
                 } else {
-                    RootView(supabase: supabase, multiplayerEnabled: Self.multiplayerBackend != nil)
+                    RootView(
+                        supabase: supabase,
+                        multiplayerEnabled: Self.multiplayerBackend != nil,
+                        hostedProductionQABootstrapEnabled: Self.hostedProductionQABootstrapEnabled
+                    )
                         .environment(\.supabase, supabase)
                 }
             }
@@ -62,12 +75,18 @@ struct kebabApp: App {
 struct RootView: View {
     let supabase: SupabaseClient
     let multiplayerEnabled: Bool
+    let hostedProductionQABootstrapEnabled: Bool
     @StateObject private var authViewModel: AuthViewModel
     @State private var onboarding: MultiplayerLink?
 
-    init(supabase: SupabaseClient, multiplayerEnabled: Bool = false) {
+    init(
+        supabase: SupabaseClient,
+        multiplayerEnabled: Bool = false,
+        hostedProductionQABootstrapEnabled: Bool = false
+    ) {
         self.supabase = supabase
         self.multiplayerEnabled = multiplayerEnabled
+        self.hostedProductionQABootstrapEnabled = hostedProductionQABootstrapEnabled
         _authViewModel = StateObject(wrappedValue: AuthViewModel(supabase: supabase))
     }
 
@@ -85,6 +104,13 @@ struct RootView: View {
         }
         .onOpenURL { url in
             if multiplayerEnabled, let link = MultiplayerLink(url: url) { onboarding = link }
+        }
+        .task(id: authViewModel.hasResolvedInitialSession) {
+#if DEBUG
+            await authViewModel.bootstrapMultiplayerQAIfNeeded(
+                hostedProductionQAEnabled: hostedProductionQABootstrapEnabled
+            )
+#endif
         }
     }
 }

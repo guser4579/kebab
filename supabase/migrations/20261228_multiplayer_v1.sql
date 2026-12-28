@@ -251,10 +251,19 @@ create table if not exists public.multiplayer_attachments (
 
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('multiplayer-entry-files', 'multiplayer-entry-files', false, 52428800, null)
-on conflict (id) do update
-set public = false,
-    file_size_limit = excluded.file_size_limit,
-    allowed_mime_types = excluded.allowed_mime_types;
+on conflict (id) do nothing;
+
+do $$
+begin
+  if not exists (
+    select 1 from storage.buckets
+    where id = 'multiplayer-entry-files' and name = 'multiplayer-entry-files'
+      and public is false and file_size_limit = 52428800 and allowed_mime_types is null
+  ) then
+    raise exception 'Unexpected existing multiplayer storage bucket configuration';
+  end if;
+end;
+$$;
 
 -- Internal actor-aware predicate. It is never granted to application roles;
 -- public.multiplayer_can_read_entry is the only callable wrapper.
@@ -384,76 +393,120 @@ alter table public.multiplayer_notifications enable row level security;
 alter table public.multiplayer_mutations enable row level security;
 alter table public.multiplayer_attachments enable row level security;
 
-drop policy if exists multiplayer_entry_select on public.entries;
-create policy multiplayer_entry_select on public.entries
-  for select to authenticated
-  using (public.multiplayer_can_read_entry(id));
+do $$
+begin
+  create policy multiplayer_entry_select on public.entries
+    for select to authenticated
+    using (public.multiplayer_can_read_entry(id));
+exception when duplicate_object then null;
+end;
+$$;
 
 -- Existing owner policies are permissive. These restrictive guards preserve
 -- their private-row behavior while preventing direct shared mutations from
 -- bypassing the revision/idempotency RPCs. Table owners used by the DEFINER
 -- RPCs bypass RLS; do not FORCE RLS on entries without redesigning that path.
-drop policy if exists multiplayer_entry_select_guard on public.entries;
-create policy multiplayer_entry_select_guard on public.entries
-  as restrictive for select to authenticated
-  using (share_context_id is null or public.multiplayer_can_read_entry(id));
+do $$
+begin
+  create policy multiplayer_entry_select_guard on public.entries
+    as restrictive for select to authenticated
+    using (share_context_id is null or public.multiplayer_can_read_entry(id));
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_direct_insert_private_only on public.entries;
-create policy multiplayer_direct_insert_private_only on public.entries
-  as restrictive for insert to authenticated
-  with check (share_context_id is null);
+do $$
+begin
+  create policy multiplayer_direct_insert_private_only on public.entries
+    as restrictive for insert to authenticated
+    with check (share_context_id is null);
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_direct_update_private_only on public.entries;
-create policy multiplayer_direct_update_private_only on public.entries
-  as restrictive for update to authenticated
-  using (share_context_id is null)
-  with check (share_context_id is null);
+do $$
+begin
+  create policy multiplayer_direct_update_private_only on public.entries
+    as restrictive for update to authenticated
+    using (share_context_id is null)
+    with check (share_context_id is null);
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_direct_delete_private_only on public.entries;
-create policy multiplayer_direct_delete_private_only on public.entries
-  as restrictive for delete to authenticated
-  using (share_context_id is null);
+do $$
+begin
+  create policy multiplayer_direct_delete_private_only on public.entries
+    as restrictive for delete to authenticated
+    using (share_context_id is null);
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_context_select on public.multiplayer_share_contexts;
-create policy multiplayer_context_select on public.multiplayer_share_contexts
-  for select to authenticated
-  using (public.multiplayer_is_active_member(id));
+do $$
+begin
+  create policy multiplayer_context_select on public.multiplayer_share_contexts
+    for select to authenticated
+    using (public.multiplayer_is_active_member(id));
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_member_select on public.multiplayer_share_members;
-create policy multiplayer_member_select on public.multiplayer_share_members
-  for select to authenticated
-  using (
-    user_id = (select auth.uid())
-    or public.multiplayer_is_active_member(context_id)
-  );
+do $$
+begin
+  create policy multiplayer_member_select on public.multiplayer_share_members
+    for select to authenticated
+    using (
+      user_id = (select auth.uid())
+      or public.multiplayer_is_active_member(context_id)
+    );
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_grant_select on public.multiplayer_entry_grants;
-create policy multiplayer_grant_select on public.multiplayer_entry_grants
-  for select to authenticated
-  using (user_id = (select auth.uid()) or public.multiplayer_can_read_entry(entry_id));
+do $$
+begin
+  create policy multiplayer_grant_select on public.multiplayer_entry_grants
+    for select to authenticated
+    using (user_id = (select auth.uid()) or public.multiplayer_can_read_entry(entry_id));
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_event_select on public.multiplayer_activity_events;
-create policy multiplayer_event_select on public.multiplayer_activity_events
-  for select to authenticated
-  using (public.multiplayer_is_active_member(context_id));
+do $$
+begin
+  create policy multiplayer_event_select on public.multiplayer_activity_events
+    for select to authenticated
+    using (public.multiplayer_is_active_member(context_id));
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_notification_select on public.multiplayer_notifications;
-create policy multiplayer_notification_select on public.multiplayer_notifications
-  for select to authenticated
-  using (
-    user_id = (select auth.uid())
-    and exists (
-      select 1
-      from public.multiplayer_activity_events ev
-      where ev.id = event_id
-        and public.multiplayer_is_active_member(ev.context_id)
-    )
-  );
+do $$
+begin
+  create policy multiplayer_notification_select on public.multiplayer_notifications
+    for select to authenticated
+    using (
+      user_id = (select auth.uid())
+      and exists (
+        select 1
+        from public.multiplayer_activity_events ev
+        where ev.id = event_id
+          and public.multiplayer_is_active_member(ev.context_id)
+      )
+    );
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_attachment_select on public.multiplayer_attachments;
-create policy multiplayer_attachment_select on public.multiplayer_attachments
-  for select to authenticated
-  using (deleted_at is null and public.multiplayer_can_read_entry(entry_id));
+do $$
+begin
+  create policy multiplayer_attachment_select on public.multiplayer_attachments
+    for select to authenticated
+    using (deleted_at is null and public.multiplayer_can_read_entry(entry_id));
+exception when duplicate_object then null;
+end;
+$$;
 
 -- Direct writes to the collaboration tables are intentionally absent. Every
 -- write is mediated by an RPC below. Reference, request, invite, notification,
@@ -499,39 +552,51 @@ to authenticated;
 -- revoked user cannot mint a new signed URL. Already-minted URLs remain valid
 -- until their short client-selected TTL expires, so clients must use a short
 -- TTL and purge URL/file caches immediately on revocation.
-drop policy if exists multiplayer_files_select on storage.objects;
-create policy multiplayer_files_select on storage.objects
-  for select to authenticated
-  using (
-    bucket_id = 'multiplayer-entry-files'
-    and exists (
-      select 1 from public.multiplayer_attachments a
-      where a.object_path = name
-        and a.deleted_at is null
-        and public.multiplayer_can_read_entry(a.entry_id)
-    )
-  );
+do $$
+begin
+  create policy multiplayer_files_select on storage.objects
+    for select to authenticated
+    using (
+      bucket_id = 'multiplayer-entry-files'
+      and exists (
+        select 1 from public.multiplayer_attachments a
+        where a.object_path = name
+          and a.deleted_at is null
+          and public.multiplayer_can_read_entry(a.entry_id)
+      )
+    );
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_files_insert on storage.objects;
-create policy multiplayer_files_insert on storage.objects
-  for insert to authenticated
-  with check (
-    bucket_id = 'multiplayer-entry-files'
-    and exists (
-      select 1 from public.multiplayer_attachments a
-      where a.object_path = name
-        and a.owner_id = (select auth.uid())
-        and a.deleted_at is null
-    )
-  );
+do $$
+begin
+  create policy multiplayer_files_insert on storage.objects
+    for insert to authenticated
+    with check (
+      bucket_id = 'multiplayer-entry-files'
+      and exists (
+        select 1 from public.multiplayer_attachments a
+        where a.object_path = name
+          and a.owner_id = (select auth.uid())
+          and a.deleted_at is null
+      )
+    );
+exception when duplicate_object then null;
+end;
+$$;
 
-drop policy if exists multiplayer_files_delete on storage.objects;
-create policy multiplayer_files_delete on storage.objects
-  for delete to authenticated
-  using (
-    bucket_id = 'multiplayer-entry-files'
-    and public.multiplayer_can_delete_attachment_object(name)
-  );
+do $$
+begin
+  create policy multiplayer_files_delete on storage.objects
+    for delete to authenticated
+    using (
+      bucket_id = 'multiplayer-entry-files'
+      and public.multiplayer_can_delete_attachment_object(name)
+    );
+exception when duplicate_object then null;
+end;
+$$;
 
 -- Idempotency helpers ---------------------------------------------------------
 
@@ -1650,13 +1715,34 @@ begin
   select * into v_request from public.multiplayer_access_requests
   where id = p_request_id for update;
   if not found or v_request.owner_id <> v_actor then
-    raise exception 'Access request not found' using errcode = 'P0002';
+    raise exception 'Access request unavailable' using errcode = '42501';
   end if;
   if v_request.state <> 'pending' or v_request.expires_at <= now() then
     raise exception 'Access request is no longer pending' using errcode = '55000';
   end if;
   select * into strict v_ref from public.multiplayer_entry_references
   where id = v_request.reference_id;
+
+  select source.share_context_id into strict v_context
+  from public.entries source where source.id = v_ref.source_entry_id
+  for share;
+
+  if p_approve then
+    perform 1
+    from public.entries target
+    join public.entries source on source.id = v_ref.source_entry_id
+    join public.multiplayer_share_members member
+      on member.context_id = source.share_context_id and member.user_id = v_request.requester_id
+    join public.multiplayer_share_contexts context
+      on context.id = member.context_id and context.state = 'active'
+    where target.id = v_ref.target_entry_id and target.user_id = v_actor
+      and target.share_context_id is null and target.deleted_at is null
+      and source.deleted_at is null and member.state = 'active'
+    for share of target, member, context;
+    if not found then
+      raise exception 'Access request is no longer available' using errcode = '55000';
+    end if;
+  end if;
 
   v_state := case when p_approve then 'approved' else 'denied' end;
   update public.multiplayer_access_requests
@@ -1670,8 +1756,6 @@ begin
     set granted_by = excluded.granted_by, created_at = now(), revoked_at = null;
   end if;
 
-  select share_context_id into strict v_context from public.entries
-  where id = v_ref.source_entry_id;
   v_event := kebab_private.multiplayer_event(
     v_context, v_actor,
     case when p_approve then 'access_request_approved' else 'access_request_denied' end,

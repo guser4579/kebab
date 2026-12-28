@@ -7,12 +7,15 @@ import { createServer, request } from "node:http";
 const authExecutable = process.argv[2];
 if (!authExecutable) throw new Error("Pass the local GoTrue binary as the first argument");
 
-const gateway = 55440;
-const authPort = 55441;
-const restPort = 55442;
-const mailPort = 55443;
-const smtpPort = 55444;
-const db = "postgresql://postgres@127.0.0.1:55438/postgres?sslmode=disable";
+const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55440);
+if (!Number.isInteger(gateway) || gateway < 1026 || gateway > 65531) {
+  throw new Error("Use a valid gateway port with room for the adjacent fixture services.");
+}
+const authPort = gateway + 1;
+const restPort = gateway + 2;
+const mailPort = gateway + 3;
+const smtpPort = gateway + 4;
+const db = `postgresql://postgres@127.0.0.1:${gateway - 2}/postgres?sslmode=disable`;
 const origin = `http://127.0.0.1:${gateway}`;
 const secret = randomBytes(48).toString("hex");
 const authEnv = {

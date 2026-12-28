@@ -126,7 +126,8 @@ struct EntryRowView: View {
                 let hasFiles = !files.isEmpty
 
                 if entry.isTombstone {
-                    Text("Entry deleted").font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                    MultiplayerTombstoneLabel(entry: entry, repository: feedViewModel?.multiplayer, title: "Entry deleted")
+                        .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
                     Color.clear.frame(height: 12)
                 } else if !entry.content.isEmpty {
                     contentText

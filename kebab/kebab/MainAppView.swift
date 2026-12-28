@@ -62,6 +62,7 @@ struct MainAppView: View {
     @State private var isSettingsDetailOpen: Bool = false
     @State private var isSearchActive: Bool = false
     @State private var isActivityActive = false
+    @State private var multiplayerActivityRefreshRevision = 0
     @State private var multiplayerTarget: Entry?
     @Binding private var onboarding: MultiplayerLink?
     /// The suspended Search session. Created when Search opens; destroyed when
@@ -1254,7 +1255,11 @@ struct MainAppView: View {
             }
             .navigationDestination(isPresented: $isActivityActive) {
                 if let repository = feedViewModel.multiplayer {
-                    MultiplayerActivityView(repository: repository, open: openMultiplayerEntry)
+                    MultiplayerActivityView(
+                        repository: repository,
+                        refreshRevision: multiplayerActivityRefreshRevision,
+                        open: openMultiplayerEntry
+                    )
                 }
             }
             .navigationDestination(isPresented: Binding(
@@ -1277,6 +1282,17 @@ struct MainAppView: View {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
                     await scopeCoordinator.store(for: .all).revalidateNewest()
+                }
+            }
+            .task(id: scenePhase == .active ? authViewModel.currentUserId : nil) {
+                guard scenePhase == .active,
+                      MultiplayerFeatureFlag.usesRealtimeInvalidation,
+                      feedViewModel.multiplayer != nil,
+                      let userID = authViewModel.currentUserId else { return }
+                await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) {
+                    guard authViewModel.currentUserId == userID else { return }
+                    multiplayerActivityRefreshRevision &+= 1
+                    scopeCoordinator.revalidateAllWarm()
                 }
             }
             // Fully backing out of Search ends the session; the next open

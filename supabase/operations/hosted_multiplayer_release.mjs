@@ -1,0 +1,117 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
+const project = "bjhyaqjimicxtgulvnrl";
+const componentNames = [
+  "20261228_multiplayer_v1.sql",
+  "20261229_multiplayer_direct_share.sql",
+  "20261230090000_multiplayer_v1_hosted_compat.sql",
+  "20261231090000_multiplayer_v1_security_hardening.sql",
+  "20261231101500_multiplayer_v1_account_retirement.sql",
+  "20261231103000_multiplayer_v1_read_projections.sql"
+];
+const edge = "multiplayer-media";
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+const [mode, target, reviewedHash] = process.argv.slice(2);
+const revisionPatch = mode?.startsWith("--patch-");
+
+function token() {
+  return process.env.SUPABASE_ACCESS_TOKEN ?? execFileSync(
+    "/usr/bin/security", ["find-generic-password", "-s", "Supabase CLI", "-w"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+  ).trim();
+}
+
+async function api(auth, path, options) {
+  const response = await fetch(`https://api.supabase.com/v1/projects/${project}${path}`, {
+    ...options, redirect: "error", signal: AbortSignal.timeout(120_000),
+    headers: { Authorization: `Bearer ${auth}`, ...options?.headers }
+  });
+  if (!response.ok) throw new Error(`Management API ${path} returned HTTP ${response.status}`);
+  return response.json();
+}
+
+async function migrationPlan() {
+  const statements = ["set local lock_timeout = '5s';", "set local statement_timeout = '2min';"];
+  const components = [];
+  const selected = revisionPatch ? ["20261231110000_multiplayer_v1_http_conflicts.sql"] : componentNames;
+  for (const name of selected) {
+    const source = await readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8");
+    const transaction = /^\s*begin;\s*([\s\S]*?)\s*commit;\s*$/i.exec(source);
+    if (!transaction) throw new Error(`Unexpected transaction boundary in ${name}`);
+    const digest = sha256(source);
+    components.push({ name, sha256: digest });
+    statements.push(`-- ${name} SHA-256 ${digest}\n${transaction[1]}`);
+  }
+  statements.push("notify pgrst, 'reload schema';");
+  const query = statements.join("\n\n") + "\n";
+  const digest = sha256(query);
+  const prefix = revisionPatch ? "kebab_multiplayer_v1_http_conflicts" : "kebab_multiplayer_v1_hosted";
+  return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
+}
+
+async function verifyApplied(auth, name) {
+  const applied = await api(auth, "/database/migrations");
+  return applied.find((row) => row.name === name);
+}
+
+async function edgeSource() {
+  const names = ["index.ts", "handler.mjs"];
+  const sources = await Promise.all(names.map((name) => readFile(
+    new URL(`../functions/${edge}/${name}`, import.meta.url), "utf8"
+  )));
+  const files = names.map((name, index) => ({ name, source: sources[index] }));
+  return { files, sha256: sha256(JSON.stringify(files)) };
+}
+
+if (mode === "--maintenance") {
+  if (target !== project) throw new Error("Pass the exact hosted project ref.");
+  const keys = await api(token(), "/api-keys?reveal=true");
+  const service = keys.find((key) => key.type === "legacy" && key.name === "service_role")?.api_key;
+  if (!service) throw new Error("Existing service-role credential unavailable.");
+  const response = await fetch(`https://${project}.supabase.co/functions/v1/${edge}/cleanup`, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(120_000),
+    headers: { apikey: service, Authorization: `Bearer ${service}` }
+  });
+  if (!response.ok) throw new Error(`Multiplayer maintenance returned HTTP ${response.status}.`);
+  const { leased, removed } = await response.json();
+  console.log(JSON.stringify({ leased, removed }));
+} else if (mode === "--edge-plan") {
+  const { files, sha256 } = await edgeSource();
+  console.log(JSON.stringify({ name: edge, files: files.map((file) => file.name), sha256 }, null, 2));
+} else if (mode === "--deploy-edge" || mode === "--bundle-edge") {
+  const { files, sha256 } = await edgeSource();
+  if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed Edge hash must match.");
+  const auth = token();
+  const metadata = { name: edge, entrypoint_path: "index.ts", verify_jwt: true };
+  const body = new FormData();
+  body.append("metadata", JSON.stringify(metadata));
+  for (const { name, source } of files) body.append("file", new Blob([source]), name);
+  const options = new URLSearchParams({ slug: edge });
+  if (mode === "--bundle-edge") options.set("bundleOnly", "1");
+  const result = await api(auth, `/functions/deploy?${options}`, { method: "POST", body });
+  console.log(JSON.stringify({ name: edge, status: result.status, version: result.version, sha256 }));
+} else {
+  const { query, name, sha256, components } = await migrationPlan();
+  if (mode === "--sql" || mode === "--patch-sql") {
+    process.stdout.write(query);
+  } else if (mode === "--plan" || mode === "--patch-plan") {
+    console.log(JSON.stringify({ name, sha256, components }, null, 2));
+  } else if (mode === "--apply" || mode === "--patch-apply") {
+    if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
+    const auth = token();
+    if (!await verifyApplied(auth, name)) {
+      await api(auth, "/database/migrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, query })
+      });
+    }
+    const applied = await verifyApplied(auth, name);
+    if (!applied) throw new Error("Could not verify the migration ledger.");
+    console.log(JSON.stringify({ name, version: applied.version, sha256, components }, null, 2));
+  } else {
+    throw new Error("Use a migration plan/SQL/apply mode, an Edge deployment mode or --maintenance.");
+  }
+}

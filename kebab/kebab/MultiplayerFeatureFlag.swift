@@ -12,9 +12,23 @@ nonisolated enum MultiplayerFeatureFlag {
     static var backend: Backend? {
 #if DEBUG
         guard isEnabled else { return nil }
-        return Backend(environment: ProcessInfo.processInfo.environment)
+        return Backend(
+            environment: ProcessInfo.processInfo.environment,
+            arguments: ProcessInfo.processInfo.arguments
+        )
 #else
         nil
+#endif
+    }
+
+    /// Realtime is independently gated until the signal table, its RLS policy,
+    /// and publication membership have been verified on the selected backend.
+    /// Polling remains the fallback when this is off or a subscription fails.
+    static var usesRealtimeInvalidation: Bool {
+#if DEBUG
+        isEnabled && value(named: "multiplayer_realtime_v1")
+#else
+        false
 #endif
     }
 
@@ -22,15 +36,30 @@ nonisolated enum MultiplayerFeatureFlag {
         let url: URL
         let publishableKey: String
 
-        init?(environment: [String: String]) {
+        init?(
+            environment: [String: String],
+            arguments: [String] = ProcessInfo.processInfo.arguments
+        ) {
             guard let address = environment["KEBAB_MULTIPLAYER_SUPABASE_URL"],
                   let url = URL(string: address), let host = url.host?.lowercased(),
                   let key = environment["KEBAB_MULTIPLAYER_SUPABASE_KEY"], !key.isEmpty,
                   url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
                   url.path.isEmpty || url.path == "/",
-                  host != "bjhyaqjimicxtgulvnrl.supabase.co",
                   url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host))
             else { return nil }
+
+            if host == "bjhyaqjimicxtgulvnrl.supabase.co" {
+#if DEBUG
+                guard MultiplayerFeatureFlag.value(
+                    named: "multiplayer_production_qa",
+                    arguments: arguments,
+                    environment: environment
+                ), key.hasPrefix("sb_publishable_"), key.count > "sb_publishable_".count
+                else { return nil }
+#else
+                return nil
+#endif
+            }
             self.url = url
             publishableKey = key
         }

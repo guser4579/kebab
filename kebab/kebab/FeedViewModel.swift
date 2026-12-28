@@ -1074,7 +1074,8 @@ final class FeedViewModel: ObservableObject {
                 await refreshSharedEntry(entry.id)
                 return true
             } catch {
-                errorMessage = (error as? PostgrestError)?.code == "40001"
+                let code = (error as? PostgrestError)?.code
+                errorMessage = code == "PT409" || code == "40001"
                     ? "This entry changed. Your draft is still here. Reopen the latest entry before editing again."
                     : "Couldn’t save the shared edit. Your draft is still here."
                 await refreshSharedEntry(entry.id)

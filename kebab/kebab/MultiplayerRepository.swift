@@ -33,6 +33,14 @@ nonisolated struct MultiplayerReference: Decodable, Identifiable {
     var id: UUID { reference_id }
 }
 
+nonisolated struct MultiplayerAccessRequest: Decodable, Identifiable {
+    let request_id: UUID
+    let target_entry_id: UUID
+    let requester_name: String?
+    let created_at: Date
+    var id: UUID { request_id }
+}
+
 nonisolated struct MultiplayerLink: Equatable {
     static let host = "kebab.example"
     static let scheme = "kebab-multiplayer"
@@ -124,6 +132,20 @@ struct MultiplayerRepository {
         ]).execute()
     }
 
+    func incomingAccessRequests() async throws -> [MultiplayerAccessRequest] {
+        try await supabase.rpc("multiplayer_incoming_access_requests").execute().value
+    }
+
+    func resolveAccessRequest(_ id: UUID, approve: Bool, mutationID: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_resolve_access_request", params: AccessDecision(
+            p_request_id: id, p_approve: approve, p_mutation_id: mutationID
+        )).execute()
+    }
+
+    func tombstoneAuthor(_ id: UUID) async throws -> String? {
+        try await supabase.rpc("multiplayer_tombstone_author", params: ["p_entry_id": id]).execute().value
+    }
+
     func append(_ entry: Entry, contextID: UUID, parentID: UUID) async throws -> UUID {
         try await supabase.rpc("multiplayer_append_reply", params: Reply(
             p_entry_id: entry.id, p_context_id: contextID, p_parent_id: parentID,
@@ -163,6 +185,11 @@ struct MultiplayerRepository {
     private nonisolated struct Hide: Encodable {
         let p_context_id: UUID
         let p_hidden: Bool
+        let p_mutation_id: UUID
+    }
+    private nonisolated struct AccessDecision: Encodable {
+        let p_request_id: UUID
+        let p_approve: Bool
         let p_mutation_id: UUID
     }
     private nonisolated struct Reply: Encodable {
