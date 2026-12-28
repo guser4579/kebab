@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import SwiftUI
 import Supabase
 
@@ -12,6 +13,34 @@ nonisolated struct SharedChecklistState: Codable, Equatable {
 
     let entry_revision: Int
     let items: [Item]
+    var shape_key: String? = nil
+
+    private static let checkedMarkers = try! NSRegularExpression(pattern: #"(?m)^([ \t]*- \[)[xX](\] )"#)
+
+    static func shapeKey(_ content: String) -> String {
+        let shape = checkedMarkers.stringByReplacingMatches(
+            in: content, range: NSRange(content.startIndex..., in: content), withTemplate: "$1 $2"
+        )
+        return SHA256.hash(data: Data(shape.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func canMerge(into entry: Entry) -> Bool {
+        guard !entry.isTombstone, !entry.isContentHidden, entry_revision >= entry.revision else { return false }
+        return entry_revision == entry.revision || shape_key == Self.shapeKey(entry.content)
+    }
+
+    func merging(into entry: Entry) -> Entry {
+        guard canMerge(into: entry), entry_revision > entry.revision else { return entry }
+        var lines = entry.content.components(separatedBy: "\n")
+        for item in items where lines.indices.contains(item.line_index) {
+            let index = item.line_index
+            let line = Markup.parseLine(lines[index])
+            guard case .checklist(let checked) = line.kind, checked != item.checked else { continue }
+            let indent = String(lines[index].unicodeScalars.prefix(line.indentLength))
+            lines[index] = indent + (item.checked ? Checklist.checkedMarker : Checklist.uncheckedMarker) + line.content
+        }
+        return entry.withContent(lines.joined(separator: "\n"), revision: entry_revision)
+    }
 }
 
 nonisolated struct SharedChecklistChange: Codable, Equatable {
@@ -28,13 +57,13 @@ final class SharedChecklistStore: ObservableObject {
     private let outbox: OutboxStore
     private var userID: UUID?
     private var worker: Task<Void, Never>?
-
-    enum RefreshError: Error { case accessEnded }
+    private var loading: Set<UUID> = []
+    private var refreshAgain: Set<UUID> = []
 
     @Published private(set) var snapshots: [UUID: SharedChecklistState] = [:]
     @Published private(set) var pending: [SharedChecklistChange] = []
 
-    var refreshEntry: ((UUID) async throws -> Void)?
+    let changes = PassthroughSubject<(UUID, SharedChecklistState), Never>()
     var showNotice: ((String) -> Void)?
 
     init(repository: MultiplayerRepository, outbox: OutboxStore) {
@@ -48,31 +77,52 @@ final class SharedChecklistStore: ObservableObject {
         worker = nil
         self.userID = userID
         snapshots.removeAll()
+        loading.removeAll()
+        refreshAgain.removeAll()
         pending = outbox.loadChecklistChanges(owner: userID)
         drain()
     }
 
     func load(_ entry: Entry) async {
-        guard let userID, repository.supabase.auth.currentUser?.id == userID,
-              !entry.isPending, !entry.isTombstone, !entry.isContentHidden else { return }
-        guard snapshots[entry.id]?.entry_revision != entry.revision else { return }
-        do {
-            let state = try await repository.checklist(entry.id)
-            guard !Task.isCancelled, self.userID == userID,
-                  repository.supabase.auth.currentUser?.id == userID else { return }
-            if let state, state.entry_revision >= (snapshots[entry.id]?.entry_revision ?? 0) {
-                snapshots[entry.id] = state
-            } else if state == nil {
-                snapshots.removeValue(forKey: entry.id)
-            }
-        } catch {
-            // Retain the last authorized snapshot during a transport failure.
+        guard !entry.isPending, !entry.isTombstone, !entry.isContentHidden,
+              snapshot(for: entry) == nil else { return }
+        await refresh(entry.id)
+    }
+
+    func receiveSignal(for id: UUID) async {
+        guard snapshots[id] != nil || loading.contains(id) else { return }
+        await refresh(id, followingSignal: true)
+    }
+
+    private func refresh(_ id: UUID, followingSignal: Bool = false) async {
+        guard let userID, repository.supabase.auth.currentUser?.id == userID else { return }
+        guard loading.insert(id).inserted else {
+            if followingSignal { refreshAgain.insert(id) }
+            return
         }
+        defer { if self.userID == userID { loading.remove(id) } }
+        repeat {
+            refreshAgain.remove(id)
+            do {
+                if let state = try await repository.checklist(id) {
+                    guard !Task.isCancelled, self.userID == userID else { return }
+                    accept(state, for: id)
+                }
+            } catch {
+                // Offline reads leave the last authorized snapshot intact.
+            }
+        } while !Task.isCancelled && self.userID == userID && refreshAgain.contains(id)
     }
 
     func snapshot(for entry: Entry) -> SharedChecklistState? {
-        guard let state = snapshots[entry.id], state.entry_revision == entry.revision else { return nil }
+        guard let state = snapshots[entry.id], state.canMerge(into: entry) else { return nil }
         return state
+    }
+
+    private func accept(_ state: SharedChecklistState, for id: UUID) {
+        guard state.entry_revision >= (snapshots[id]?.entry_revision ?? 0), snapshots[id] != state else { return }
+        snapshots[id] = state
+        changes.send((id, state))
     }
 
     func toggle(_ entry: Entry, lineIndex: Int) {
@@ -109,20 +159,25 @@ final class SharedChecklistStore: ObservableObject {
         while !Task.isCancelled, self.userID == userID, repository.supabase.auth.currentUser?.id == userID,
               let change = pending.first {
             do {
-                try await repository.setChecklistItem(change)
-                guard !Task.isCancelled, self.userID == userID else { return }
-                try await refreshEntry?(change.p_entry_id)
-                guard !Task.isCancelled, self.userID == userID else { return }
+                let state = try await repository.setChecklistItem(change)
+                guard !Task.isCancelled, self.userID == userID,
+                      repository.supabase.auth.currentUser?.id == userID else { return }
+                accept(state, for: change.p_entry_id)
                 try save(pending.filter { $0.p_mutation_id != change.p_mutation_id }, for: userID)
                 delay = 1
             } catch {
                 guard !Task.isCancelled, self.userID == userID else { return }
                 let code = (error as? PostgrestError)?.code
-                if error is RefreshError || code == "PT409" || code == "42501" || code == "22023" || code == "23505" {
-                    snapshots.removeValue(forKey: change.p_entry_id)
-                    try? await refreshEntry?(change.p_entry_id)
-                    guard !Task.isCancelled, self.userID == userID else { return }
+                if code == "PT409" || code == "42501" || code == "22023" || code == "23505" {
                     do {
+                        if code == "PT409" {
+                            let current = try await repository.checklist(change.p_entry_id)
+                            guard !Task.isCancelled, self.userID == userID else { return }
+                            if let current { accept(current, for: change.p_entry_id) }
+                            else { snapshots.removeValue(forKey: change.p_entry_id) }
+                        } else if code == "42501" {
+                            snapshots.removeValue(forKey: change.p_entry_id)
+                        }
                         try save(pending.filter {
                             $0.p_entry_id != change.p_entry_id || $0.p_item_id != change.p_item_id
                         }, for: userID)
@@ -130,7 +185,8 @@ final class SharedChecklistStore: ObservableObject {
                             "This checklist item is unavailable")
                         continue
                     } catch {
-                        // Keep the durable record if its removal couldn't be saved.
+                        // Retain the durable change until we can confirm the
+                        // replacement state and record removal locally.
                     }
                 }
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -146,13 +202,13 @@ final class SharedChecklistStore: ObservableObject {
 
     func displayBlocks(_ blocks: [Markup.Block], for entry: Entry) -> [Markup.Block] {
         guard let snapshot = snapshot(for: entry) else { return blocks }
-        let targets = Dictionary(uniqueKeysWithValues: snapshot.items.map { ($0.line_index, $0.id) })
+        let targets = Dictionary(uniqueKeysWithValues: snapshot.items.map { ($0.line_index, $0) })
         let changes = pending.filter { $0.p_entry_id == entry.id }
-        guard !changes.isEmpty else { return blocks }
         return blocks.map { block in
             guard case let .item(id, index, level, .checklist, text) = block,
-                  let target = targets[index], let change = changes.last(where: { $0.p_item_id == target }) else { return block }
-            return .item(id: id, lineIndex: index, level: level, kind: .checklist(checked: change.p_checked), content: text)
+                  let target = targets[index] else { return block }
+            let checked = changes.last(where: { $0.p_item_id == target.id })?.p_checked ?? target.checked
+            return .item(id: id, lineIndex: index, level: level, kind: .checklist(checked: checked), content: text)
         }
     }
 }
@@ -170,7 +226,7 @@ struct SharedChecklistBlocks: View {
             allowsChecklistToggle: store.snapshot(for: entry) != nil,
             onToggleChecklistItem: { store.toggle(entry, lineIndex: $0) }
         )
-        .task(id: store.snapshot(for: entry) == nil ? entry.revision : nil) {
+        .task(id: entry.revision) {
             await store.load(entry)
         }
     }

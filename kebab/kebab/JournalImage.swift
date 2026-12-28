@@ -28,7 +28,18 @@ struct JournalImageObject: Equatable {
         cacheURL = storageURL.appendingPathComponent("object/authenticated/\(AttachmentStorage.imagesBucket)/\(key)")
     }
 
-    private static var loads: [URL: Task<UIImage?, Never>] = [:]
+    enum LoadResult {
+        case image(UIImage)
+        case missing
+        case retryable
+
+        var image: UIImage? {
+            if case let .image(value) = self { return value }
+            return nil
+        }
+    }
+
+    private static var loads: [URL: Task<LoadResult, Never>] = [:]
 
     static func cancelPendingLoads() {
         for task in loads.values { task.cancel() }
@@ -51,21 +62,29 @@ struct JournalImageObject: Equatable {
         return URLSession(configuration: config)
     }()
 
-    func load(using client: SupabaseClient, profileAvatar: Bool = false) async -> UIImage? {
+    func load(using client: SupabaseClient) async -> UIImage? {
+        await loadResult(using: client, profileAvatar: false).image
+    }
+
+    func loadAvatar(using client: SupabaseClient) async -> LoadResult {
+        await loadResult(using: client, profileAvatar: true)
+    }
+
+    private func loadResult(using client: SupabaseClient, profileAvatar: Bool) async -> LoadResult {
         guard let viewer = client.auth.currentSession?.user.id,
-              canLoad(using: client, viewer: viewer, profileAvatar: profileAvatar) else { return nil }
-        if let cached = ImageCache.shared.object(forKey: cacheURL as NSURL) { return cached }
-        if profileAvatar, ImageLoadFailures.contains(cacheURL) { return nil }
+              canLoad(using: client, viewer: viewer, profileAvatar: profileAvatar) else { return .retryable }
+        if let cached = ImageCache.shared.object(forKey: cacheURL as NSURL) { return .image(cached) }
+        if profileAvatar, ImageLoadFailures.contains(cacheURL) { return .missing }
         if let running = Self.loads[cacheURL] { return await running.value }
         let task = Task {
-            let image = await read(using: client, viewer: viewer, profileAvatar: profileAvatar)
+            let result = await read(using: client, viewer: viewer, profileAvatar: profileAvatar)
             if !Task.isCancelled {
-                if profileAvatar, image == nil, canLoad(using: client, viewer: viewer, profileAvatar: true) {
+                if profileAvatar, case .missing = result, canLoad(using: client, viewer: viewer, profileAvatar: true) {
                     ImageLoadFailures.recordMiss(cacheURL, for: 15)
                 }
                 Self.loads[cacheURL] = nil
             }
-            return image
+            return result
         }
         Self.loads[cacheURL] = task
         return await task.value
@@ -77,37 +96,47 @@ struct JournalImageObject: Equatable {
         return (profileAvatar ? storage.profileAvatarObject(path) : storage.imageObject(path)) == self
     }
 
-    private func read(using client: SupabaseClient, viewer: UUID, profileAvatar: Bool) async -> UIImage? {
+    private func read(using client: SupabaseClient, viewer: UUID, profileAvatar: Bool) async -> LoadResult {
         func current() -> Bool {
             !Task.isCancelled && canLoad(using: client, viewer: viewer, profileAvatar: profileAvatar)
         }
         let disk = await Task.detached(priority: .userInitiated) {
-            (ImageDiskCache.read(for: cacheURL) ?? ImageDiskCache.read(for: legacyURL)).flatMap { ImageDecode.downsampled($0) }
+            (ImageDiskCache.read(for: cacheURL) ?? ImageDiskCache.read(for: legacyURL)).flatMap {
+                ImageDecode.downsampled($0)
+            }
         }.value
-        guard current() else { return nil }
+        guard current() else { return .retryable }
         if let disk {
             ImageCache.insert(disk, for: cacheURL)
-            return disk
+            return .image(disk)
         }
         do {
             for attempt in 0..<2 {
                 let signed = try await client.storage.from(AttachmentStorage.imagesBucket)
                     .createSignedURL(path: path, expiresIn: AttachmentStorage.signedURLLifetime)
-                guard current() else { return nil }
+                guard current() else { return .retryable }
                 let (bytes, response) = try await Self.transport.data(from: signed)
-                guard current(), let http = response as? HTTPURLResponse else { return nil }
+                guard current(), let http = response as? HTTPURLResponse else { return .retryable }
                 if attempt == 0, [400, 401, 403].contains(http.statusCode) { continue }
-                guard (200..<300).contains(http.statusCode) else { return nil }
+                switch http.statusCode {
+                case 403, 404, 410: return .missing
+                case 200..<300: break
+                default: return .retryable
+                }
                 let decoded = await Task.detached(priority: .userInitiated) {
                     ImageDecode.downsampled(bytes)
                 }.value
-                guard current(), let decoded else { return nil }
+                guard current() else { return .retryable }
+                guard let decoded else { return .missing }
                 ImageDiskCache.enqueueJournalWrite(bytes, for: cacheURL)
                 ImageCache.insert(decoded, for: cacheURL)
-                return decoded
+                return .image(decoded)
             }
-        } catch { return nil }
-        return nil
+        } catch let error as StorageError {
+            if ["403", "404", "410"].contains(error.statusCode ?? "") ||
+                error.message.lowercased() == "object not found" { return .missing }
+        } catch { }
+        return .retryable
     }
 }
 

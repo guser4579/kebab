@@ -88,6 +88,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
     let isContentHidden: Bool
     let comment_count: Int?
     let resurface_count: Int
+    let viewer_resurface_count: Int?
     let fire_count: Int
     let attachments: [EntryAttachment]?
     let collection_id: UUID?
@@ -128,6 +129,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         isContentHidden: Bool,
         comment_count: Int?,
         resurface_count: Int,
+        viewer_resurface_count: Int? = nil,
         fire_count: Int,
         attachments: [EntryAttachment]?,
         collection_id: UUID?,
@@ -155,6 +157,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         self.isContentHidden = isContentHidden
         self.comment_count = comment_count
         self.resurface_count = resurface_count
+        self.viewer_resurface_count = viewer_resurface_count
         self.fire_count = fire_count
         self.attachments = attachments
         self.collection_id = collection_id
@@ -210,6 +213,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         case isContentHidden = "is_content_hidden"
         case comment_count
         case resurface_count
+        case viewer_resurface_count
         case fire_count
         case attachments
         case collection_id
@@ -240,6 +244,7 @@ nonisolated extension Entry: Codable {
         isContentHidden = try c.decode(Bool.self, forKey: .isContentHidden)
         comment_count = try c.decodeIfPresent(Int.self, forKey: .comment_count)
         resurface_count = try c.decodeIfPresent(Int.self, forKey: .resurface_count) ?? 0
+        viewer_resurface_count = try c.decodeIfPresent(Int.self, forKey: .viewer_resurface_count)
         fire_count = try c.decodeIfPresent(Int.self, forKey: .fire_count) ?? 0
         attachments = try c.decodeIfPresent([EntryAttachment].self, forKey: .attachments)
         collection_id = try c.decodeIfPresent(UUID.self, forKey: .collection_id)
@@ -257,7 +262,7 @@ nonisolated extension Entry: Codable {
 }
 
 extension Entry {
-    func withContent(_ newContent: String) -> Entry {
+    func withContent(_ newContent: String, revision newRevision: Int? = nil) -> Entry {
         Entry(
             id: id,
             user_id: user_id,
@@ -270,6 +275,7 @@ extension Entry {
             isContentHidden: isContentHidden,
             comment_count: comment_count,
             resurface_count: resurface_count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: fire_count,
             attachments: attachments,
             collection_id: collection_id,
@@ -277,7 +283,7 @@ extension Entry {
             collection_parent_id: collection_parent_id,
             collection_parent_name: collection_parent_name,
             share_context_id: share_context_id,
-            revision: revision,
+            revision: newRevision ?? revision,
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
@@ -299,6 +305,7 @@ extension Entry {
             isContentHidden: isContentHidden,
             comment_count: comment_count,
             resurface_count: resurface_count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: fire_count,
             attachments: newAttachments,
             collection_id: collection_id,
@@ -328,6 +335,7 @@ extension Entry {
             isContentHidden: hidden,
             comment_count: comment_count,
             resurface_count: resurface_count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: fire_count,
             attachments: attachments,
             collection_id: collection_id,
@@ -357,6 +365,7 @@ extension Entry {
             isContentHidden: isContentHidden,
             comment_count: count,
             resurface_count: resurface_count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: fire_count,
             attachments: attachments,
             collection_id: collection_id,
@@ -386,6 +395,7 @@ extension Entry {
             isContentHidden: isContentHidden,
             comment_count: comment_count,
             resurface_count: count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: fire_count,
             attachments: attachments,
             collection_id: collection_id,
@@ -420,6 +430,7 @@ extension Entry {
             isContentHidden: isContentHidden,
             comment_count: comment_count,
             resurface_count: resurface_count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: fire_count,
             attachments: attachments,
             collection_id: newCollectionId,
@@ -449,6 +460,7 @@ extension Entry {
             isContentHidden: isContentHidden,
             comment_count: comment_count,
             resurface_count: resurface_count,
+            viewer_resurface_count: viewer_resurface_count,
             fire_count: count,
             attachments: attachments,
             collection_id: collection_id,

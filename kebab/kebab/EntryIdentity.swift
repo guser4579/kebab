@@ -4,6 +4,12 @@ nonisolated struct EntryIdentity: Codable, Equatable, Sendable {
     nonisolated struct Person: Codable, Equatable, Sendable {
         let name: String
         var avatar_path: String? = nil
+        var person_id: UUID? = nil
+        var avatar_revision: Int? = nil
+
+        var avatarSource: ProfileAvatarSource {
+            .init(path: avatar_path, revision: avatar_revision)
+        }
 
         var initials: String {
             let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
@@ -21,6 +27,43 @@ nonisolated struct EntryIdentity: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated struct ProfileAvatarSource: Equatable, Sendable {
+    let path: String?
+    let revision: Int?
+
+    func preferring(_ incoming: Self) -> Self {
+        switch (revision, incoming.revision) {
+        case let (old?, new?) where old != new:
+            return new > old ? incoming : self
+        case (_?, nil):
+            return self
+        case (nil, _?):
+            return incoming
+        default:
+            // The scoped projection returns a storage key even when the
+            // profile row still holds its legacy URL at the same revision.
+            if let path, !path.contains("://"), incoming.path?.contains("://") == true { return self }
+            return incoming.path != nil ? incoming : self
+        }
+    }
+}
+
+@Observable
+final class ProfileAvatarRegistry {
+    private var sources: [UUID: ProfileAvatarSource] = [:]
+
+    func source(for person: EntryIdentity.Person) -> ProfileAvatarSource {
+        guard let id = person.person_id, let known = sources[id] else { return person.avatarSource }
+        return known.preferring(person.avatarSource)
+    }
+
+    func observe(_ person: EntryIdentity.Person) {
+        guard let id = person.person_id else { return }
+        let current = source(for: person)
+        if sources[id] != current { sources[id] = current }
+    }
+}
+
 struct OwnEntryProfile: Equatable {
     let userID: UUID
     let person: EntryIdentity.Person
@@ -28,6 +71,7 @@ struct OwnEntryProfile: Equatable {
 
 extension EnvironmentValues {
     @Entry var ownEntryProfile: OwnEntryProfile?
+    @Entry var profileAvatars: ProfileAvatarRegistry?
 }
 
 private struct ResolvedEntryIdentity: DynamicProperty {
@@ -35,11 +79,14 @@ private struct ResolvedEntryIdentity: DynamicProperty {
     @Environment(\.ownEntryProfile) private var ownProfile
 
     var value: EntryIdentity? {
-        if let identity = entry.identity { return identity }
-        if let ownProfile, ownProfile.userID == entry.user_id {
-            return EntryIdentity(author: ownProfile.person, sharer: nil)
-        }
-        return nil
+        let identity = entry.identity
+        guard let ownProfile, ownProfile.userID == entry.user_id else { return identity }
+        var author = identity?.author ?? ownProfile.person
+        let avatar = author.avatarSource.preferring(ownProfile.person.avatarSource)
+        author.avatar_path = avatar.path
+        author.avatar_revision = avatar.revision
+        author.person_id = ownProfile.userID
+        return EntryIdentity(author: author, sharer: identity?.sharer)
     }
 }
 
@@ -65,7 +112,7 @@ struct EntryProfileRail<Content: View>: View {
                 .accessibilityHidden(true)
             }
 
-            ProfileRail(person: people?.author, content: content)
+            ProfileRail(person: people?.author, anchorsThread: true, content: content)
         }
     }
 }
@@ -73,11 +120,13 @@ struct EntryProfileRail<Content: View>: View {
 struct ProfileRail<Content: View>: View {
     let person: EntryIdentity.Person?
     var alignment: VerticalAlignment = .top
+    var anchorsThread = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: alignment, spacing: Style.Spacing.x3) {
             IdentityAvatar(person: person)
+                .anchorPreference(key: ThreadAvatarAnchor.self, value: .bounds) { anchorsThread ? $0 : nil }
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -105,7 +154,7 @@ struct EntryIdentityHeader: View {
 
     private func line(at time: String) -> some View {
         let people = identity.value
-        return IdentityMetadata(person: people?.author, metadata: time)
+        return IdentityMetadata(person: people?.author, metadata: time, inline: true, relative: relativeTime)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(people?.accessibilityName ?? "Loading author"), \(time)")
             .accessibilityIdentifier("entry-identity")
@@ -115,26 +164,76 @@ struct EntryIdentityHeader: View {
 struct IdentityMetadata: View {
     let person: EntryIdentity.Person?
     let metadata: String
+    var inline = false
+    var relative = false
 
     var body: some View {
+        if inline && relative {
+            byline
+        } else if inline {
+            ViewThatFits(in: .horizontal) {
+                byline
+                stacked
+            }
+        } else {
+            stacked
+        }
+    }
+
+    private var byline: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Style.Spacing.x2) {
+            name
+            time.fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 2) {
-            // Keep the name's line metrics while its contents are unavailable.
-            Text(person?.name ?? "Author")
-                .font(Style.Typography.face(14, .medium))
-                .foregroundStyle(Style.Color.primaryText)
-                .opacity(person == nil ? 0 : 1)
-                .lineLimit(1)
-                .overlay(alignment: .leading) {
-                    if person == nil {
-                        Capsule().fill(Style.Color.secondary.opacity(0.16))
-                            .frame(width: 62, height: 9)
-                            .accessibilityHidden(true)
-                    }
+            name
+            time
+        }
+    }
+
+    private var name: some View {
+        Text(person?.name ?? "Author")
+            .font(Style.Typography.face(14, .medium))
+            .foregroundStyle(Style.Color.primaryText)
+            .opacity(person == nil ? 0 : 1)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .overlay(alignment: .leading) {
+                if person == nil {
+                    Capsule().fill(Style.Color.secondary.opacity(0.16))
+                        .frame(maxWidth: 60)
+                        .frame(height: 9)
+                        .accessibilityHidden(true)
                 }
-            Text(metadata)
-                .font(Style.Typography.meta())
-                .foregroundStyle(Style.Color.secondary)
-                .lineLimit(1)
+            }
+    }
+
+    private var time: some View {
+        Text(metadata)
+            .font(Style.Typography.meta())
+            .foregroundStyle(Style.Color.secondary)
+            .lineLimit(1)
+    }
+}
+
+struct EntryReminderMetadata: View {
+    let reminder: EntryReminder?
+    var canDeliver = true
+    var onTap: (() -> Void)?
+
+    var body: some View {
+        if let reminder {
+            switch reminder.lifecycle() {
+            case .scheduled:
+                ReminderAffordanceView(reminder: reminder, canDeliver: canDeliver, onTap: onTap)
+            case .firedUnread:
+                ReminderUnreadDot().frame(height: Style.Icon.grid, alignment: .leading)
+            case .opened:
+                EmptyView()
+            }
         }
     }
 }
@@ -143,20 +242,23 @@ private struct IdentityAvatar: View {
     let person: EntryIdentity.Person?
     @Environment(\.supabase) private var client
     @Environment(\.scenePhase) private var scenePhase
-    @ScaledMetric(relativeTo: .subheadline) private var diameter = 36.0
-    @State private var result: (key: URL, image: UIImage?)?
+    @Environment(\.profileAvatars) private var registry
+    @ScaledMetric(relativeTo: .subheadline) private var diameter = 40.0
+    @State private var result: (key: URL, value: JournalImageObject.LoadResult)?
 
     var body: some View {
-        let object = person?.avatar_path.flatMap { path in
+        let source = person.map { registry?.source(for: $0) ?? $0.avatarSource }
+        let object = source?.path.flatMap { path in
             client.flatMap { AttachmentStorage(supabase: $0).profileAvatarObject(path) }
         }
         let cached = object.flatMap { ImageCache.shared.object(forKey: $0.cacheURL as NSURL) }
-        let matchingResult = object?.cacheURL == result?.key ? result : nil
-        let loading = person == nil || (object != nil && cached == nil && matchingResult == nil)
+        let outcome = object?.cacheURL == result?.key ? result?.value : nil
+        let missing: Bool = if case .missing? = outcome { true } else { false }
+        let loading = person == nil || (object != nil && !missing)
 
         ZStack {
             Circle().fill(Style.Color.composerBackground)
-            if let image = cached ?? matchingResult?.image {
+            if let image = cached ?? outcome?.image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if loading {
                 Circle().fill(Style.Color.secondary.opacity(0.10))
@@ -169,14 +271,23 @@ private struct IdentityAvatar: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: min(diameter, 48), height: min(diameter, 48))
+        .frame(width: min(diameter, 52), height: min(diameter, 52))
         .clipShape(Circle())
         .accessibilityHidden(true)
+        .task(id: person) {
+            if let person { registry?.observe(person) }
+        }
         .task(id: scenePhase == .active ? object?.cacheURL : nil) {
             guard scenePhase == .active, let object, let client else { return }
-            let image = await object.load(using: client, profileAvatar: true)
-            guard !Task.isCancelled else { return }
-            result = (object.cacheURL, image)
+            var delay: Int64 = 2
+            while !Task.isCancelled {
+                let value = await object.loadAvatar(using: client)
+                guard !Task.isCancelled else { return }
+                result = (object.cacheURL, value)
+                guard case .retryable = value else { return }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                delay = min(delay * 2, 30)
+            }
         }
     }
 }

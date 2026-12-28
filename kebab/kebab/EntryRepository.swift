@@ -11,11 +11,11 @@ final class EntryRepository {
         self.multiplayerEnabled = multiplayerEnabled
     }
 
-    private var readTable: String { multiplayerEnabled ? "multiplayer_entries_with_identity" : "entries" }
+    private var readTable: String { multiplayerEnabled ? "multiplayer_entries_102" : "entries" }
 
     private var columns: String {
         let base = "id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments"
-        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id,identity" : base
+        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id,identity,viewer_resurface_count" : base
     }
 
     /// Returns entries belonging to `collectionId` ordered by when they were added to the collection.
@@ -39,21 +39,7 @@ final class EntryRepository {
             .limit(1)
             .execute()
             .value
-        guard let entry = entries.first else { return nil }
-        guard let contextID = entry.share_context_id, entry.parent_id == nil else { return entry }
-
-        let personal: [ViewerResurface] = try await supabase.from("multiplayer_viewer_resurfaces")
-            .select("resurface_count")
-            .eq("context_id", value: contextID)
-            .limit(1)
-            .execute()
-            .value
-        guard let count = personal.first?.resurface_count else { return entry }
-        return entry.withResurfaceCount(entry.resurface_count + count)
-    }
-
-    private nonisolated struct ViewerResurface: Decodable {
-        let resurface_count: Int
+        return entries.first
     }
 
     func fetchComments(rootId: UUID) async throws -> [Entry] {

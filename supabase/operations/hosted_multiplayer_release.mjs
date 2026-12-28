@@ -18,6 +18,7 @@ const revisionPatch = mode?.startsWith("--patch-");
 const client99 = mode?.startsWith("--client-99-");
 const client100 = mode?.startsWith("--client-100-");
 const client101 = mode?.startsWith("--client-101-");
+const client102 = mode?.startsWith("--client-102-");
 const shareEmail = mode?.endsWith("-share-email");
 
 function token() {
@@ -47,6 +48,7 @@ async function migrationPlan() {
     "20261231140000_multiplayer_client_101_identity.sql",
     "20261231141500_multiplayer_client_101_email.sql"
   ];
+  if (client102) selected = ["20261231150000_multiplayer_client_102.sql"];
   for (const name of selected) {
     const source = await readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8");
     const transaction = /^\s*begin;\s*([\s\S]*?)\s*commit;\s*$/i.exec(source);
@@ -63,6 +65,7 @@ async function migrationPlan() {
   if (client99) prefix = "kebab_multiplayer_client_99";
   if (client100) prefix = "kebab_multiplayer_client_100";
   if (client101) prefix = "kebab_multiplayer_client_101";
+  if (client102) prefix = "kebab_multiplayer_client_102";
   return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
 }
 
@@ -110,11 +113,11 @@ if (mode === "--maintenance") {
   console.log(JSON.stringify({ name: functionName, status: result.status, version: result.version, sha256 }));
 } else {
   const { query, name, sha256, components } = await migrationPlan();
-  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql"].includes(mode)) {
+  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql"].includes(mode)) {
     process.stdout.write(query);
-  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan"].includes(mode)) {
+  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan"].includes(mode)) {
     console.log(JSON.stringify({ name, sha256, components }, null, 2));
-  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply"].includes(mode)) {
+  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply"].includes(mode)) {
     if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
     const auth = token();
     if (!await verifyApplied(auth, name)) {

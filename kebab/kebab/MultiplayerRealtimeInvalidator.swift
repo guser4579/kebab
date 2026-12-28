@@ -5,8 +5,12 @@ import Supabase
 @MainActor
 struct MultiplayerRealtimeInvalidator {
     let supabase: SupabaseClient
+    enum Signal {
+        case checklist(UUID)
+        case general(UUID?)
+    }
 
-    func run(userID: UUID, onInvalidation: @escaping @MainActor (UUID?) -> Void) async {
+    func run(userID: UUID, onInvalidation: @escaping @MainActor (Signal) -> Void) async {
         guard supabase.auth.currentSession?.user.id == userID else { return }
 
         // A user-specific topic prevents a channel configured for an old
@@ -27,13 +31,17 @@ struct MultiplayerRealtimeInvalidator {
             }
 
             // Close the subscribe/reconnect race with a canonical refresh.
-            onInvalidation(nil)
+            onInvalidation(.general(nil))
             for await event in inserts {
                 guard !Task.isCancelled,
                       supabase.auth.currentSession?.user.id == userID else { break }
                 let subject = event.record["kind"]?.stringValue == "content_changed"
                     ? event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:)) : nil
-                onInvalidation(subject)
+                if let subject, event.record["checklist_only"]?.boolValue == true {
+                    onInvalidation(.checklist(subject))
+                } else {
+                    onInvalidation(.general(subject))
+                }
             }
         } catch {
             // Polling remains active. Subscription failures never switch the

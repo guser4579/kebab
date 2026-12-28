@@ -432,6 +432,183 @@ final class NativeProbeTests: XCTestCase {
         capture("101-activity-accessibility-size")
     }
 
+    func testClient102ChecklistResurfaceAndPagination() throws {
+        defer {
+            try? configure102("network/up")
+            try? configure102("checklists/normal")
+        }
+        try launch(as: "avery", gateway: 55554, fixture: "visual-102", appearance: "light")
+        let shared = app.staticTexts["Build 102 shared checklist"].firstMatch
+        let water = app.buttons["Water"].firstMatch
+        let count = app.staticTexts["2 comments"].firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 8))
+        XCTAssertTrue(count.waitForExistence(timeout: 8))
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
+        let reminder = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Reminder,")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        let author = identity("By Avery Calderón Montgomery Rivera")
+        XCTAssertTrue(author.exists)
+        XCTAssertGreaterThan(reminder.frame.midY, author.frame.midY)
+        capture("102-author-light-reminder")
+
+        let before = try stats102()
+        let originalFrame = count.frame
+        let originalEntryFrame = shared.frame
+        let desired = (water.value as? String) == "Checked" ? "Unchecked" : "Checked"
+        waitFor(water, value: desired == "Checked" ? "Unchecked" : "Checked")
+        try configure102("checklists/delay")
+        tap(water)
+        XCTAssertEqual(water.value as? String, desired)
+        XCTAssertEqual(try stats102()["checklistReceipts"], before["checklistReceipts"])
+        XCTAssertTrue(count.exists)
+        XCTAssertEqual(count.frame.midY, originalFrame.midY, accuracy: 1)
+        XCTAssertEqual(shared.frame.minY, originalEntryFrame.minY, accuracy: 1)
+        capture("102-checklist-optimistic")
+        let acknowledged = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? self.stats102()["checklistReceipts"]) != before["checklistReceipts"]
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [acknowledged], timeout: 9), .completed)
+        waitFor(water, value: desired)
+        XCTAssertEqual(try stats102()["entryReads"], before["entryReads"])
+        XCTAssertEqual(count.frame.midY, originalFrame.midY, accuracy: 1)
+        capture("102-checklist-confirmed")
+        try configure102("checklists/normal")
+
+        let resurface = app.buttons["Resurface entry"].firstMatch
+        let next = (Int(resurface.value as? String ?? "") ?? 0) + 1
+        try configure102("network/down")
+        tap(resurface)
+        waitFor(resurface, value: String(next))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Build 102 personal post"].waitForExistence(timeout: 12))
+        waitFor(resurface, value: String(next))
+        capture("102-offline-resurface")
+        try configure102("network/up")
+        XCTAssertTrue(shared.waitForExistence(timeout: 25))
+        waitFor(resurface, value: String(next))
+        capture("102-resurface-confirmed")
+
+        let historyPages = try stats102()["historyPages"] ?? 0
+        for _ in 0..<25 {
+            if try (stats102()["historyPages"] ?? 0) > historyPages { break }
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertGreaterThan(try stats102()["historyPages"] ?? 0, historyPages)
+        XCTAssertEqual(try stats102()["rowIdentityRequests"], 0)
+        XCTAssertGreaterThan(try stats102()["avatarSignatures"] ?? 0, 0)
+        capture("102-rapid-history")
+    }
+
+    func testClient102RecipientOfflineAvatarAndNestedThread() throws {
+        try configure102("avatars/fail")
+        defer {
+            try? configure102("network/up")
+            try? configure102("avatars/normal")
+        }
+        try launch(as: "blake", gateway: 55554, fixture: "visual-102")
+        let personal = app.staticTexts["Build 102 initials post"]
+        let shared = app.staticTexts["Build 102 shared checklist"].firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout: 8))
+        XCTAssertTrue(shared.waitForExistence(timeout: 8))
+        XCTAssertTrue(identity("By Blake Woods").exists)
+        XCTAssertTrue(identity("By Avery Calderón Montgomery Rivera, shared by").exists)
+        XCTAssertEqual(personal.frame.minX, shared.frame.minX, accuracy: 2)
+        waitFor(app.buttons.matching(identifier: "Resurface entry").element(boundBy: 1), value: "0")
+        capture("102-recipient-dark-avatar-failure")
+
+        let map = app.buttons["Map"].firstMatch
+        XCTAssertTrue(map.exists)
+        let desired = (map.value as? String) == "Checked" ? "Unchecked" : "Checked"
+        try configure102("network/down")
+        tap(map)
+        waitFor(map, value: desired)
+        XCTAssertTrue(app.staticTexts["2 comments"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        XCTAssertFalse(shared.exists)
+        try configure102("avatars/normal")
+        try configure102("network/up")
+        XCTAssertTrue(shared.waitForExistence(timeout: 25))
+        waitFor(map, value: desired, timeout: 15)
+        capture("102-recipient-dark-recovered")
+
+        tap(shared)
+        let comment = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Blake’s long comment")).firstMatch
+        XCTAssertTrue(comment.waitForExistence(timeout: 10))
+        XCTAssertTrue(identity("By Blake Woods").exists)
+        capture("102-root-thread-dark")
+        tap(app.staticTexts["1 comment"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Avery’s nested reply"].waitForExistence(timeout: 8))
+        XCTAssertTrue(identity("By Avery Calderón Montgomery Rivera").exists)
+        capture("102-nested-thread-dark")
+    }
+
+    func testClient102LargeTypeMediaAndReminder() throws {
+        try launch(as: "avery", gateway: 55554, fixture: "visual-102", appearance: "light")
+        XCTAssertTrue(identity("By Avery Calderón Montgomery Rivera").waitForExistence(timeout: 8))
+        let reminder = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Reminder,")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        capture("102-accessibility-reminder-light")
+        let media = app.staticTexts["Build 102 media context"].firstMatch
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.72))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.49))
+        for _ in 0..<8 {
+            if media.isHittable { break }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(media.isHittable)
+        tap(media)
+        let child = app.staticTexts["A reply to the private photo"]
+        XCTAssertTrue(child.waitForExistence(timeout: 10))
+        capture("102-accessibility-media-context")
+        if !child.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        capture("102-accessibility-media-reply")
+    }
+
+    func testClient102ScheduledReminderTime() throws {
+        try launch(as: "avery", gateway: 55554, fixture: "visual-102", appearance: "light")
+        let author = identity("By Avery Calderón Montgomery Rivera")
+        let reminder = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Reminder,")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        if reminder.label.contains("Reminders off") {
+            tap(reminder)
+            let next = app.buttons["Next"]
+            XCTAssertTrue(next.waitForExistence(timeout: 5))
+            tap(next)
+            let set = app.buttons["Set reminder"]
+            XCTAssertTrue(set.waitForExistence(timeout: 5))
+            tap(set)
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+            if allow.waitForExistence(timeout: 5) { allow.tap() }
+            XCTAssertTrue(set.waitForNonExistence(timeout: 10))
+        }
+        XCTAssertGreaterThan(reminder.frame.midY, author.frame.midY)
+        XCTAssertTrue(reminder.label.contains("Tomorrow"))
+        capture("102-scheduled-reminder-date-light")
+    }
+
+    func testClient102ActivityPhoto() throws {
+        try launch(as: "blake", gateway: 55554, fixture: "visual-102")
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["An entry was shared with you"].waitForExistence(timeout: 8))
+        capture("102-activity-avatar-dark")
+    }
+
+    private func configure102(_ action: String) throws {
+        let url = URL(string: "http://127.0.0.1:55554/__test/\(action)")!
+        XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "OK")
+    }
+
+    private func stats102() throws -> [String: Int] {
+        let data = try Data(contentsOf: URL(string: "http://127.0.0.1:55554/__test/stats")!)
+        return try JSONDecoder().decode([String: Int].self, from: data)
+    }
+
     private func configure101(_ action: String) throws {
         let url = URL(string: "http://127.0.0.1:55552/__test/\(action)")!
         XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "OK")

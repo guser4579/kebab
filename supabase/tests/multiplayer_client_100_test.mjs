@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 export async function runClient100Contract({ request, author, recipient, outsider, observeChecklist, verifyAvatar, otherSharedRoot, onStage = () => {} }) {
+  // Build 102 adds versioned avatar fields to the existing JSON contract.
+  const byline = ({ name, avatar_path }) => ({ name, avatar_path });
+  const legacyIdentity = ({ author, sharer }) => ({ author: byline(author), sharer: sharer && byline(sharer) });
   const rpc = (user, name, body = {}, status) =>
     request(`/rest/v1/rpc/multiplayer_${name}`, { jwt: user?.jwt, method: "POST", body, status });
   const persisted = (user, id) => request(
@@ -28,7 +31,7 @@ export async function runClient100Contract({ request, author, recipient, outside
     "Weekend checklist\n- [ ] Water\n  - [X] Map\n- [ ] Snacks\nFooter **bold** : 🧭");
   const privateEntry = await createEntry(request, author, "- [ ] Private packing list");
   const entry = { p_entry_id: root };
-  assert.deepEqual(await rpc(author, "entry_identity", { p_entry_id: privateEntry }),
+  assert.deepEqual(legacyIdentity(await rpc(author, "entry_identity", { p_entry_id: privateEntry })),
     { author: { name: "Avery", avatar_path: avatar }, sharer: null });
   assert.equal(await rpc(recipient, "entry_identity", { p_entry_id: privateEntry }), null);
   assert.equal(await rpc(author, "checklist_state", { p_entry_id: privateEntry }), null);
@@ -47,7 +50,7 @@ export async function runClient100Contract({ request, author, recipient, outside
     ...entry, p_email: recipient.email, p_opaque_token: randomBytes(32).toString("base64url"), p_mutation_id: randomUUID()
   });
   const identity = { name: "Avery", avatar_path: avatar };
-  assert.deepEqual(await rpc(recipient, "entry_identity", entry), { author: identity, sharer: identity });
+  assert.deepEqual(legacyIdentity(await rpc(recipient, "entry_identity", entry)), { author: identity, sharer: identity });
   assert.equal(await rpc(outsider, "entry_identity", entry), null);
   assert.equal(await rpc(recipient, "can_read_avatar", { p_path: avatar }), true);
   assert.equal(await rpc(recipient, "can_read_avatar", { p_path: `${author.id}/other.jpg` }), false);
@@ -123,9 +126,9 @@ export async function runClient100Contract({ request, author, recipient, outside
       p_context_id: grant.context_id, p_entry_id: id, p_parent_id: parent, p_mutation_id: id, p_content: content
     });
   }
-  assert.deepEqual(await rpc(author, "entry_identity", { p_entry_id: comment }),
+  assert.deepEqual(legacyIdentity(await rpc(author, "entry_identity", { p_entry_id: comment })),
     { author: { name: "Blake", avatar_path: null }, sharer: null });
-  assert.deepEqual(await rpc(recipient, "entry_identity", { p_entry_id: nested }),
+  assert.deepEqual(legacyIdentity(await rpc(recipient, "entry_identity", { p_entry_id: nested })),
     { author: identity, sharer: null });
   const [mugs] = (await rpc(recipient, "checklist_state", { p_entry_id: nested })).items;
   await rpc(recipient, "set_checklist_item", { ...change(mugs, true), p_entry_id: nested });
@@ -134,7 +137,7 @@ export async function runClient100Contract({ request, author, recipient, outside
   assert.equal(await rpc(recipient, "checklist_state", entry), null);
   if (otherSharedRoot) {
     const stillVisible = await rpc(recipient, "entry_identity", { p_entry_id: otherSharedRoot });
-    assert.deepEqual(stillVisible.author, identity);
+    assert.deepEqual(byline(stillVisible.author), identity);
   }
   assert.equal(await rpc(recipient, "can_read_avatar", { p_path: avatar }), Boolean(otherSharedRoot));
   assert.equal(await rpc(recipient, "entry_identity", entry), null);

@@ -149,7 +149,7 @@ struct EntryDetailView: View {
                                             Rectangle()
                                                 .fill(Style.Color.separator)
                                                 .frame(height: 1)
-                                                .padding(.leading, ThreadRailOverlay.dividerLeading)
+                                                .padding(.leading, ThreadRailGeometry.dividerLeading)
                                         }
                                     }
                                 }
@@ -442,7 +442,10 @@ struct EntryDetailView: View {
                     }
                     guard !Task.isCancelled else { return }
                     // The one-row read doesn't project the count from the All feed.
-                    displayedRootEntry = fresh.withCommentCount(displayedRootEntry.comment_count)
+                    let current = feedViewModel.checklistEntry(fresh)
+                    if current.revision >= displayedRootEntry.revision {
+                        displayedRootEntry = current.withCommentCount(displayedRootEntry.comment_count)
+                    }
                     await feedViewModel.refreshThread(rootId: fresh.id, since: nil) { entries, revision in
                         if !FeedViewModel.isSameThread(entries, threadEntries) { setThread(entries) }
                         loadedThreadRevision = revision
@@ -462,6 +465,20 @@ struct EntryDetailView: View {
             }
             if displayedRootEntry.id == update.entry.id {
                 displayedRootEntry = update.applying(to: displayedRootEntry)
+            }
+        }
+        .onReceive(feedViewModel.checklistChanged) { id, snapshot in
+            if let index = threadEntries.firstIndex(where: { $0.id == id }) {
+                let current = threadEntries[index]
+                let updated = snapshot.merging(into: current)
+                if updated != current {
+                    var rows = threadEntries
+                    rows[index] = updated
+                    setThread(rows)
+                }
+            }
+            if displayedRootEntry.id == id {
+                displayedRootEntry = snapshot.merging(into: displayedRootEntry)
             }
         }
         .onReceive(feedViewModel.replyConfirmed) { reply in
@@ -646,13 +663,11 @@ struct EntryDetailView: View {
             // as the comment anchor's. Zero except during the one-time run.
             .background(Style.Color.composerBackground.opacity(arrivalHighlightOpacity))
 
-            // The entry is the focal object here, so it always closes its own
-            // full-width plane with the hairline — the comment group below
-            // opens its own spine rather than continuing the entry's. Kept
-            // unconditional so nothing in this section moves when comments
-            // resolve.
+            // Keep the focal entry's boundary while connecting its avatar
+            // to visible replies.
             bottomSeparator
         }
+        .threadSpine(directChildren.isEmpty ? nil : .origin)
     }
 
     private var bottomSeparator: some View {

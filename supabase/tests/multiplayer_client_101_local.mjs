@@ -11,7 +11,7 @@ import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
 const loopback = `http://127.0.0.1:${gateway}`;
-const proxyPort = gateway + 12;
+const proxyPort = Number(process.env.KEBAB_VISUAL_PROXY_PORT ?? gateway + 12);
 const mail = `http://127.0.0.1:${gateway + 3}`;
 const psql = (sql) => execFileSync("psql", ["-XAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
   "-p", String(gateway - 2), "-U", "postgres", "-d", "postgres", "-c", sql], { encoding: "utf8" }).trim();
@@ -27,18 +27,27 @@ async function profile(user, displayName, avatar = null) {
   });
 }
 
-async function seedVisual() {
+async function seedVisual(build = 101) {
   const suffix = randomUUID().slice(0, 8);
   const [author, recipient] = await Promise.all(
-    ["avery", "blake"].map(name => login(`${name}-visual-101-${suffix}@kebab.example`))
+    ["avery", "blake"].map(name => login(`${name}-visual-${build}-${suffix}@kebab.example`))
   );
-  await profile(author, "Avery Fox", `${author.id}/avatar-${randomUUID()}.jpg`);
+  const avatar = `${author.id}/avatar-${randomUUID()}.jpg`;
+  const oldURL = "https://bjhyaqjimicxtgulvnrl.supabase.co/storage/v1/object/public/entry-images/" + avatar;
+  await profile(author, build === 102 ? "Avery Calderón Montgomery Rivera" : "Avery Fox", build === 102 ? oldURL : avatar);
   await profile(recipient, "Blake Woods");
   const older = Array.from({ length: 84 }, (_, index) => ({
-    user_id: author.id, content: `Build 101 history item ${String(index + 1).padStart(2,"0")}`
+    user_id: author.id, content: `Build ${build} history item ${String(index + 1).padStart(2,"0")}`
   }));
   await call("/rest/v1/entries", { jwt: author.jwt, method: "POST", body: older });
-  const root = await createEntry(call, author, "Weekend checklist\n- [ ] Water\n- [x] Map");
+  if (build === 102) {
+    const media = await createEntry(call, author, "Build 102 media context");
+    await call(`/rest/v1/entries?id=eq.${media}`, { method: "PATCH", jwt: author.jwt,
+      body: { attachments: [{ type: "image", url: avatar }] } });
+    await createEntry(call, author, "A reply to the private photo", media);
+  }
+  const title = build === 102 ? "Build 102 shared checklist" : "Weekend checklist";
+  const root = await createEntry(call, author, title + "\n- [ ] Water\n- [x] Map");
   const { context_id } = await rpc(author, "share_with_email", {
     p_entry_id: root, p_email: recipient.email, p_opaque_token: randomBytes(32).toString("base64url"),
     p_mutation_id: randomUUID()
@@ -46,24 +55,32 @@ async function seedVisual() {
   const comment = randomUUID();
   await rpc(recipient, "append_reply", {
     p_context_id: context_id, p_entry_id: comment, p_parent_id: root,
-    p_content: "Blake’s comment", p_mutation_id: comment
+    p_content: build === 102 ? "Blake’s long comment\nAn equipment list should keep its replies attached, even when the body wraps over several lines at larger text sizes." : "Blake’s comment",
+    p_mutation_id: comment
   });
   const reply = randomUUID();
   await rpc(author, "append_reply", {
     p_context_id: context_id, p_entry_id: reply, p_parent_id: comment,
     p_content: "Avery’s nested reply", p_mutation_id: reply
   });
-  await createEntry(call, author, "Build 101 personal post");
-  await createEntry(call, recipient, "Build 101 initials post");
+  const personal = await createEntry(call, author, `Build ${build} personal post`);
+  if (build === 102) {
+    await call("/rest/v1/entry_reminders", { method: "POST", jwt: author.jwt, body: {
+      entry_id: personal, user_id: author.id, mode: "scheduled",
+      fire_at: new Date(Date.now() + 86_400_000).toISOString()
+    } });
+  }
+  await createEntry(call, recipient, `Build ${build} initials post`);
   console.log(JSON.stringify({ author: author.email, recipient: recipient.email, root }));
 }
 
 function buildGateway(avatar) {
   const sent = new Set();
   const imageTickets = new Set();
-  const stats = { historyPages: 0, avatarSignatures: 0, rowIdentityRequests: 0 };
+  const stats = { historyPages: 0, avatarSignatures: 0, rowIdentityRequests: 0, entryReads: 0, checklistWrites: 0, checklistReceipts: 0 };
   let offline = false;
   let avatarMode = "normal";
+  let checklistDelay = false;
   const emailShare = buildShareEmailHandler({
     async prepare(authorization, body) {
       const response = await fetch(loopback + "/rest/v1/rpc/multiplayer_prepare_email_share", {
@@ -100,8 +117,15 @@ function buildGateway(avatar) {
       avatarMode = path.split("/").at(-1);
       return res.end("OK");
     }
+    if (["/delay", "/normal"].some(mode => path === "/__test/checklists" + mode)) {
+      checklistDelay = path.endsWith("/delay");
+      return res.end("OK");
+    }
     if (offline) return req.socket.destroy();
-    if (path.endsWith("/rpc/multiplayer_feed_page_with_identity")) {
+    if (path.endsWith("/multiplayer_entries_102") && new URL(req.url, loopback).searchParams.has("id")) stats.entryReads++;
+    const checklist = path.endsWith("/rpc/multiplayer_set_checklist_item_102");
+    if (checklist) stats.checklistWrites++;
+    if (["/rpc/multiplayer_feed_page_with_identity", "/rpc/multiplayer_feed_page_102"].some(route => path.endsWith(route))) {
       let cursorRequest = "";
       req.on("data", chunk => { cursorRequest += chunk; });
       req.on("end", () => {
@@ -142,8 +166,13 @@ function buildGateway(avatar) {
       }
       const upstream = proxyRequest({ hostname: "127.0.0.1", port: gateway, method: req.method, path: req.url,
         headers: req.headers }, response => {
-        res.writeHead(response.statusCode, response.headers);
-        response.pipe(res);
+        const deliverResponse = () => {
+          if (checklist && response.statusCode === 200) stats.checklistReceipts++;
+          res.writeHead(response.statusCode, response.headers);
+          response.pipe(res);
+        };
+        if (checklist && checklistDelay) setTimeout(deliverResponse, 5000);
+        else deliverResponse();
       });
       upstream.on("error", () => { res.writeHead(502); res.end(); });
       req.pipe(upstream);
@@ -186,10 +215,10 @@ async function contract() {
 
 const mode = process.argv[2];
 if (mode === "--seed-visual") {
-  await seedVisual();
+  await seedVisual(process.argv.includes("--client-102") ? 102 : 101);
 } else if (mode === "--serve") {
   const avatar = await readFile(process.argv[3]);
-  buildGateway(avatar).listen(proxyPort, "127.0.0.1", () => console.log(`Client 101 gateway at port ${proxyPort}`));
+  buildGateway(avatar).listen(proxyPort, "127.0.0.1", () => console.log(`Multiplayer UI verification gateway at port ${proxyPort}`));
 } else {
   await contract();
 }

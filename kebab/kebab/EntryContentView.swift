@@ -117,7 +117,7 @@ struct EntryContentView: View {
                 commentCounter
             }
         }
-        .padding(.leading, isThreaded ? ThreadRailOverlay.contentLeading : Style.Layout.entryContentPadding)
+        .padding(.leading, isThreaded ? ThreadRailGeometry.contentLeading : Style.Layout.entryContentPadding)
         .padding(.trailing, Style.Layout.entryContentPadding)
     }
 
@@ -133,37 +133,13 @@ struct EntryContentView: View {
     }
 
     private var headerRow: some View {
-        HStack {
-            // Passive meta is non-interactive, so a host that backs this view
-            // with a NavigationLink (the thread spine's root) receives the
-            // taps; the reminder affordance and ellipsis stay live targets.
-            EntryIdentityHeader(entry: entry)
-                .allowsHitTesting(false)
-
-            if entry.resurface_count > 0 {
-                HStack(spacing: 0) {
-                    Icon("refresh-04", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.resurface)
-
-                    Text("\(entry.resurface_count)")
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.resurface)
-                }
-                .padding(.leading, 2)
-                .allowsHitTesting(false)
+        HStack(alignment: .top, spacing: Style.Spacing.x2) {
+            VStack(alignment: .leading, spacing: 2) {
+                EntryIdentityHeader(entry: entry)
+                    .allowsHitTesting(false)
+                EntryReminderMetadata(reminder: reminder, canDeliver: remindersCanDeliver, onTap: onReminderTapped)
             }
-
-            if let reminder, reminder.lifecycle() == .scheduled {
-                ReminderAffordanceView(
-                    reminder: reminder,
-                    canDeliver: remindersCanDeliver,
-                    onTap: onReminderTapped
-                )
-                .padding(.leading, 2)
-                .layoutPriority(1)
-            }
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if showsEllipsis {
                 Button {
@@ -175,10 +151,6 @@ struct EntryContentView: View {
                 }
             }
         }
-        // The meta line is a constant 24pt tall whether or not the ellipsis
-        // (a 24pt icon grid) is present, so the thread node — placed at a
-        // fixed 28pt centerline — stays optically locked to the timestamp.
-        // No-op wherever the ellipsis already sets the height.
         .frame(minHeight: 24)
     }
 

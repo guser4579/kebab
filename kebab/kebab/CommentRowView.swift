@@ -74,26 +74,21 @@ struct CommentRowView: View {
                     }
                 }
             }
-            .padding(.leading, threadRail == nil ? 33 : ThreadRailOverlay.contentLeading)
+            .padding(.leading, threadRail == nil ? 33 : ThreadRailGeometry.contentLeading)
             .padding(.trailing, 16)
 
             Color.clear
                 .frame(height: 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .topLeading) {
-            if let threadRail {
-                ThreadRailOverlay(rail: threadRail)
-            }
-        }
+        .threadSpine(threadRail)
     }
 
     private var headerRow: some View {
-        HStack {
+        HStack(alignment: .top, spacing: Style.Spacing.x2) {
             EntryIdentityHeader(entry: comment, relativeTime: true)
                 .allowsHitTesting(false)
-
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if !comment.isTombstone &&
                 (comment.share_context_id == nil || comment.user_id == feedViewModel?.currentUserId) {

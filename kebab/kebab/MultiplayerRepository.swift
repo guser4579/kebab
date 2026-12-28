@@ -209,10 +209,10 @@ struct MultiplayerRepository {
         )).execute().value
     }
 
-    func resurface(_ id: UUID, mutationID: UUID) async throws {
-        _ = try await supabase.rpc("multiplayer_resurface_for_viewer", params: [
+    func resurface(_ id: UUID, mutationID: UUID) async throws -> Int {
+        try await supabase.rpc("multiplayer_resurface_102", params: [
             "p_entry_id": id, "p_mutation_id": mutationID
-        ]).execute()
+        ]).execute().value
     }
 
     func attribution(_ id: UUID) async throws -> SharedEntryAttribution? {
@@ -223,8 +223,8 @@ struct MultiplayerRepository {
         try await supabase.rpc("multiplayer_checklist_state", params: ["p_entry_id": id]).execute().value
     }
 
-    func setChecklistItem(_ change: SharedChecklistChange) async throws {
-        _ = try await supabase.rpc("multiplayer_set_checklist_item", params: change).execute()
+    func setChecklistItem(_ change: SharedChecklistChange) async throws -> SharedChecklistState {
+        try await supabase.rpc("multiplayer_set_checklist_item_102", params: change).execute().value
     }
 
     func hasEntryLink(_ id: UUID) async throws -> Bool {

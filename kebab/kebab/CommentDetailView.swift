@@ -154,7 +154,7 @@ struct CommentDetailView: View {
                                                 Rectangle()
                                                     .fill(Style.Color.separator)
                                                     .frame(height: 1)
-                                                    .padding(.leading, ThreadRailOverlay.dividerLeading)
+                                                    .padding(.leading, ThreadRailGeometry.dividerLeading)
                                             }
                                         }
                                     }
@@ -369,6 +369,23 @@ struct CommentDetailView: View {
             }
             if let root = spineRoot, root.id == update.entry.id {
                 spineRoot = update.applying(to: root)
+            }
+        }
+        .onReceive(feedViewModel.checklistChanged) { id, snapshot in
+            if let index = threadEntries.firstIndex(where: { $0.id == id }) {
+                let current = threadEntries[index]
+                let updated = snapshot.merging(into: current)
+                if updated != current {
+                    var rows = threadEntries
+                    rows[index] = updated
+                    setThread(rows)
+                }
+            }
+            if displayedComment.id == id {
+                displayedComment = snapshot.merging(into: displayedComment)
+            }
+            if let root = spineRoot, root.id == id {
+                spineRoot = snapshot.merging(into: root)
             }
         }
         .onReceive(feedViewModel.replyConfirmed) { reply in
@@ -588,9 +605,7 @@ struct CommentDetailView: View {
                     .frame(height: 16)
             }
         }
-        .overlay(alignment: .topLeading) {
-            ThreadRailOverlay(rail: .origin)
-        }
+        .threadSpine(.origin)
     }
 
     /// Ancestors between the root and the anchor. Every one continues into
@@ -622,12 +637,8 @@ struct CommentDetailView: View {
     }
 
     /// The anchored comment — the focal object of this screen, and therefore
-    /// always the full-width plane. It carries no node and no rail through it:
-    /// the incoming spine from the context above terminates as a short lead-in
-    /// that stops before the content, and any replies below open their own
-    /// spine in the gutter column. Replies never demote it, so its geometry is
-    /// identical whether it has none, one, or twenty — nothing here moves when
-    /// the thread resolves.
+    /// always the full-width plane. Its avatar anchors the incoming and
+    /// outgoing rails without changing its indentation when replies resolve.
     /// The Search-arrival tint wraps it: same token and weight as the
     /// result-row reacquisition tint, zero except during the one-time arrival
     /// animation.
@@ -647,11 +658,7 @@ struct CommentDetailView: View {
 
             bottomSeparator
         }
-        .overlay(alignment: .topLeading) {
-            if anchorHasSpineAbove {
-                ThreadRailOverlay(rail: .stub)
-            }
-        }
+        .threadSpine(.focus(receives: anchorHasSpineAbove, continues: !directChildren.isEmpty))
     }
 
     private var bottomSeparator: some View {
@@ -700,11 +707,10 @@ struct CommentDetailView: View {
     }
 
     private var headerRow: some View {
-        HStack {
+        HStack(alignment: .top, spacing: Style.Spacing.x2) {
             EntryIdentityHeader(entry: displayedComment)
                 .allowsHitTesting(false)
-
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if !displayedComment.isTombstone &&
                 (displayedComment.share_context_id == nil || displayedComment.user_id == feedViewModel.currentUserId) {

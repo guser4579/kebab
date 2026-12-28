@@ -159,6 +159,22 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         try writeAtomically(encoder.encode(changes), file)
     }
 
+    private func resurfaceURL(owner: UUID) -> URL {
+        directory.appendingPathComponent("resurfaces", isDirectory: true)
+            .appendingPathComponent(owner.uuidString + ".json")
+    }
+
+    func loadResurfaces(owner: UUID) -> [PendingResurface] {
+        guard let data = try? Data(contentsOf: resurfaceURL(owner: owner)) else { return [] }
+        return (try? decoder.decode([PendingResurface].self, from: data)) ?? []
+    }
+
+    func saveResurfaces(_ actions: [PendingResurface], owner: UUID) throws {
+        let file = resurfaceURL(owner: owner)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try writeAtomically(encoder.encode(actions), file)
+    }
+
     // Draft records share the queue format and directory. Only .json records
     // drain. Renaming an owner's .draft is the commit point for a photo send.
     private func draftURL(owner: UUID) -> URL {
@@ -358,6 +374,7 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         try? FileManager.default.removeItem(at: draftURL(owner: owner))
         try? FileManager.default.removeItem(at: replyDirectory(owner: owner))
         try? FileManager.default.removeItem(at: checklistURL(owner: owner))
+        try? FileManager.default.removeItem(at: resurfaceURL(owner: owner))
     }
 
     /// Reset an entire outbox, including unowned legacy records.

@@ -78,6 +78,7 @@ struct MainAppView: View {
     /// Local-only resume stack behind Search's resting state.
     @StateObject private var recentActivityStore = RecentActivityStore()
     @StateObject private var recentSearchesStore = RecentSearchesStore()
+    @State private var avatarRegistry = ProfileAvatarRegistry()
     @StateObject private var profileStore: ProfileStore
     @State private var addToCollectionEntry: Entry?
     @State private var isAddToCollectionVisible: Bool = false
@@ -734,7 +735,7 @@ struct MainAppView: View {
                                         // patched everywhere before the RPC
                                         // resolves; only reconcile ordering
                                         // once the server confirms.
-                                        if await write.value {
+                                        if await write.value, feedViewModel.resurfaces == nil {
                                             // The move-to-live-edge lands as an
                                             // arrival in every warm scope it
                                             // belongs to (unseen while away).
@@ -837,6 +838,15 @@ struct MainAppView: View {
                             searchCorpusStore?.upsert(promoted)
                         }
                         feedViewModel.sharedChecklist?.showNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
+                        feedViewModel.resurfaces?.showNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
+                        feedViewModel.resurfaces?.onCommit = { [weak scopeCoordinator] id in
+                            guard let scopeCoordinator else { return }
+                            if let entry = scopeCoordinator.entry(id: id) {
+                                scopeCoordinator.revalidateScopes(containing: entry)
+                            } else {
+                                scopeCoordinator.revalidateAllWarm()
+                            }
+                        }
                         feedViewModel.onEntryChanged = { [weak scopeCoordinator, weak searchCorpusStore] fresh in
                             scopeCoordinator?.reconcile(fresh)
                             searchCorpusStore?.upsert(fresh)
@@ -1308,8 +1318,13 @@ struct MainAppView: View {
                       MultiplayerFeatureFlag.usesRealtimeInvalidation,
                       feedViewModel.multiplayer != nil,
                       let userID = authViewModel.currentUserId else { return }
-                await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) { subjectID in
+                await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) { signal in
                     guard authViewModel.currentUserId == userID else { return }
+                    if case let .checklist(id) = signal {
+                        Task { await feedViewModel.sharedChecklist?.receiveSignal(for: id) }
+                        return
+                    }
+                    guard case let .general(subjectID) = signal else { return }
                     multiplayerActivityRefreshRevision &+= 1
                     Task {
                         await refreshActivityBell()
@@ -1396,6 +1411,7 @@ struct MainAppView: View {
             self.sharedLink = nil
         }
         .environment(\.ownEntryProfile, profileStore.entryProfile)
+        .environment(\.profileAvatars, avatarRegistry)
         // Shared collections model for every screen in this stack (including
         // pushed destinations and overlays) — the Add-to-collection picker
         // renders instantly from it instead of refetching on every open.

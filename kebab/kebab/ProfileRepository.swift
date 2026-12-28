@@ -15,12 +15,13 @@ struct Profile: Codable, Equatable {
     var email: String?
     var display_name: String?
     var avatar_url: String?
+    var avatar_revision: Int? = nil
 
     // Manual encoding so nil fields serialize as explicit JSON nulls —
     // synthesized Codable omits nil keys, which would make an upsert unable
     // to clear a name or remove an avatar.
     enum CodingKeys: String, CodingKey {
-        case id, email, display_name, avatar_url
+        case id, email, display_name, avatar_url, avatar_revision
     }
 
     func encode(to encoder: Encoder) throws {
@@ -44,7 +45,7 @@ final class ProfileRepository {
     func fetchProfile(userId: UUID) async throws -> Profile? {
         let rows: [Profile] = try await supabase
             .from("profiles")
-            .select("id,email,display_name,avatar_url")
+            .select()
             .eq("id", value: userId)
             .limit(1)
             .execute()
@@ -54,11 +55,14 @@ final class ProfileRepository {
 
     /// The profiles table has no signup trigger — the row is created lazily
     /// by the first profile edit, so writes are always upserts.
-    func upsertProfile(_ profile: Profile) async throws {
+    func upsertProfile(_ profile: Profile) async throws -> Profile {
         try await supabase
             .from("profiles")
             .upsert(profile, onConflict: "id")
+            .select()
+            .single()
             .execute()
+            .value
     }
 
     /// Avatars are small; 512pt is retina-crisp at every size the app renders

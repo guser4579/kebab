@@ -46,21 +46,15 @@ struct EntryRootActionRow: View {
 
             if (showResurface || entry.share_context_id != nil), !entry.isTombstone, !entry.isPending,
                let onResurfaceTapped {
-                Button {
-                    guard !isResurfacing else { return }
-                    isResurfacing = true
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    onResurfaceTapped()
-                } label: {
-                    Icon("refresh-04")
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
-                        .contentShape(Rectangle())
+                if let store = feedViewModel?.resurfaces {
+                    ViewerResurfaceButton(entry: entry, store: store, action: onResurfaceTapped)
+                } else {
+                    ResurfaceButton(count: entry.user_id == feedViewModel?.currentUserId ? entry.resurface_count : 0) {
+                        guard !isResurfacing else { return }
+                        isResurfacing = true
+                        onResurfaceTapped()
+                    }
                 }
-                .buttonStyle(.plain)
-                .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-                .accessibilityLabel("Resurface entry")
-                .accessibilityValue(String(entry.resurface_count))
             }
 
             if let showEntryShare, let feedViewModel, feedViewModel.multiplayer != nil,
@@ -84,5 +78,47 @@ struct EntryRootActionRow: View {
         .onChange(of: entry.resurface_count) {
             isResurfacing = false
         }
+    }
+}
+
+
+private struct ViewerResurfaceButton: View {
+    let entry: Entry
+    @ObservedObject var store: ResurfaceStore
+    let action: () -> Void
+
+    var body: some View {
+        ResurfaceButton(count: store.count(for: entry), action: action)
+    }
+}
+
+private struct ResurfaceButton: View {
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            action()
+        } label: {
+            HStack(spacing: Style.Spacing.base) {
+                Icon("refresh-04")
+                if count > 0 {
+                    Text(count.formatted())
+                        .font(Style.Typography.meta())
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+            .foregroundColor(count > 0 ? Style.Color.resurface : Style.Color.secondary)
+            .padding(.horizontal, (Style.Icon.actionHit - Style.Icon.grid) / 2)
+            .frame(height: Style.Icon.actionHit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, -(Style.Icon.actionHit - Style.Icon.grid) / 2)
+        .padding(.vertical, -(Style.Icon.actionHit - Style.Icon.grid) / 2)
+        .accessibilityLabel("Resurface entry")
+        .accessibilityValue(count.formatted())
     }
 }

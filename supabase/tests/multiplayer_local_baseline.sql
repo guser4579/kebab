@@ -86,3 +86,10 @@ create policy "Users can update own profile" on public.profiles for update to au
 create policy "Users can insert own profile" on public.profiles for insert to authenticated with check (id = auth.uid());
 grant select, insert, update on public.profiles to authenticated;
 commit;
+
+-- Legacy private resurface remains available alongside the multiplayer RPC.
+create or replace function public.resurface_entry(entry_id uuid)
+returns void language sql set search_path = '' as $$
+  update public.entries set resurface_count = resurface_count + 1, last_resurfaced_at = now()
+  where id = entry_id and user_id = auth.uid() and parent_id is null and pinned_at is null;
+$$;

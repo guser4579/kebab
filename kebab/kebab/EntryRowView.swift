@@ -189,14 +189,13 @@ struct EntryRowView: View {
     }
 
     private var headerRow: some View {
-        HStack {
-            if isReminderUnread {
-                ReminderUnreadDot()
-                    .padding(.trailing, 2)
+        HStack(alignment: .top, spacing: Style.Spacing.x2) {
+            VStack(alignment: .leading, spacing: 2) {
+                EntryIdentityHeader(entry: entry, relativeTime: true)
+                    .allowsHitTesting(false)
+                EntryReminderMetadata(reminder: reminder, canDeliver: remindersCanDeliver, onTap: onReminderTapped)
             }
-
-            EntryIdentityHeader(entry: entry, relativeTime: true)
-                .allowsHitTesting(false)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Pending mark: clock while waiting to sync; tappable warning if
             // the server permanently rejected it. "Indicate the exception,
@@ -222,30 +221,6 @@ struct EntryRowView: View {
                         .padding(.leading, 2)
                 }
             }
-
-            if entry.resurface_count > 0 {
-                HStack(spacing: 0) {
-                    Icon("refresh-04", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.resurface)
-
-                    Text("\(entry.resurface_count)")
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.resurface)
-                }
-                .padding(.leading, 2)
-            }
-
-            if let reminder, reminderLifecycle == .scheduled {
-                ReminderAffordanceView(
-                    reminder: reminder,
-                    canDeliver: remindersCanDeliver,
-                    onTap: onReminderTapped
-                )
-                .padding(.leading, 2)
-                .layoutPriority(1)
-            }
-
-            Spacer(minLength: 0)
 
             // Rendered identically while pending so promotion causes no
             // pop-in; interactivity waits for the server row (its menu's

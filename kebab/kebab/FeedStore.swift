@@ -138,11 +138,11 @@ final class FeedStore: ObservableObject {
         let protect = entryWrites?.protectPage()
         let rows: [FeedPageRow]
         if multiplayerEnabled && scope == .all {
-            rows = try await supabase.rpc("multiplayer_feed_page_with_identity", params: MultiplayerPageParams(
+            rows = try await supabase.rpc("multiplayer_feed_page_102", params: MultiplayerPageParams(
                 p_limit: limit, p_before_order_at: before?.raw, p_before_id: before?.id
             )).execute().value
         } else {
-            let name = multiplayerEnabled ? "multiplayer_scoped_page_with_identity" : "get_feed_page"
+            let name = multiplayerEnabled ? "multiplayer_scoped_page_102" : "get_feed_page"
             rows = try await supabase.rpc(name, params: FeedPageParams(
                 p_collection_id: scope.collectionId,
                 p_include_subs: scope.includeSubs,
@@ -154,10 +154,15 @@ final class FeedStore: ObservableObject {
             .value
         }
         guard belongsToSession, !Task.isCancelled else { throw CancellationError() }
+        let current = Dictionary((entries + pendingArrivals).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return rows.compactMap { row in
             guard !deletedIds.contains(row.entry.id) else { return nil }
             var pageRow = row
-            pageRow.entry = protect?(row.entry) ?? row.entry
+            if let loaded = current[row.entry.id], row.entry.share_context_id != nil, loaded.revision > row.entry.revision {
+                pageRow.entry = loaded
+            } else {
+                pageRow.entry = protect?(row.entry) ?? row.entry
+            }
             return pageRow
         }
     }

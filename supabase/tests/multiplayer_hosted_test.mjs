@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { createEntry, runMultiplayerContract } from "./multiplayer_live_test.mjs";
+import { runClient102 } from "./multiplayer_client_102_test.mjs";
 import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
 import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
@@ -15,7 +16,8 @@ const fixtureTag = randomUUID();
 const accounts = [];
 const sockets = new Set();
 const checkRealtime = !process.argv.includes("--skip-realtime");
-const checkClient101 = process.argv.includes("--client-101");
+const checkClient102 = process.argv.includes("--client-102");
+const checkClient101 = checkClient102 || process.argv.includes("--client-101");
 const checkClient100 = checkClient101 || process.argv.includes("--client-100");
 const checkClient99 = checkClient100 || process.argv.includes("--client-99");
 
@@ -212,7 +214,7 @@ async function verifyPrivateMixedPost({ writer, outsider, jpeg, video }) {
   console.log("Private mixed post retained exact JPEG and MP4 bytes after partial transfer failure and retry.");
 }
 
-async function observeShare({ recipient, outsider, subjectID }) {
+async function observeShare({ recipient, outsider, subjectID, checklistOnly = false }) {
   stage = "user-scoped Realtime subscription";
   function subscribe(user) {
     const url = new URL(origin.replace("https:", "wss:") + "/realtime/v1/websocket");
@@ -265,7 +267,8 @@ async function observeShare({ recipient, outsider, subjectID }) {
         }
         if (event === "postgres_changes") {
           const record = payload.data?.record ?? payload.record;
-          if (!subjectID || (record?.subject_id === subjectID && record.kind === "content_changed")) signalCount++;
+          if ((!subjectID || (record?.subject_id === subjectID && record.kind === "content_changed")) &&
+              (!checklistOnly || record?.checklist_only === true)) signalCount++;
         }
       });
     });
@@ -360,6 +363,24 @@ try {
     console.log("Client 101 verified authorized identity pages and a provider-accepted invite with recipient-only claim.");
   }
 
+  if (checkClient102) {
+    stage = "client 102 targeted checklists, viewer resurface and legacy avatar repair";
+    const mediaDirectory = process.env.KEBAB_CLIENT100_MEDIA_DIRECTORY;
+    const jpeg = mediaDirectory ? await readFile(joinPath(mediaDirectory, "sample.jpg")) : null;
+    await runClient102({
+      request, author, recipient, outsider, observeChecklist: checkRealtime ? observeShare : undefined,
+      verifyAvatar: jpeg ? async ({ phase, author, recipient, avatar }) => {
+        if (phase === "upload") {
+          assert((await storageObject(author, "entry-images", avatar, { method: "POST", bytes: jpeg, type: "image/jpeg" })).ok);
+        } else {
+          const url = "/storage/v1/object/sign/entry-images/" + avatar;
+          const signed = await request(url, { jwt: recipient.jwt, method: "POST", body: { expiresIn: 60 } });
+          await exactBytes(await fetch(origin + "/storage/v1" + signed.signedURL, { redirect: "error" }), jpeg);
+        }
+      } : undefined
+    });
+  }
+
   stage = "legacy private entry create, feed, edit and delete";
   const privateEntry = await createEntry(request, recipient, "Hosted verification private entry");
   const legacyFeed = await request("/rest/v1/rpc/get_feed_page", { jwt: recipient.jwt, method: "POST", body: {} });
@@ -417,10 +438,11 @@ try {
     const retired = await request("/rest/v1/rpc/multiplayer_entry_identity", {
       jwt: recipient.jwt, method: "POST", body: { p_entry_id: client99Root }
     });
-    assert.deepEqual(retired, {
-      author: { name: "Deleted account", avatar_path: null },
-      sharer: { name: "Deleted account", avatar_path: null }
-    });
+    for (const person of [retired.author, retired.sharer]) {
+      assert.equal(person.name, "Deleted account");
+      assert.equal(person.avatar_path, null);
+      assert.equal(person.person_id ?? null, null);
+    }
   }
   const oldSignedURL = await fetch(signed.url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   assert(!oldSignedURL.ok, "queued media bytes survived the cleanup worker");
@@ -431,8 +453,8 @@ try {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
   const testFrame = error instanceof Error
-    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|hosted)_test[.]mjs:\d+/.test(line))
-       ?.match(/multiplayer_(?:client_100|hosted)_test[.]mjs:\d+/)?.[0]
+    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|client_102|hosted)_test[.]mjs:\d+/.test(line))
+       ?.match(/multiplayer_(?:client_100|client_102|hosted)_test[.]mjs:\d+/)?.[0]
     : undefined;
   console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {

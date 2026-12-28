@@ -22,6 +22,8 @@ final class ProfileStore: ObservableObject {
     @Published private(set) var displayName: String?
     @Published private(set) var avatarReference: String?
     @Published private var hasLoadedIdentity = false
+    @Published private var avatarRevision: Int?
+    private var editGeneration = 0
 
     private let repository: ProfileRepository
     private var userId: UUID?
@@ -30,6 +32,7 @@ final class ProfileStore: ObservableObject {
     private struct CachedProfile: Codable {
         var displayName: String?
         var avatarURL: String?
+        var avatarRevision: Int? = nil
     }
 
     private var cacheKey: String {
@@ -44,7 +47,7 @@ final class ProfileStore: ObservableObject {
         guard hasLoadedIdentity, let userId else { return nil }
         let fallback = "Member " + userId.uuidString.lowercased().prefix(6)
         return OwnEntryProfile(userID: userId, person: .init(
-            name: displayName ?? fallback, avatar_path: avatarReference
+            name: displayName ?? fallback, avatar_path: avatarReference, person_id: userId, avatar_revision: avatarRevision
         ))
     }
 
@@ -56,10 +59,12 @@ final class ProfileStore: ObservableObject {
            let cached = try? JSONDecoder().decode(CachedProfile.self, from: data) {
             displayName = cached.displayName
             avatarReference = cached.avatarURL
+            avatarRevision = cached.avatarRevision
             hasLoadedIdentity = true
         } else {
             displayName = nil
             avatarReference = nil
+            avatarRevision = nil
             hasLoadedIdentity = false
         }
         Task { await refresh() }
@@ -69,11 +74,16 @@ final class ProfileStore: ObservableObject {
     /// copy keeps rendering, next open retries).
     func refresh() async {
         guard let userId else { return }
+        let generation = editGeneration
         do {
             let profile = try await repository.fetchProfile(userId: userId)
-            guard self.userId == userId else { return }
+            guard self.userId == userId, generation == editGeneration else { return }
+            let fetched = ProfileAvatarSource(path: profile?.avatar_url, revision: profile?.avatar_revision)
+            let avatar = avatarRevision == nil ? fetched :
+                ProfileAvatarSource(path: avatarReference, revision: avatarRevision).preferring(fetched)
             displayName = profile?.display_name
-            avatarReference = profile?.avatar_url
+            avatarReference = avatar.path
+            avatarRevision = avatar.revision
             hasLoadedIdentity = true
             persistCache()
         } catch {
@@ -113,7 +123,7 @@ final class ProfileStore: ObservableObject {
             }
 
             guard self.userId == userId else { return false }
-            try await repository.upsertProfile(Profile(
+            let saved = try await repository.upsertProfile(Profile(
                 id: userId,
                 email: email,
                 display_name: newName,
@@ -121,8 +131,10 @@ final class ProfileStore: ObservableObject {
             ))
 
             guard self.userId == userId else { return false }
-            displayName = newName
-            avatarReference = newReference
+            editGeneration += 1
+            displayName = saved.display_name
+            avatarReference = saved.avatar_url
+            avatarRevision = saved.avatar_revision
             hasLoadedIdentity = true
             persistCache()
 
@@ -144,7 +156,8 @@ final class ProfileStore: ObservableObject {
     private func persistCache() {
         let cached = CachedProfile(
             displayName: displayName,
-            avatarURL: avatarReference
+            avatarURL: avatarReference,
+            avatarRevision: avatarRevision
         )
         if let data = try? JSONEncoder().encode(cached) {
             UserDefaults.standard.set(data, forKey: cacheKey)

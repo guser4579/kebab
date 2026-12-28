@@ -9,6 +9,74 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 102
+
+Branch `codex/multiplayer-102` starts at
+`2824f4d70c6487cf84ef3517f875424cf09ac684`.
+
+- Checklist taps update the visible item immediately. The durable queue
+  retains the mutation UUID across retries and relaunches. An atomic
+  acknowledgment returns the entry revision, checklist shape, and item
+  versions. Cloud acknowledgments and checklist-only Realtime signals patch
+  matching rows without fetching the entry or replacing the feed. Comment
+  counts, identity, attachments, order, and other metadata stay on the row.
+  Structural edits continue through the existing content refresh path.
+- The action row shows an orange Resurface icon and count after the viewer
+  resurfaces the entry. The count appears before the request returns. A
+  viewer-scoped durable queue reuses the mutation UUID on retry. The server
+  preserves existing feed ordering and grants and returns only that viewer’s
+  count in the new projection.
+- Feed, thread, and Activity Center use versioned profile identity and the
+  signed image loader. Established profile photo URLs resolve to canonical
+  storage keys. A delayed empty response preserves the known image. A newer
+  removal clears it. Initials cover an absent photo or a definitive failure;
+  temporary failures retry without discarding a cached image.
+- The feed’s author and relative age sit on one line, with reminders beneath.
+  The rail uses a 40-point avatar at the default text size and grows to 52
+  points. One thread spine resolves each node from the center of its actual
+  author avatar, including nested contextual rows.
+
+The repository’s `PRODUCT-PHILOSOPHY.md`, `FOUNDATION.md`, and
+`VISUAL-WORLD.md` supplied the design guidance. The named Product Vault
+and referenced X screenshot were unavailable to this workspace.
+
+### Client 102 hosted verification
+
+Hosted migration ledger `20261228214224` applied
+`20261231150000_multiplayer_client_102.sql` under
+`kebab_multiplayer_client_102_fb309601183b`. Bundle SHA-256
+`fb309601183b505ba2bd8a2532f35bf7bcae8b5a974c1f66ef89098013d0ba17`.
+Migration file SHA-256
+`0882acfd9c93a63e2a10ad62bd3306cf6518820d42ccbc6fad2b76dd5eed15fd`.
+The additive migration replayed twice locally. The immediate hosted
+inventory matched the prior 11 accounts, 1,718 entries, 98 collections,
+and 68 storage objects, with the same legacy feed signature and anonymous
+grant count. All three existing uploaded profiles used legacy full URLs
+and mapped to their existing objects. The migration retained those
+stored references.
+
+Five isolated hosted accounts passed the cumulative client 99–102
+contract, including concurrent checklist changes, stale-write rejection,
+scoped Realtime delivery, viewer-only resurface counts, legacy signed
+avatars, an unauthorized signing attempt, avatar removal, private media,
+and recipient-bound invitation delivery. Cleanup removed all five
+disposable accounts and their test media. The active-account and storage
+inventories still match the initial state. The database retains fixture
+tombstones and retired sharing records by design.
+
+### Client 102 iOS verification
+
+The full suites passed with 283 Debug and 282 Release tests across 20
+suites each. The Release build excludes the Debug-only launch-flag test.
+On iPhone 17, the checklist changed before a deliberately delayed server
+reply. The comment count and row position remained stable, with zero
+entry reads during the toggle. Native tests covered a resurface queued
+offline and restored on relaunch, rapid scrolling into the next history
+page, and a collaborator’s offline checklist retry after relaunch. Light
+and dark captures covered the legacy uploaded photo, absent and failed
+photos, sharer attribution, a long name, nested thread anchors, Activity
+Center, and the scheduled reminder date on its secondary line.
+
 ## Client 101
 
 Branch `codex/multiplayer-101` starts at

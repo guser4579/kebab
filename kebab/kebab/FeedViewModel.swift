@@ -104,6 +104,9 @@ final class FeedViewModel: ObservableObject {
     private var sharedRevisions: [UUID: Int] = [:]
     let multiplayer: MultiplayerRepository?
     let sharedChecklist: SharedChecklistStore?
+    let resurfaces: ResurfaceStore?
+    private var checklistPatches: AnyCancellable?
+    let checklistChanged = PassthroughSubject<(UUID, SharedChecklistState), Never>()
     var onReplyConfirmed: ((Entry, Bool) -> Void)?
 
     func configure(userId: UUID) {
@@ -116,6 +119,7 @@ final class FeedViewModel: ObservableObject {
         currentUserId = userId
         sharedRevisions.removeAll()
         sharedChecklist?.configure(userID: userId)
+        resurfaces?.configure(owner: userId)
         scheduleDeferredEnrichments(for: userId)
         let restored = outbox.loadAll()
         outbox.sweepOrphanedFiles(keeping: restored)
@@ -233,16 +237,18 @@ final class FeedViewModel: ObservableObject {
         let multiplayer = multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil
         self.multiplayer = multiplayer
         self.sharedChecklist = multiplayer.map { SharedChecklistStore(repository: $0, outbox: OutboxStore()) }
+        self.resurfaces = multiplayer.map { ResurfaceStore(repository: $0, outbox: OutboxStore()) }
         self.collectionRepository = CollectionRepository(supabase: supabase)
         self.attachmentStorage = AttachmentStorage(supabase: supabase)
         self.xPosts = XPostRepository(supabase: supabase)
         self.supabase = supabase
-        sharedChecklist?.refreshEntry = { [weak self] id in
-            guard let self else { throw CancellationError() }
-            guard let entry = try await self.authorizedEntry(id: id), entry.share_context_id != nil else {
-                throw SharedChecklistStore.RefreshError.accessEnded
+        checklistPatches = sharedChecklist?.changes.sink { [weak self] id, state in
+            guard let self else { return }
+            if let entry = self.entryResolver?(id) {
+                let updated = state.merging(into: entry)
+                if updated != entry { self.publishInPlacePatch(updated) }
             }
-            self.publishSharedEntry(entry)
+            self.checklistChanged.send((id, state))
         }
     }
 
@@ -255,6 +261,7 @@ final class FeedViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 self?.drainSharedReplies()
                 self?.sharedChecklist?.drain()
+                self?.resurfaces?.drain()
                 await self?.flushOutbox()
                 // Same signal, same reason: work that was owed to a saved
                 // entry and couldn't complete while the network was gone.
@@ -308,6 +315,7 @@ final class FeedViewModel: ObservableObject {
     func kickFlush() {
         drainSharedReplies()
         sharedChecklist?.drain()
+        resurfaces?.drain()
         Task { await flushOutbox() }
     }
 
@@ -1049,13 +1057,7 @@ final class FeedViewModel: ObservableObject {
                         self.onCommentContentChanged?()
                     }
                 case .fire: try await self.repository.fireEntry(id: base.id)
-                case .resurface:
-                    if base.share_context_id != nil, let multiplayer = self.multiplayer {
-                        let mutationID = UUID()
-                        try await self.retrySharedMutation { try await multiplayer.resurface(base.id, mutationID: mutationID) }
-                    } else {
-                        try await self.repository.resurfaceEntry(id: base.id)
-                    }
+                case .resurface: try await self.repository.resurfaceEntry(id: base.id)
                 }
                 return true
             } catch {
@@ -1103,9 +1105,15 @@ final class FeedViewModel: ObservableObject {
         publishSharedEntry(row, inPlace: inPlace)
     }
 
-    private func publishSharedEntry(_ row: Entry, inPlace: Bool = true) {
-        guard row.revision >= (sharedRevisions[row.id] ?? 0),
-              row.revision >= resolvedEntry(row).revision else { return }
+    private func publishSharedEntry(_ fetched: Entry, inPlace: Bool = true) {
+        let current = resolvedEntry(fetched)
+        var row = fetched.withCommentCount(fetched.comment_count ?? current.comment_count)
+        if fetched.collection_id == nil, current.collection_id != nil {
+            row = row.withCollection(id: current.collection_id, name: current.collection_name,
+                                     parentId: current.collection_parent_id, parentName: current.collection_parent_name)
+        }
+        if let snapshot = sharedChecklist?.snapshot(for: row) { row = snapshot.merging(into: row) }
+        guard row.revision >= (sharedRevisions[row.id] ?? 0), row.revision >= current.revision else { return }
         sharedRevisions[row.id] = row.revision
         if row.parent_id == nil {
             if inPlace { publishInPlacePatch(row) }
@@ -1183,6 +1191,11 @@ final class FeedViewModel: ObservableObject {
     func resurfaceEntry(entry: Entry) -> Task<Bool, Never> {
         guard entry.parent_id == nil, !entry.isPending, !entry.isTombstone,
               entry.pinned_at == nil || entry.share_context_id != nil else { return Task { false } }
+        if let resurfaces {
+            let queued = resurfaces.enqueue(entry)
+            // The durable worker reconciles ordering after server acceptance.
+            return Task { queued }
+        }
         return enqueue(.resurface, entry: entry)
     }
 
@@ -1418,7 +1431,11 @@ final class FeedViewModel: ObservableObject {
         guard let entries = try? await repository.fetchComments(rootId: rootId),
               !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
               revision == readableThreadRevision(rootId: rootId) else { return }
-        apply(entries, revision)
+        apply(entries.map(checklistEntry), revision)
+    }
+
+    func checklistEntry(_ entry: Entry) -> Entry {
+        sharedChecklist?.snapshot(for: entry)?.merging(into: entry) ?? entry
     }
 }
 
