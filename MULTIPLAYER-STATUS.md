@@ -74,6 +74,31 @@ private references, Share/Reminder parity, link toast and revocation, read
 and unread bells, both keyboard states and the system Reduce Motion setting.
 Evidence is in the local `Kebab-TestFlight-100-Evidence.LymtEZ` directory.
 
+A final private-reference smoke test confirmed that an authorized reader
+can view a private list while the checkbox control stays read-only.
+
+### Client 100 TestFlight distribution
+
+The Release archive source is `6228b7ccf291ab7638f1c212af8196d0e5184190`.
+Xcode signed the standard TestFlight export with the existing Apple
+Distribution identity for team `CPAS7LJ7Q5`. The local signed IPA SHA-256
+is `c3690704b1bc130ce305206403866337697c1cdec0f79ad62c539863a92e7fa0`.
+
+Apple accepted `1.0 (100)` at 19:44:58 UTC on December 28, 2026.
+App Store Connect shows the upload as Complete and
+[build 100](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/4d9da59a-60b8-4c70-aa86-e57b4f8b90d4)
+as Testing in both groups.
+
+- `kebab-beta` automatically picked up build 100. Build 99 still shows Testing
+  in this internal group.
+- `kebab-beta-ext` received build 100 through the TestFlight Beta App Review
+  submission with What to Test notes and automatic notification enabled.
+  App Store Connect shows Testing in the external group. The submission was
+  limited to TestFlight.
+
+The iOS checks ran on an iPhone simulator using the archived source commit.
+This pass did not install the distributed IPA on a physical device.
+
 ## Client 99
 
 Client branch `codex/multiplayer-99` starts from the build 98 release branch.
