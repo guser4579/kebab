@@ -962,6 +962,8 @@ struct MainAppView: View {
                     authViewModel: authViewModel,
                     profileStore: profileStore
                 )
+                // Cancel a pressed menu row once the drawer starts following the finger.
+                .disabled(!isSettingsOpen || settingsDragOffset < 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Flatten before shadowing so the shadow traces the panel's
                 // silhouette (its trailing edge during the slide), not every
@@ -981,18 +983,16 @@ struct MainAppView: View {
                             // panel (state-gated, not hit-tested, so slow and
                             // fast swipes arbitrate identically).
                             guard isSettingsOpen, !isSettingsDetailOpen else { return }
-                            // Track the finger directly; only leftward
-                            // movement pulls the panel out.
-                            settingsDragOffset = min(0, value.translation.width)
+                            let drag = value.translation
+                            guard settingsDragOffset < 0 || -drag.width > abs(drag.height) else { return }
+                            settingsDragOffset = min(0, drag.width)
                         }
                         .onEnded { value in
                             guard isSettingsOpen, !isSettingsDetailOpen else { return }
                             let projected = value.predictedEndTranslation.width
-                            if value.translation.width < -80 || projected < -200 {
-                                withAnimation(Self.settingsTransition) {
-                                    isSettingsOpen = false
-                                    settingsDragOffset = 0
-                                }
+                            let drag = value.translation
+                            if -drag.width > abs(drag.height), drag.width < -80 || projected < -200 {
+                                closeSettings()
                             } else {
                                 withAnimation(Self.settingsTransition) {
                                     settingsDragOffset = 0

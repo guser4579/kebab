@@ -61,4 +61,4 @@ Record new findings here. Expand this queue only for confirmed release blockers 
 
 - D01, maximum-integer list numbering, ruled out by source inspection. The parser accepts one to three digits. Longer digit runs render as prose. No production change or scope expansion.
 
-- D02, deferred gesture follow-up. A simulator drag that started on the Privacy Policy row dismissed the drawer and also presented the policy sheet. The sheet covered the feed until dismissed. [Observed hierarchy](../evidence/b13/FinalSettings.log)
+- D02, fixed locally. A left swipe starting on Privacy Policy dismissed Settings and also opened the policy. The drawer now disables its controls while tracking a dismissing drag. On the simulator, swiping returned to the feed and tapping opened Privacy Policy. [Reproduction](../evidence/d02/Before.log) · [Gesture checks](../evidence/d02/FinalGestures.xcresult)
