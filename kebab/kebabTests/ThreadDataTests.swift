@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import Supabase
 import Testing
 @testable import kebab
 
@@ -16,6 +17,39 @@ import Testing
 struct ThreadDataTests {
 
     private static let user = UUID()
+
+    @Test func overlappingThreadWritesDeferOnlyTheirOwnRefresh() async throws {
+        let client = SupabaseClient(supabaseURL: URL(string: "http://127.0.0.1")!, supabaseKey: "test")
+        let model = FeedViewModel(supabase: client)
+        let root = UUID(), other = UUID()
+        let first = AsyncStream<Void>.makeStream()
+        let second = AsyncStream<Void>.makeStream()
+        var completed = 0
+
+        for gate in [first.stream, second.stream] {
+            model.persistThreadChange(rootId: root) {
+                for await _ in gate { }
+                completed += 1
+            }
+        }
+        defer {
+            first.continuation.finish()
+            second.continuation.finish()
+        }
+        #expect(model.readableThreadRevision(rootId: root) == nil)
+        #expect(model.readableThreadRevision(rootId: other) == 0)
+
+        first.continuation.finish()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while completed == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        try #require(completed == 1)
+        #expect(model.readableThreadRevision(rootId: root) == nil)
+        second.continuation.finish()
+        while model.readableThreadRevision(rootId: root) == nil && ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        #expect(model.readableThreadRevision(rootId: root) == 2)
+    }
 
     /// A comment row as fetchComments returns it. `depth` is deliberately
     /// settable to nonsense in some tests — ancestry must never consult it.

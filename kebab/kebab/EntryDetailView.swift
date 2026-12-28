@@ -49,9 +49,7 @@ struct EntryDetailView: View {
     /// directly; `threadData` is always derived from it in the same beat.
     @State private var threadEntries: [Entry] = []
     @State private var threadData: ThreadData?
-    /// The thread revision this screen's local state reflects. Reappearing
-    /// with an unchanged revision does no refetch at all; own optimistic
-    /// mutations advance it in the same beat they bump it.
+    /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     /// Viewport and entry-content heights, measured so the comment empty
     /// state can center itself in the space the comments would occupy.
@@ -178,9 +176,6 @@ struct EntryDetailView: View {
                     scrollViewportHeight = $0
                 }
                 .onAppear {
-                    // Refetch only when the thread genuinely changed (or was
-                    // never loaded) — popping back from a deeper screen with
-                    // nothing new does zero work.
                     // Orientation tint for Search arrivals: appears with the
                     // first frame, holds, fades once. Guarded so reappearing
                     // from a deeper screen never replays it.
@@ -192,10 +187,6 @@ struct EntryDetailView: View {
                                 arrivalHighlightOpacity = 0
                             }
                         }
-                    }
-                    let revision = feedViewModel.threadRevision(rootId: displayedRootEntry.id)
-                    if threadData == nil || loadedThreadRevision != revision {
-                        Task { await reloadThread() }
                     }
                     syncDisplayedRootFromWarmScopes()
                 }
@@ -263,12 +254,10 @@ struct EntryDetailView: View {
                                         setThread(threadEntries.map {
                                             $0.id == sheetEntry.id ? $0.withIsContentHidden(!wasHidden) : $0
                                         })
-                                        feedViewModel.noteThreadChanged(rootId: displayedRootEntry.id)
-                                        markThreadCurrent()
                                     } else {
                                         displayedRootEntry = displayedRootEntry.withIsContentHidden(!wasHidden)
                                     }
-                                    Task {
+                                    feedViewModel.persistThreadChange(rootId: sheetEntry.root_id) {
                                         let succeeded = await feedViewModel.toggleEntryHidden(
                                             id: sheetEntry.id,
                                             currentValue: wasHidden
@@ -278,8 +267,6 @@ struct EntryDetailView: View {
                                                 setThread(threadEntries.map {
                                                     $0.id == sheetEntry.id ? $0.withIsContentHidden(wasHidden) : $0
                                                 })
-                                                feedViewModel.noteThreadChanged(rootId: displayedRootEntry.id)
-                                                markThreadCurrent()
                                             } else {
                                                 displayedRootEntry = displayedRootEntry.withIsContentHidden(wasHidden)
                                             }
@@ -374,8 +361,6 @@ struct EntryDetailView: View {
                             }
                             if updated.parent_id != nil {
                                 setThread(threadEntries.map { $0.id == updated.id ? updated : $0 })
-                                feedViewModel.noteThreadChanged(rootId: displayedRootEntry.id)
-                                markThreadCurrent()
                             }
                         },
                         onPersistFailure: {
@@ -384,9 +369,6 @@ struct EntryDetailView: View {
                             // every warm scope.
                             if editEntry.id == displayedRootEntry.id {
                                 displayedRootEntry = editEntry
-                            }
-                            if editEntry.parent_id != nil {
-                                Task { await reloadThread() }
                             }
                             noticeCenter.show("Couldn\u{2019}t save edit")
                         }
@@ -464,10 +446,17 @@ struct EntryDetailView: View {
         .background(Style.Color.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
+        .task(id: feedViewModel.readableThreadRevision(rootId: displayedRootEntry.id)) {
+            await feedViewModel.refreshThread(rootId: displayedRootEntry.id, since: loadedThreadRevision) { entries, revision in
+                if threadData == nil || !FeedViewModel.isSameThread(entries, threadEntries) {
+                    setThread(entries)
+                }
+                loadedThreadRevision = revision
+            }
+        }
         .onReceive(feedViewModel.replyConfirmed) { reply in
             guard reply.root_id == displayedRootEntry.id else { return }
             setThread(threadEntries.filter { $0.id != reply.id } + [reply])
-            markThreadCurrent()
         }
         .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
             Button("OK", role: .cancel) { }
@@ -520,33 +509,6 @@ struct EntryDetailView: View {
         }
     }
 
-    private func reloadThread() async {
-        // Capture the revision at fetch start: a mutation landing mid-fetch
-        // leaves us stale, so the next appearance refetches.
-        let revision = feedViewModel.threadRevision(rootId: displayedRootEntry.id)
-        // A failed fetch (nil) leaves the locally seeded thread standing —
-        // offline keeps the geometry it opened with. An identical thread is
-        // not re-applied, so a normal open → refresh rebuilds nothing.
-        let result = await feedViewModel.loadComments(rootId: displayedRootEntry.id)
-        guard !Task.isCancelled else { return }
-        guard revision == feedViewModel.threadRevision(rootId: displayedRootEntry.id) else {
-            // A local confirmation overtook this fetch. Get its older siblings as well.
-            await reloadThread()
-            return
-        }
-        if let entries = result,
-           !(threadData != nil && FeedViewModel.isSameThread(entries, threadEntries)) {
-            setThread(entries)
-        }
-        loadedThreadRevision = revision
-    }
-
-    /// Own optimistic mutations advance the recorded revision in the same
-    /// beat they bump it — local state is already current, no self-refetch.
-    private func markThreadCurrent() {
-        loadedThreadRevision = feedViewModel.threadRevision(rootId: displayedRootEntry.id)
-    }
-
     private func setThread(_ entries: [Entry]) {
         threadEntries = entries
         threadData = ThreadData(entries: entries)
@@ -587,14 +549,12 @@ struct EntryDetailView: View {
         // render a ghost until the server answers.
         feedViewModel.noteEntriesDeleted(doomed)
         feedViewModel.applyCommentCountDelta(rootId: displayedRootEntry.id, delta: -removedCount)
-        markThreadCurrent()
 
-        Task {
+        feedViewModel.persistThreadChange(rootId: displayedRootEntry.id) {
             let ok = await feedViewModel.deleteEntry(id: comment.id)
             if !ok {
                 feedViewModel.retractEntriesDeleted(doomed)
                 feedViewModel.applyCommentCountDelta(rootId: displayedRootEntry.id, delta: removedCount)
-                await reloadThread()
             }
         }
     }

@@ -202,7 +202,7 @@ struct EditEntryFullScreenView: View {
             let entryId = entry.id
             let draft = trimmedDraft
             let viewModel = feedViewModel
-            Task {
+            viewModel.persistThreadChange(rootId: entry.root_id) {
                 let ok = await viewModel.updateEntryContent(id: entryId, content: draft)
                 if ok {
                     persistSuccess?()

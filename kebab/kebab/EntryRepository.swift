@@ -34,14 +34,40 @@ final class EntryRepository {
     }
 
     func fetchComments(rootId: UUID) async throws -> [Entry] {
-        let entries: [Entry] = try await supabase
-            .from("entries")
-            .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
-            .eq("root_id", value: rootId)
-            .order("created_at", ascending: false)
-            .execute()
-            .value
-        return entries.filter { $0.parent_id != nil }
+        // Preserve the server's timestamp precision in the keyset cursor.
+        struct Row: Decodable {
+            let entry: Entry
+            let timestamp: String
+
+            enum CodingKeys: String, CodingKey { case created_at }
+
+            init(from decoder: Decoder) throws {
+                entry = try Entry(from: decoder)
+                timestamp = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .created_at)
+            }
+        }
+
+        var comments: [Entry] = []
+        var cursor: Row?
+        while true {
+            try Task.checkCancellation()
+            let query = supabase.from("entries")
+                .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments", count: .exact)
+                .eq("root_id", value: rootId)
+            if let cursor {
+                _ = query.or("created_at.lt.\(cursor.timestamp),and(created_at.eq.\(cursor.timestamp),id.lt.\(cursor.entry.id.uuidString))")
+            }
+            let page: PostgrestResponse<[Row]> = try await query
+                .order("created_at", ascending: false)
+                .order("id", ascending: false)
+                .limit(1000)
+                .execute()
+            guard let last = page.value.last else { return comments }
+            guard last.entry.id != cursor?.entry.id else { throw URLError(.cannotParseResponse) }
+            comments.append(contentsOf: page.value.map(\.entry).filter { $0.parent_id != nil })
+            if page.count == page.value.count { return comments }
+            cursor = last
+        }
     }
 
     nonisolated static func isRetryableStatus(_ status: Int) -> Bool {

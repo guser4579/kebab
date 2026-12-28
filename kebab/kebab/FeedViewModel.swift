@@ -1096,17 +1096,6 @@ final class FeedViewModel: ObservableObject {
         try? await repository.fetchEntry(id: id)
     }
 
-    /// nil means the fetch itself failed (offline or server error) — callers
-    /// keep or substitute local truth. An empty array is a real answer: the
-    /// server says the thread has no comments.
-    func loadComments(rootId: UUID) async -> [Entry]? {
-        do {
-            return try await repository.fetchComments(rootId: rootId)
-        } catch {
-            return nil
-        }
-    }
-
     func queueReply(content: String, parentId: UUID, rootId: UUID, depth: Int) -> Bool {
         guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
@@ -1133,7 +1122,7 @@ final class FeedViewModel: ObservableObject {
               sendingReplyIDs.insert(reply.id).inserted else { return }
         if initialSend { applyCommentCountDelta(rootId: rootId, delta: 1) }
 
-        Task {
+        persistThreadChange(rootId: rootId) { [self] in
             defer { sendingReplyIDs.remove(reply.id) }
             do {
                 let session = try await supabase.auth.session
@@ -1161,8 +1150,6 @@ final class FeedViewModel: ObservableObject {
                 pendingReplies.removeAll { $0.id == reply.id }
                 if !initialSend && !alreadyStored {
                     applyCommentCountDelta(rootId: rootId, delta: 1)
-                } else {
-                    noteThreadChanged(rootId: rootId)
                 }
                 onReplyConfirmed?(confirmed, alreadyStored)
                 replyConfirmed.send(confirmed)
@@ -1185,7 +1172,6 @@ final class FeedViewModel: ObservableObject {
         if let current = entryResolver?(rootId) {
             onEntryChanged?(current.withCommentCount(max(0, (current.comment_count ?? 0) + delta)))
         }
-        noteThreadChanged(rootId: rootId)
     }
 
     // MARK: - Collection membership (local-first move)
@@ -1268,20 +1254,39 @@ final class FeedViewModel: ObservableObject {
 
     // MARK: - Thread staleness
 
-    /// Per-root thread revision, bumped by any mutation that changes thread
-    /// content (comment insert/delete, comment edit, hidden toggle). Detail
-    /// screens compare against the revision they last rendered and refetch
-    /// only when genuinely stale — a reappearing screen whose thread hasn't
-    /// changed does no work at all. Not @Published on purpose: it's checked
-    /// on appearance, never rendered.
-    private var threadRevisions: [UUID: Int] = [:]
-
-    func noteThreadChanged(rootId: UUID) {
-        threadRevisions[rootId, default: 0] += 1
+    private struct ThreadState {
+        var pendingWrites = 0
+        var revision = 0
     }
 
-    func threadRevision(rootId: UUID) -> Int {
-        threadRevisions[rootId] ?? 0
+    @Published private var threadStates: [UUID: ThreadState] = [:]
+
+    /// A nil revision suspends this thread's refresh until every local write settles.
+    func readableThreadRevision(rootId: UUID) -> Int? {
+        let state = threadStates[rootId] ?? ThreadState()
+        return state.pendingWrites == 0 ? state.revision : nil
+    }
+
+    func persistThreadChange(rootId: UUID?, _ write: @escaping @MainActor () async -> Void) {
+        if let rootId { threadStates[rootId, default: ThreadState()].pendingWrites += 1 }
+        Task {
+            await write()
+            if let rootId {
+                var state = threadStates[rootId, default: ThreadState()]
+                state.pendingWrites -= 1
+                state.revision += 1
+                threadStates[rootId] = state
+            }
+        }
+    }
+
+    func refreshThread(rootId: UUID, since loadedRevision: Int?, apply: ([Entry], Int) -> Void) async {
+        guard let revision = readableThreadRevision(rootId: rootId), revision != loadedRevision,
+              let owner = supabase.auth.currentSession?.user.id else { return }
+        guard let entries = try? await repository.fetchComments(rootId: rootId),
+              !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
+              revision == readableThreadRevision(rootId: rootId) else { return }
+        apply(entries, revision)
     }
 }
 

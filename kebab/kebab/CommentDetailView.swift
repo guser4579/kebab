@@ -20,7 +20,6 @@ struct CommentDetailView: View {
     // Search infrastructure: deliberate opens and thread actions are resume
     // signals; thread mutations mark the search corpus stale.
     @EnvironmentObject private var recentActivityStore: RecentActivityStore
-    @EnvironmentObject private var searchCorpusStore: SearchCorpusStore
 
     @State private var didRecordOpen = false
     @State private var displayedComment: Entry
@@ -45,8 +44,7 @@ struct CommentDetailView: View {
     /// thread first materializes. After that the user owns scroll position —
     /// reappearances, refetches, and mutations never re-anchor.
     @State private var hasPerformedInitialScroll = false
-    /// The thread revision this screen's local state reflects — reappearing
-    /// with an unchanged revision skips the refetch (see EntryDetailView).
+    /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
     /// Drives the arrival tint; nonzero only during the one-time animation
@@ -182,10 +180,6 @@ struct CommentDetailView: View {
                         // No seeding here: init already built the spine from
                         // local state, so the first frame is the settled one.
                         performInitialScrollIfReady(proxy)
-                        let revision = feedViewModel.threadRevision(rootId: rootId)
-                        if loadedThreadRevision == nil || loadedThreadRevision != revision {
-                            Task { await reloadThread() }
-                        }
                     }
                     .onChange(of: threadData == nil) {
                         performInitialScrollIfReady(proxy)
@@ -253,9 +247,7 @@ struct CommentDetailView: View {
                                     setThread(threadEntries.map {
                                         $0.id == sheetEntry.id ? $0.withIsContentHidden(!wasHidden) : $0
                                     })
-                                    feedViewModel.noteThreadChanged(rootId: rootId)
-                                    markThreadCurrent()
-                                    Task {
+                                    feedViewModel.persistThreadChange(rootId: sheetEntry.root_id) {
                                         let succeeded = await feedViewModel.toggleEntryHidden(
                                             id: sheetEntry.id,
                                             currentValue: wasHidden
@@ -267,8 +259,6 @@ struct CommentDetailView: View {
                                             setThread(threadEntries.map {
                                                 $0.id == sheetEntry.id ? $0.withIsContentHidden(wasHidden) : $0
                                             })
-                                            feedViewModel.noteThreadChanged(rootId: rootId)
-                                            markThreadCurrent()
                                         }
                                     }
                                 },
@@ -328,15 +318,12 @@ struct CommentDetailView: View {
                                 displayedComment = updated
                             }
                             setThread(threadEntries.map { $0.id == updated.id ? updated : $0 })
-                            feedViewModel.noteThreadChanged(rootId: rootId)
-                            markThreadCurrent()
                         },
                         onPersistFailure: {
                             // Restore this screen's copy and thread truth.
                             if editEntry.id == displayedComment.id {
                                 displayedComment = editEntry
                             }
-                            Task { await reloadThread() }
                         }
                     )
                     .transition(.move(edge: .bottom))
@@ -348,10 +335,22 @@ struct CommentDetailView: View {
         .background(Style.Color.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
+        .task(id: feedViewModel.readableThreadRevision(rootId: rootId)) {
+            await feedViewModel.refreshThread(rootId: rootId, since: loadedThreadRevision) { entries, revision in
+                guard let anchor = entries.first(where: { $0.id == displayedComment.id }) else {
+                    dismiss()
+                    return
+                }
+                displayedComment = anchor
+                if threadData == nil || !FeedViewModel.isSameThread(entries, threadEntries) {
+                    setThread(entries)
+                }
+                loadedThreadRevision = revision
+            }
+        }
         .onReceive(feedViewModel.replyConfirmed) { reply in
             guard reply.root_id == rootId else { return }
             setThread(threadEntries.filter { $0.id != reply.id } + [reply])
-            markThreadCurrent()
         }
         .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
             Button("OK", role: .cancel) { }
@@ -371,49 +370,6 @@ struct CommentDetailView: View {
                 )
             }
         }
-    }
-
-    private func reloadThread() async {
-        // Capture the revision at fetch start: a mutation landing mid-fetch
-        // leaves us stale, so the next appearance refetches.
-        let revision = feedViewModel.threadRevision(rootId: rootId)
-        let result = await feedViewModel.loadComments(rootId: rootId)
-        guard !Task.isCancelled else { return }
-        guard revision == feedViewModel.threadRevision(rootId: rootId) else {
-            // A local confirmation overtook this fetch. Get its older siblings as well.
-            await reloadThread()
-            return
-        }
-        if let entries = result {
-            // An identical thread is not re-applied: a normal open → refresh
-            // must not reconstruct presentation state that is already correct.
-            if !(threadData != nil && FeedViewModel.isSameThread(entries, threadEntries)) {
-                setThread(entries)
-            }
-            // Server truth says the anchor is gone (deleted from another
-            // device or a path the tombstones didn't see): pop rather than
-            // render a ghost. Only a successful fetch may conclude this.
-            if threadData?.entry(id: displayedComment.id) == nil {
-                dismiss()
-                return
-            }
-        } else {
-            // Fetch failed (offline or server error): the corpus mirror is
-            // the local truth for this thread. Whole-spine substitution, one
-            // beat — ancestors never hydrate level by level. An empty mirror
-            // keeps whatever is already on screen.
-            let mirrored = searchCorpusStore.threadComments(rootId: rootId)
-            if !mirrored.isEmpty || threadData == nil {
-                setThread(mirrored)
-            }
-        }
-        loadedThreadRevision = revision
-    }
-
-    /// Own optimistic mutations advance the recorded revision in the same
-    /// beat they bump it — local state is already current, no self-refetch.
-    private func markThreadCurrent() {
-        loadedThreadRevision = feedViewModel.threadRevision(rootId: rootId)
     }
 
     private func setThread(_ entries: [Entry]) {
@@ -474,19 +430,15 @@ struct CommentDetailView: View {
         // rendering a ghost. Retracted below if the server says no.
         feedViewModel.noteEntriesDeleted(doomed)
         feedViewModel.applyCommentCountDelta(rootId: rootId, delta: -removedCount)
-        markThreadCurrent()
         if dismissAfter {
             dismiss()
         }
 
-        Task {
+        feedViewModel.persistThreadChange(rootId: rootId) {
             let ok = await feedViewModel.deleteEntry(id: comment.id)
             if !ok {
                 feedViewModel.retractEntriesDeleted(doomed)
                 feedViewModel.applyCommentCountDelta(rootId: rootId, delta: removedCount)
-                if !dismissAfter {
-                    await reloadThread()
-                }
             }
         }
     }
