@@ -606,10 +606,6 @@ struct ComposerView: View {
             if allowsAttachments {
                 attachMenuSlot
             }
-            if showsPasteAffordance {
-                pasteChip
-                    .padding(.leading, allowsAttachments ? 0 : Style.Spacing.x3)
-            }
             Spacer(minLength: 0)
             micButton
             sendButton

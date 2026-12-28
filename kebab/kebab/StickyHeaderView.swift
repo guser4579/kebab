@@ -55,6 +55,7 @@ struct StickyHeaderView: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
+                    .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                     .accessibilityLabel("Settings")
                     Spacer(minLength: 0)
                     Button {
@@ -65,6 +66,7 @@ struct StickyHeaderView: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
+                    .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                     .accessibilityLabel("Search")
                 }
                 .padding(.horizontal, Style.Spacing.x4)

@@ -48,6 +48,7 @@ struct EntryRootActionRow: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                 .accessibilityLabel("Resurface entry")
                 .accessibilityValue(String(entry.resurface_count))
             }
@@ -61,6 +62,7 @@ struct EntryRootActionRow: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
+            .frame(width: Style.Icon.grid, height: Style.Icon.grid)
             .accessibilityLabel("Fire")
             .accessibilityValue(String(entry.fire_count))
         }
