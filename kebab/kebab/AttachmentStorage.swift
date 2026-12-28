@@ -31,6 +31,7 @@ final class AttachmentStorage {
     func uploadImageData(_ payloads: [Data], entryId: UUID, userId: UUID) async throws -> [EntryAttachment] {
         var attachments: [EntryAttachment] = []
         for (index, data) in payloads.enumerated() {
+            guard supabase.auth.currentSession?.user.id == userId else { throw CancellationError() }
             let path = Self.imagePath(entryId: entryId, index: index, userId: userId)
             do {
                 _ = try await supabase.storage
@@ -91,12 +92,12 @@ final class AttachmentStorage {
     /// earlier attempt count as uploaded.
     func uploadFile(_ file: PendingFile, fileURL: URL, thumbnailURL: URL?, userId: UUID) async throws -> EntryAttachment {
         let path = Self.filePath(fileId: file.id, name: file.name, userId: userId)
-        try await upload(fileURL, to: Self.filesBucket, path: path, mime: file.mime)
+        try await upload(fileURL, owner: userId, to: Self.filesBucket, path: path, mime: file.mime)
 
         var thumbnailKey: String?
         if let thumbnailURL {
             let thumbPath = Self.thumbnailPath(fileId: file.id, userId: userId)
-            try await upload(thumbnailURL, to: Self.imagesBucket, path: thumbPath, mime: "image/jpeg")
+            try await upload(thumbnailURL, owner: userId, to: Self.imagesBucket, path: thumbPath, mime: "image/jpeg")
             thumbnailKey = thumbPath
         }
 
@@ -123,14 +124,16 @@ final class AttachmentStorage {
     /// body into memory first, and it has no resumable upload, so this posts the
     /// raw bytes itself with `upload(for:fromFile:)`. There's no resuming a
     /// dropped upload: the next flush sends it again to the same path.
-    private func upload(_ fileURL: URL, to bucket: String, path: String, mime: String) async throws {
+    private func upload(_ fileURL: URL, owner: UUID, to bucket: String, path: String, mime: String) async throws {
         let storage = supabase.storage.configuration
         var request = URLRequest(url: storage.url.appendingPathComponent("object/\(bucket)/\(path)"))
         request.httpMethod = "POST"
         for (field, value) in storage.headers {
             request.setValue(value, forHTTPHeaderField: field)
         }
-        let token = try await supabase.auth.session.accessToken
+        let session = try await supabase.auth.session
+        guard session.user.id == owner else { throw CancellationError() }
+        let token = session.accessToken
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(mime, forHTTPHeaderField: "Content-Type")
         request.setValue("max-age=3600", forHTTPHeaderField: "Cache-Control")

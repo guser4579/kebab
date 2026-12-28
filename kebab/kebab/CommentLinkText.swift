@@ -4,10 +4,6 @@ import SwiftUI
 /// link cards below the text body — identical in appearance to the `LinkCardView`
 /// compact fallback used for root-entry URL attachments.
 ///
-/// Raw URL strings are removed from the visible body text so they are not
-/// displayed twice. Adjacent whitespace left by the removal is collapsed, and
-/// lines that become empty after URL removal are dropped.
-///
 /// Plain text remains non-interactive (`.allowsHitTesting(false)`), so taps on
 /// the text body pass through to the row's background `NavigationLink`. Each
 /// link card is an independent `LinkCardView` that owns its own in-app browser
@@ -23,7 +19,7 @@ struct CommentLinkText: View {
     // MARK: - Parsed result
 
     private struct Parsed {
-        /// Body text with all URL substrings removed and whitespace normalized.
+        /// Preserve the author’s layout around linked prose.
         let strippedText: String
         /// Unique URLs in order of first appearance, used to build link cards.
         let urls: [URL]
@@ -45,46 +41,17 @@ struct CommentLinkText: View {
 
         // Collect every range for stripping (including duplicate URLs) and
         // unique URLs for card rendering.
-        var allRanges: [NSRange] = []
         var seen = Set<String>()
         var urls: [URL] = []
         for match in matches {
-            guard let url = match.url else { continue }
-            allRanges.append(match.range)
+            guard let url = match.url?.webDestination else { continue }
             if seen.insert(url.absoluteString).inserted {
                 urls.append(url)
             }
         }
 
-        return Parsed(strippedText: stripped(from: text, removing: allRanges), urls: urls)
-    }
-
-    // MARK: - Text stripping
-
-    /// Returns `string` with the substrings at `ranges` removed and the
-    /// resulting whitespace normalized.
-    private func stripped(from string: String, removing ranges: [NSRange]) -> String {
-        // Remove in reverse order so earlier indices remain valid.
-        var result = string
-        for nsRange in ranges.sorted(by: { $0.location > $1.location }) {
-            guard let range = Range(nsRange, in: result) else { continue }
-            result.replaceSubrange(range, with: "")
-        }
-
-        // Normalize per-line: collapse runs of horizontal whitespace to a
-        // single space, trim each line, then drop lines that are now empty.
-        let cleaned = result
-            .components(separatedBy: "\n")
-            .map { line in
-                line.components(separatedBy: .whitespaces)
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " ")
-            }
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return cleaned
+        let linkOnly = matches.count == 1 && matches[0].range == nsRange && !urls.isEmpty
+        return Parsed(strippedText: linkOnly ? "" : text, urls: urls)
     }
 
     // MARK: - Body

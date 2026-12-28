@@ -18,6 +18,15 @@ struct ThreadDataTests {
 
     private static let user = UUID()
 
+    @Test func descendantsHandleDeepChainsAndMalformedCycles() {
+        let chain = Self.chain(depth: 5000)
+        #expect(ThreadData(entries: chain.entries).subtreeCount(for: chain.rootId) == 5000)
+        let a = UUID(), b = UUID()
+        let cycle = [Self.comment(id: a, parentId: b, rootId: chain.rootId),
+                     Self.comment(id: b, parentId: a, rootId: chain.rootId)]
+        #expect(ThreadData(entries: cycle).subtreeCount(for: a) == 1)
+    }
+
     @Test func overlappingThreadWritesDeferOnlyTheirOwnRefresh() async throws {
         let client = SupabaseClient(supabaseURL: URL(string: "http://127.0.0.1")!, supabaseKey: "test")
         let model = FeedViewModel(supabase: client)

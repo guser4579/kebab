@@ -77,14 +77,14 @@ final class EntryRepository {
     /// `id` lets the outbox supply a client-generated entry id so retries are
     /// idempotent — a duplicate-key rejection means a prior attempt landed.
     @discardableResult
-    func insertEntry(id: UUID? = nil, content: String, attachments: [EntryAttachment]? = nil) async throws -> UUID {
+    func insertEntry(id: UUID? = nil, owner: UUID, content: String, attachments: [EntryAttachment]? = nil) async throws -> UUID {
         do {
             let session = try await supabase.auth.session
-            let userId = session.user.id
+            guard session.user.id == owner else { throw CancellationError() }
 
             let payload = InsertEntryPayload(
                 id: id,
-                user_id: userId,
+                user_id: owner,
                 parent_id: nil,
                 root_id: nil,
                 content: content,

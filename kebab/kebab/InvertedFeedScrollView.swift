@@ -31,13 +31,18 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     var prefetchScreens: CGFloat = 2.5
     @Binding var scrollToLiveEdgeSignal: Int
     var onLiveEdgeChange: ((Bool) -> Void)? = nil
-    var onDistanceChange: ((CGFloat) -> Void)? = nil
+    var historyDistance: CGFloat
+    var onBeyondOneScreen: ((Bool) -> Void)? = nil
     var onApproachHistoryEnd: (() -> Void)? = nil
     var onUserScroll: (() -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
 
     @State private var position = ScrollPosition(idType: UUID.self)
-    @State private var isAtLiveEdge = true
+    private struct Thresholds: Equatable {
+        var live: Bool
+        var beyondScreen: Bool
+        var historyHeight: CGFloat?
+    }
 
     var body: some View {
         ScrollView {
@@ -51,25 +56,16 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
         .scrollIndicators(.hidden) // deliberate: the feed reads as one surface
         .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in
-            // Offset 0 = top = live edge. contentInsets.top absorbs the
-            // safe-area so the resting offset reads as ~0.
-            let distance = max(0, g.contentOffset.y + g.contentInsets.top)
-            onDistanceChange?(distance)
-
-            let live = distance <= liveEdgeTolerance
-            if live != isAtLiveEdge {
-                isAtLiveEdge = live
-                onLiveEdgeChange?(live)
-            }
-
-            // Remaining unseen history below the viewport (content past the
-            // far end). When it shrinks under the prefetch window, ask for
-            // the next older page.
-            let remaining = g.contentSize.height - (g.contentOffset.y + g.containerSize.height)
-            if remaining < g.containerSize.height * prefetchScreens {
-                onApproachHistoryEnd?()
-            }
+        .onScrollGeometryChange(for: Thresholds.self) { geometry in
+            let distance = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+            let remaining = geometry.contentSize.height - (geometry.contentOffset.y + geometry.containerSize.height)
+            let nearHistory = remaining < geometry.containerSize.height * prefetchScreens
+            return Thresholds(live: distance <= liveEdgeTolerance, beyondScreen: distance > historyDistance,
+                              historyHeight: nearHistory ? geometry.contentSize.height : nil)
+        } action: { old, new in
+            if old.live != new.live { onLiveEdgeChange?(new.live) }
+            if old.beyondScreen != new.beyondScreen { onBeyondOneScreen?(new.beyondScreen) }
+            if new.historyHeight != nil, old.historyHeight != new.historyHeight { onApproachHistoryEnd?() }
         }
         .onScrollPhaseChange { _, newPhase in
             if newPhase == .interacting { onUserScroll?() }

@@ -58,7 +58,7 @@ enum PastedLink {
         if let string = pasteboard.string {
             return from(string: string)
         }
-        return pasteboard.url
+        return pasteboard.url?.webDestination
     }
 
     /// Link-shape decision for a pasted string, wherever it came from —
@@ -71,16 +71,17 @@ enum PastedLink {
         else { return nil }
 
         if let direct = URL(string: trimmed), direct.scheme != nil {
-            return direct
+            return direct.webDestination
         }
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
            let match = detector.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
-           let detected = match.url {
+           match.range == NSRange(trimmed.startIndex..., in: trimmed),
+           let detected = match.url?.webDestination {
             return detected
         }
         // Bare host ("nytimes.com") — only when it looks like a domain.
         if trimmed.contains("."), let assumed = URL(string: "https://" + trimmed) {
-            return assumed
+            return assumed.webDestination
         }
         return nil
     }
@@ -89,6 +90,12 @@ enum PastedLink {
 /// A URL staged in the composer as a compact chip. The full URL is preserved
 /// underneath; only the root domain (and favicon when available) shows.
 extension URL {
+    var webDestination: URL? {
+        guard let scheme = scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host, !host.isEmpty, user == nil, password == nil else { return nil }
+        return self
+    }
+
     /// "www.nytimes.com" → "nytimes.com"
     var rootDomainDisplay: String {
         guard let host else { return absoluteString }
@@ -97,7 +104,7 @@ extension URL {
 
     /// Best-effort favicon location — an enhancement, never a dependency.
     var faviconURL: URL? {
-        guard let host, let scheme else { return nil }
+        guard webDestination != nil, let host, let scheme else { return nil }
         return URL(string: "\(scheme)://\(host)/favicon.ico")
     }
 }

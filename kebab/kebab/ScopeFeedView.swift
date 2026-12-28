@@ -43,7 +43,13 @@ struct ScopeFeedView: View {
         let entries = displayEntries
         Group {
             if entries.isEmpty {
-                if store.hasLoadedOnce, let scopeName {
+                if store.initialLoadFailed {
+                    VStack(spacing: 12) {
+                        Text("Couldn’t load entries")
+                        Button("Retry") { Task { await store.revalidateNewest() } }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if store.hasLoadedOnce, let scopeName {
                     // An empty collection is a valid destination, not an error.
                     collectionEmptyState(name: scopeName)
                 } else if store.hasLoadedOnce {
@@ -62,10 +68,8 @@ struct ScopeFeedView: View {
                             store.didLeaveLiveEdge(displayedPendingIDs: entries.filter(\.isPending).map(\.id))
                         }
                     },
-                    onDistanceChange: { distance in
-                        let beyond = distance > containerHeight
-                        if beyond != isBeyondOneScreen { isBeyondOneScreen = beyond }
-                    },
+                    historyDistance: containerHeight,
+                    onBeyondOneScreen: { isBeyondOneScreen = $0 },
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
                     },
@@ -94,6 +98,12 @@ struct ScopeFeedView: View {
             }
         }
         .overlay(alignment: .top) { fab }
+        .overlay(alignment: .bottom) {
+            if store.olderLoadFailed {
+                Button("Retry older entries") { Task { await store.loadOlderIfNeeded() } }
+                    .buttonStyle(.bordered)
+            }
+        }
         .onChange(of: store.hasLoadedOnce, initial: true) { _, loaded in
             EditorPrewarm.trackKeyboard()
             if loaded { EditorPrewarm.schedule() }

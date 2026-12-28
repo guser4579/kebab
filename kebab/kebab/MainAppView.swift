@@ -15,13 +15,13 @@ struct MainAppView: View {
     /// Session-lived registry of per-scope feed stores: every visited scope
     /// stays warm with its own pages, position, and unseen state.
     @StateObject private var scopeCoordinator: FeedScopeCoordinator
-    @State private var composerText: String =
-        UserDefaults.standard.string(forKey: MainAppView.feedDraftKey) ?? ""
+    @State private var composerText: String
+    private let textDraftKey: String
+    private let linkDraftKey: String
     private var composerPhotos: ComposerPhotoDraft { authViewModel.draftPhotos }
     @StateObject private var composerFiles = ComposerFileStager()
     /// Link staged in the feed composer as a compact chip (pasted URL).
-    @State private var composerLink: URL? =
-        UserDefaults.standard.string(forKey: MainAppView.feedLinkDraftKey).flatMap(URL.init(string:))
+    @State private var composerLink: URL?
     @State private var activeEntryMenuEntry: Entry?
     @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
@@ -105,11 +105,27 @@ struct MainAppView: View {
 
     init(supabase: SupabaseClient, authViewModel: AuthViewModel) {
         self.supabase = supabase
+        let owner = authViewModel.currentUserId?.uuidString ?? "signed-out"
+        textDraftKey = Self.feedDraftKey + "." + owner
+        linkDraftKey = Self.feedLinkDraftKey + "." + owner
+        let defaults = UserDefaults.standard
+        // The old application kept a single draft and cleared it on sign-out.
+        // Claim it once during the first authenticated upgrade.
+        if authViewModel.currentUserId != nil {
+            for (old, new) in [(Self.feedDraftKey, textDraftKey), (Self.feedLinkDraftKey, linkDraftKey)] {
+                if defaults.object(forKey: new) == nil, let draft = defaults.string(forKey: old) {
+                    defaults.set(draft, forKey: new)
+                }
+                defaults.removeObject(forKey: old)
+            }
+        }
+        _composerText = State(initialValue: defaults.string(forKey: textDraftKey) ?? "")
+        _composerLink = State(initialValue: defaults.string(forKey: linkDraftKey).flatMap(URL.init(string:)))
         let entryWrites = EntryMutationQueue()
         _feedViewModel = StateObject(wrappedValue: FeedViewModel(supabase: supabase, entryWrites: entryWrites))
         _collectionsViewModel = StateObject(wrappedValue: CollectionsViewModel(supabase: supabase))
         _scopeCoordinator = StateObject(wrappedValue: FeedScopeCoordinator(supabase: supabase, entryWrites: entryWrites))
-        _searchCorpusStore = StateObject(wrappedValue: SearchCorpusStore(supabase: supabase))
+        _searchCorpusStore = StateObject(wrappedValue: SearchCorpusStore(supabase: supabase, entryWrites: entryWrites))
         _profileStore = StateObject(wrappedValue: ProfileStore(supabase: supabase))
         _reminderStore = StateObject(wrappedValue: ReminderStore(
             repository: ReminderRepository(supabase: supabase)
@@ -692,7 +708,6 @@ struct MainAppView: View {
                                 userId: userId,
                                 email: authViewModel.currentUserEmail
                             )
-                            feedViewModel.configure(userId: userId)
                         }
                         // Notification copy for records that arrive without a
                         // local body cache (synced from another device).
@@ -747,11 +762,18 @@ struct MainAppView: View {
                         }
                         feedViewModel.onEntryPromoted = { [weak scopeCoordinator, weak searchCorpusStore] promoted in
                             scopeCoordinator?.fanOutPromoted(promoted)
+                            searchCorpusStore?.updateMembership(entryId: promoted.id, collectionId: promoted.collection_id)
                             searchCorpusStore?.upsert(promoted)
                         }
                         feedViewModel.onEntryChanged = { [weak scopeCoordinator, weak searchCorpusStore] fresh in
                             scopeCoordinator?.reconcile(fresh)
                             searchCorpusStore?.upsert(fresh)
+                        }
+                        scopeCoordinator.membershipIsPending = { [weak feedViewModel] id in
+                            feedViewModel?.pendingMembershipWrites[id] != nil
+                        }
+                        feedViewModel.onMembershipChanged = { [weak searchCorpusStore] id, collectionId in
+                            searchCorpusStore?.updateMembership(entryId: id, collectionId: collectionId)
                         }
                         wireColdEntryHooks()
                         feedViewModel.onReplyConfirmed = { [weak recentActivityStore, weak searchCorpusStore, weak scopeCoordinator] reply, alreadyStored in
@@ -778,7 +800,8 @@ struct MainAppView: View {
                         // drop and tombstone the row in every warm scope.
                         // For the feed's own optimistic path this is a no-op
                         // second removal.
-                        feedViewModel.onEntryDeleted = { [weak scopeCoordinator, weak reminderStore] id in
+                        feedViewModel.onEntryDeleted = { [weak scopeCoordinator, weak reminderStore, weak searchCorpusStore] id in
+                            searchCorpusStore?.finishDeletion(id: id)
                             scopeCoordinator?.noteDeletedEverywhere(id: id)
                             // No orphan delivery, no dead deep link: the
                             // reminder dies with the entry. Deliberately on
@@ -789,9 +812,12 @@ struct MainAppView: View {
                         // The server refused: the corpus dropped rows that
                         // still exist. Refetch authoritative truth rather than
                         // leaving Search quietly short a thought.
-                        feedViewModel.onEntryDeleteFailed = { [weak searchCorpusStore] _ in
-                            searchCorpusStore?.markStale()
+                        feedViewModel.onEntryDeleteFailed = { [weak searchCorpusStore] id in
+                            searchCorpusStore?.finishDeletion(id: id)
                             Task { await searchCorpusStore?.refreshIfNeeded() }
+                        }
+                        if let userId = authViewModel.currentUserId {
+                            feedViewModel.configure(userId: userId)
                         }
                         // SWR: cached page already rendered; revalidate quietly.
                         scopeCoordinator.activate(.all)
@@ -1034,7 +1060,7 @@ struct MainAppView: View {
                         attachedLink: $composerLink,
                         fileStager: composerFiles,
                         onSend: {
-                            let content = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let content = composerText
                             return sendDraft(content)
                         },
                         onDismiss: {
@@ -1179,7 +1205,7 @@ struct MainAppView: View {
                 }
             }
             .onChange(of: composerText) { _, newValue in
-                UserDefaults.standard.set(newValue, forKey: Self.feedDraftKey)
+                UserDefaults.standard.set(newValue, forKey: textDraftKey)
                 // Typing a new draft is a meaningful action — the previous
                 // capture's strip yields. (Clearing on send leaves "" and
                 // never triggers this.)
@@ -1188,7 +1214,7 @@ struct MainAppView: View {
                 }
             }
             .onChange(of: composerLink) { _, newValue in
-                UserDefaults.standard.set(newValue?.absoluteString, forKey: Self.feedLinkDraftKey)
+                UserDefaults.standard.set(newValue?.absoluteString, forKey: linkDraftKey)
             }
             // Returning to the foreground is a natural moment to drain the outbox.
             .onChange(of: scenePhase) { _, phase in

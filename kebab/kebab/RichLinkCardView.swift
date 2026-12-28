@@ -35,7 +35,7 @@ struct RichLinkCardView: View {
     // Parsed image URL — nil if imageURL is absent, empty, or not a valid URL.
     private var parsedImageURL: URL? {
         guard let raw = imageURL, !raw.isEmpty else { return nil }
-        return URL(string: raw)
+        return URL(string: raw)?.webDestination
     }
 
     private var displayDomain: String {
@@ -44,7 +44,7 @@ struct RichLinkCardView: View {
 
     var body: some View {
         if let effectiveTitle {
-            if let url = URL(string: urlString) {
+            if let url = URL(string: urlString)?.webDestination {
                 richButton(url: url, title: effectiveTitle)
             } else {
                 // Valid title, unparseable URL (defensive — attachments always come from NSDataDetector).

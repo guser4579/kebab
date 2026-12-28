@@ -10,13 +10,24 @@ final class CollectionsViewModel: ObservableObject {
     @Published var hasCompletedInitialLoad: Bool = false
     @Published var errorMessage: String?
 
+    private let owner: UUID?
+    private let supabase: SupabaseClient
+    private var cacheKey: String { "collections." + (owner?.uuidString ?? "signed-out") }
+
+    private func persist() {
+        guard let owner, supabase.auth.currentSession?.user.id == owner else { return }
+        LocalStore.save(collections, as: cacheKey)
+    }
+
     private let repository: CollectionRepository
 
     init(supabase: SupabaseClient) {
+        self.owner = supabase.auth.currentSession?.user.id
+        self.supabase = supabase
         self.repository = CollectionRepository(supabase: supabase)
         // Offline read layer: chips and pickers render instantly from the
         // last-known collections list.
-        collections = LocalStore.load([Collection].self, from: "collections") ?? []
+        collections = LocalStore.load([Collection].self, from: cacheKey) ?? []
         hasCompletedInitialLoad = !collections.isEmpty
     }
 
@@ -48,8 +59,10 @@ final class CollectionsViewModel: ObservableObject {
         }
 
         do {
-            collections = try await repository.getMyCollections()
-            LocalStore.save(collections, as: "collections")
+            let fresh = try await repository.getMyCollections()
+            guard let owner, supabase.auth.currentSession?.user.id == owner else { return }
+            collections = fresh
+            persist()
         } catch {
             // Offline or failed refresh: keep showing the cached list.
             errorMessage = error.localizedDescription
@@ -62,9 +75,10 @@ final class CollectionsViewModel: ObservableObject {
     func refreshQuietly() {
         Task {
             guard let fresh = try? await repository.getMyCollections() else { return }
+            guard let owner, supabase.auth.currentSession?.user.id == owner else { return }
             if fresh != collections {
                 collections = fresh
-                LocalStore.save(collections, as: "collections")
+                persist()
             }
             hasCompletedInitialLoad = true
         }
@@ -84,7 +98,7 @@ final class CollectionsViewModel: ObservableObject {
         do {
             if let created = try await repository.createCollection(name: trimmed) {
                 collections.append(created)
-                LocalStore.save(collections, as: "collections")
+                persist()
                 refreshQuietly()
                 return created
             }
@@ -108,7 +122,7 @@ final class CollectionsViewModel: ObservableObject {
         do {
             if let created = try await repository.createSubcollection(parentId: parentId, name: trimmed) {
                 collections.append(created)
-                LocalStore.save(collections, as: "collections")
+                persist()
                 refreshQuietly()
                 return created
             }
@@ -137,7 +151,7 @@ final class CollectionsViewModel: ObservableObject {
             itemCount: old.itemCount
         )
         collections[idx] = renamed
-        LocalStore.save(collections, as: "collections")
+        persist()
         return renamed
     }
 
@@ -151,7 +165,7 @@ final class CollectionsViewModel: ObservableObject {
         } catch {
             if let idx = collections.firstIndex(where: { $0.id == id }) {
                 collections[idx] = previous
-                LocalStore.save(collections, as: "collections")
+                persist()
             }
             errorMessage = error.localizedDescription
             return false
@@ -166,7 +180,7 @@ final class CollectionsViewModel: ObservableObject {
         let removed = collections.filter { $0.id == collectionId || $0.parentId == collectionId }
         guard !removed.isEmpty else { return [] }
         collections.removeAll { $0.id == collectionId || $0.parentId == collectionId }
-        LocalStore.save(collections, as: "collections")
+        persist()
         return removed
     }
 
@@ -174,7 +188,7 @@ final class CollectionsViewModel: ObservableObject {
     func restoreLocally(_ rows: [Collection]) {
         let known = Set(collections.map { $0.id })
         collections.append(contentsOf: rows.filter { !known.contains($0.id) })
-        LocalStore.save(collections, as: "collections")
+        persist()
     }
 
     /// Persists a delete already applied via `removeLocally`.

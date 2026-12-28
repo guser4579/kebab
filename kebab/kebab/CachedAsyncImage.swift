@@ -71,8 +71,31 @@ nonisolated enum ImageDiskCache {
         try? Data(contentsOf: fileURL(for: remote))
     }
 
-    static func write(_ data: Data, for remote: URL) {
+    private static func write(_ data: Data, for remote: URL) {
+        guard data.count <= perImageLimit else { return }
         try? data.write(to: fileURL(for: remote), options: .atomic)
+        trim(directory: directory)
+    }
+
+    static let perImageLimit = 24 * 1024 * 1024
+
+    static func trim(directory: URL, budget: Int = 128 * 1024 * 1024, fileLimit: Int = 1024) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory,
+                includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles) else { return }
+        let dated = files.compactMap { url -> (URL, Int, Date)? in
+            guard let info = try? url.resourceValues(forKeys: keys) else { return nil }
+            return (url, info.fileSize ?? 0, info.contentModificationDate ?? .distantPast)
+        }.sorted { $0.2 > $1.2 }
+        let cutoff = Date().addingTimeInterval(-30 * 86400)
+        var kept = 0
+        for (index, item) in dated.enumerated() {
+            if index >= fileLimit || item.2 < cutoff || kept + item.1 > budget {
+                try? FileManager.default.removeItem(at: item.0)
+            } else {
+                kept += item.1
+            }
+        }
     }
 
     // Order journal writes against entry deletion and sign-out without doing JPEG I/O on the UI thread.
@@ -101,12 +124,23 @@ nonisolated enum ImageDiskCache {
     }
 }
 
-/// URLs that failed definitively this session (HTTP 4xx or undecodable
-/// payload) — not re-requested on every row appearance. Session-scoped on
-/// purpose: a relaunch retries everything, so a once-dead URL can recover.
-/// Transient transport errors and 5xx responses are never recorded here.
+/// Briefly suppress repeated requests for missing resources in the current session.
 enum ImageLoadFailures {
-    static var urls: Set<URL> = []
+    private static var misses: [URL: Date] = [:]
+    private(set) static var generation = UUID()
+
+    static func reset() {
+        generation = UUID()
+        misses.removeAll()
+    }
+
+    static func contains(_ url: URL) -> Bool { (misses[url] ?? .distantPast) > Date() }
+
+    static func record(_ url: URL, status: Int) {
+        guard status == 404 || status == 410 else { return }
+        if misses.count >= 1024 { misses.removeAll() }
+        misses[url] = Date().addingTimeInterval(60)
+    }
 }
 
 /// Drop-in AsyncImage replacement backed by ImageCache, with one retry on
@@ -120,18 +154,25 @@ struct CachedAsyncImage: View {
     /// placeholder.
     var showsSpinner: Bool = false
 
-    @State private var image: UIImage?
+    // Cache only through the session-fenced image stores. A retired network
+    // request must not repopulate the shared URL cache after logout.
+    private static let transport: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    @State private var loaded: (url: URL, image: UIImage)?
 
     init(url: URL?, contentMode: ContentMode = .fill, showsSpinner: Bool = false) {
         self.url = url
         self.contentMode = contentMode
         self.showsSpinner = showsSpinner
-        _image = State(initialValue: url.flatMap { ImageCache.shared.object(forKey: $0 as NSURL) })
     }
 
     var body: some View {
         Group {
-            if let image {
+            if let url, let image = loaded?.url == url ? loaded?.image : ImageCache.shared.object(forKey: url as NSURL) {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
@@ -148,17 +189,10 @@ struct CachedAsyncImage: View {
     }
 
     private func load() async {
-        // Keyed to the CURRENT url, not "loaded once": a mounted instance
-        // whose url changes (the menu profile card after an avatar replace)
-        // must fetch the new image — the previous one stays visible until
-        // the swap so the change never flashes through a blank frame.
-        guard let url else {
-            image = nil
-            return
-        }
-        if let loaded = await Self.fetch(url) {
-            image = loaded
-        }
+        guard let url else { loaded = nil; return }
+        let image = await Self.fetch(url)
+        guard !Task.isCancelled else { return }
+        loaded = image.map { (url, $0) }
     }
 
     /// Cache-through fetch shared with LinkFavicon: memory cache → disk
@@ -166,10 +200,12 @@ struct CachedAsyncImage: View {
     /// definitive failure or cancellation; definitive failures are recorded
     /// in ImageLoadFailures so they aren't re-requested this session.
     static func fetch(_ url: URL) async -> UIImage? {
+        let generation = ImageLoadFailures.generation
+        func current() -> Bool { !Task.isCancelled && generation == ImageLoadFailures.generation }
         if let cached = ImageCache.shared.object(forKey: url as NSURL) {
             return cached
         }
-        if ImageLoadFailures.urls.contains(url) { return nil }
+        if ImageLoadFailures.contains(url) { return nil }
 
         // Local file (pending outbox images): plain read + downsampled decode
         // off-main. File URLs never produce HTTPURLResponse, so they must not
@@ -178,6 +214,7 @@ struct CachedAsyncImage: View {
             let loaded = await Task.detached(priority: .userInitiated) {
                 (try? Data(contentsOf: url)).flatMap { ImageDecode.downsampled($0) }
             }.value
+            guard current() else { return nil }
             if let loaded {
                 ImageCache.insert(loaded, for: url)
             }
@@ -189,7 +226,7 @@ struct CachedAsyncImage: View {
         let diskLoaded = await Task.detached(priority: .userInitiated) {
             ImageDiskCache.read(for: url).flatMap { ImageDecode.downsampled($0) }
         }.value
-        if Task.isCancelled { return nil }
+        guard current() else { return nil }
         if let diskLoaded {
             ImageCache.insert(diskLoaded, for: url)
             return diskLoaded
@@ -197,32 +234,22 @@ struct CachedAsyncImage: View {
 
         for attempt in 0..<2 {
             do {
-                let (data, response) = try await URLSession.shared.data(from: url)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode)
-                else {
-                    // A definitive client-error answer (404 favicon, dead
-                    // og:image) won't change this session; remember it.
-                    // Server errors (5xx) stay retryable on a later appearance.
-                    if let http = response as? HTTPURLResponse,
-                       (400..<500).contains(http.statusCode) {
-                        ImageLoadFailures.urls.insert(url)
-                    }
+                let (file, response) = try await transport.download(from: url)
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard current(), let http = response as? HTTPURLResponse else { return nil }
+                guard (200..<300).contains(http.statusCode) else {
+                    ImageLoadFailures.record(url, status: http.statusCode)
                     return nil
                 }
-                // Decode off-main at the downsample cap; persist the original
-                // bytes for future launches.
-                let loaded = await Task.detached(priority: .userInitiated) {
-                    ImageDecode.downsampled(data)
+                let decoded = await Task.detached(priority: .userInitiated) { () -> (Data, UIImage)? in
+                    guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                          size <= ImageDiskCache.perImageLimit,
+                          let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+                          let image = ImageDecode.downsampled(data) else { return nil }
+                    return (data, image)
                 }.value
-                guard let loaded else {
-                    // Undecodable payload won't improve on retry this session.
-                    ImageLoadFailures.urls.insert(url)
-                    return nil
-                }
-                Task.detached(priority: .utility) {
-                    ImageDiskCache.write(data, for: url)
-                }
+                guard current(), let (data, loaded) = decoded else { return nil }
+                ImageDiskCache.enqueueJournalWrite(data, for: url)
                 ImageCache.insert(loaded, for: url)
                 return loaded
             } catch is CancellationError {

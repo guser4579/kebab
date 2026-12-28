@@ -29,7 +29,7 @@ struct XPostCardView: View {
     @State private var isShowingSafari = false
 
     private var canonicalURL: URL? {
-        URL(string: post.url)
+        URL(string: post.url)?.webDestination
     }
 
     // Media boxes are sized from X's reported dimensions. Clamped so a very

@@ -52,9 +52,16 @@ nonisolated enum LocalStore {
         return decoder
     }()
 
-    static func save<T: Encodable>(_ value: T, as name: String) {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var generation = UUID()
+    static var writeGeneration: UUID { lock.withLock { generation } }
+
+    static func save<T: Encodable>(_ value: T, as name: String, generation expected: UUID? = nil) {
         guard let data = try? encoder.encode(value) else { return }
-        try? data.write(to: directory.appendingPathComponent("\(name).json"), options: .atomic)
+        lock.withLock {
+            if let expected, generation != expected { return }
+            try? data.write(to: directory.appendingPathComponent("\(name).json"), options: .atomic)
+        }
     }
 
     static func load<T: Decodable>(_ type: T.Type, from name: String) -> T? {
@@ -67,6 +74,9 @@ nonisolated enum LocalStore {
     /// the feed and per-scope page caches are device-global (not keyed by
     /// user), so nothing from one account may survive into the next.
     static func removeAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        generation = UUID()
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil

@@ -33,7 +33,7 @@ final class AuthViewModel: ObservableObject {
             for await (event, _) in supabase.auth.authStateChanges {
                 // `.initialSession` is checkSession's job (it carries the
                 // offline fallback); only a definitive sign-out routes here.
-                if event == .signedOut {
+                if event == .signedOut, supabase.auth.currentSession == nil {
                     self?.handleSessionEnded()
                 }
             }
@@ -45,13 +45,16 @@ final class AuthViewModel: ObservableObject {
     }
 
     func checkSession() async {
+        let initialOwner = currentUserId
         defer { hasResolvedInitialSession = true }
         do {
             let session = try await supabase.auth.session
+            guard supabase.auth.currentSession?.user.id == session.user.id else { return }
             currentUserId = session.user.id
             currentUserEmail = session.user.email
             isAuthenticated = true
         } catch let error where error.isTransportFailure {
+            guard currentUserId == initialOwner else { return }
             // Offline durability: a transport failure (no signal, token refresh
             // unreachable) must NOT present the login screen when a locally
             // stored session exists — the cached feed should appear and tokens
@@ -64,6 +67,7 @@ final class AuthViewModel: ObservableObject {
                 handleSessionEnded()
             }
         } catch {
+            guard currentUserId == initialOwner else { return }
             // The server answered and rejected the stored session (revoked or
             // rotated refresh token). Falling back to the local copy here
             // would open a zombie session — purge and present login instead.
@@ -83,15 +87,20 @@ final class AuthViewModel: ObservableObject {
     /// rebuilt from the server on the account's return.
     private func handleSessionEnded() {
         LocalStore.removeAll()
-        OutboxStore().purgeAll()
+        if let owner = currentUserId { OutboxStore().purge(owner: owner) }
         // Scheduled reminder deliveries belong to the account that set them:
         // cancel every pending/delivered request so nothing from one session
         // can fire (or deep-link) into the next. The durable records survive
         // server-side and re-schedule when that account signs back in.
         ReminderStore.cancelAllDeliveryForSessionEnd()
+        if let owner = currentUserId?.uuidString {
+            UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner)
+            UserDefaults.standard.removeObject(forKey: "composer.draft.feed.link." + owner)
+        }
         UserDefaults.standard.removeObject(forKey: "composer.draft.feed")
         UserDefaults.standard.removeObject(forKey: "composer.draft.feed.link")
         JournalImageObject.cancelPendingLoads()
+        ImageLoadFailures.reset()
         ImageDiskCache.removeAll()
         ImageCache.shared.removeAllObjects()
         FileCache.shared.removeAll()
@@ -147,9 +156,11 @@ final class AuthViewModel: ObservableObject {
     }
 
     func signOut() async {
+        let owner = currentUserId
         do {
             try await supabase.auth.signOut()
         } catch { }
+        guard currentUserId == owner else { return }
         // The `.signedOut` event usually lands first; running the shared
         // path again is idempotent and covers a failed network revoke.
         handleSessionEnded()
@@ -185,17 +196,10 @@ final class AuthViewModel: ObservableObject {
         guard supabase.auth.currentSession?.user.id == uid else { throw CancellationError() }
         try await supabase.rpc("delete_account").execute()
 
-        // 3. ProfileStore caches each account's display name + avatar URL under
-        //    "profile_<uid>". Sweep every such key (not just the deleted
-        //    account's) so no residual profile PII is left in the preferences
-        //    plist. The per-user history files (recentActivity_/searchHistory_/
-        //    searchCorpus_) live in LocalStore's directory, wiped below.
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("profile_") {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
-        // The auth user is already gone server-side; this just clears the
-        // local token storage and may fail harmlessly.
+        UserDefaults.standard.removeObject(forKey: "profile_" + uid.uuidString)
+        guard currentUserId == uid, supabase.auth.currentSession?.user.id == uid else { return }
         try? await supabase.auth.signOut()
+        guard currentUserId == uid else { return }
         handleSessionEnded()
     }
 

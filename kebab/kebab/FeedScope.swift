@@ -66,6 +66,9 @@ final class FeedScopeCoordinator: ObservableObject {
     private var stores: [FeedScope: FeedStore] = [:]
     private let supabase: SupabaseClient
 
+    var membershipIsPending: ((UUID) -> Bool)? {
+        didSet { for store in stores.values { store.membershipIsPending = membershipIsPending } }
+    }
     private let entryWrites: EntryMutationQueue?
 
     init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil) {
@@ -84,6 +87,7 @@ final class FeedScopeCoordinator: ObservableObject {
     func store(for scope: FeedScope) -> FeedStore {
         if let existing = stores[scope] { return existing }
         let store = FeedStore(supabase: supabase, scope: scope, entryWrites: entryWrites)
+        store.membershipIsPending = membershipIsPending
         stores[scope] = store
         return store
     }
@@ -100,10 +104,14 @@ final class FeedScopeCoordinator: ObservableObject {
     /// Newest-page-only prefetch for likely next scopes. Never blocks the
     /// active feed; skips scopes that already have content.
     func prefetch(_ scopes: [FeedScope]) {
-        for scope in scopes {
-            let store = store(for: scope)
-            if store.entries.isEmpty && !store.hasLoadedOnce {
-                Task { await store.revalidateNewest() }
+        Task {
+            // Warm only the next two tabs; other scopes load when selected.
+            for scope in scopes.prefix(2) {
+                guard !Task.isCancelled else { return }
+                let store = store(for: scope)
+                if store.entries.isEmpty && !store.hasLoadedOnce {
+                    await store.revalidateNewest()
+                }
             }
         }
     }

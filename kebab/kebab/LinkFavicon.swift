@@ -21,21 +21,17 @@ struct LinkFavicon<Fallback: View>: View {
     let size: CGFloat
     @ViewBuilder let fallback: () -> Fallback
 
-    @State private var favicon: UIImage?
+    @State private var loaded: (URL, UIImage)?
 
     init(faviconURL: URL?, size: CGFloat, @ViewBuilder fallback: @escaping () -> Fallback) {
         self.faviconURL = faviconURL
         self.size = size
         self.fallback = fallback
-        // Synchronous cache seed, same as CachedAsyncImage: a recycled row
-        // renders its favicon on the first frame instead of flashing the
-        // glyph and swapping.
-        _favicon = State(initialValue: faviconURL.flatMap { ImageCache.shared.object(forKey: $0 as NSURL) })
     }
 
     var body: some View {
         Group {
-            if let favicon {
+            if let faviconURL, let favicon = loaded?.0 == faviconURL ? loaded?.1 : ImageCache.shared.object(forKey: faviconURL as NSURL) {
                 Image(uiImage: favicon)
                     .resizable()
                     .scaledToFit()
@@ -51,10 +47,12 @@ struct LinkFavicon<Fallback: View>: View {
             // url changes or resolution fails, the slot falls back to the
             // glyph rather than keeping a stale favicon.
             guard let faviconURL else {
-                favicon = nil
+                loaded = nil
                 return
             }
-            favicon = await CachedAsyncImage.fetch(faviconURL)
+            let image = await CachedAsyncImage.fetch(faviconURL)
+            guard !Task.isCancelled else { return }
+            loaded = image.map { (faviconURL, $0) }
         }
     }
 }

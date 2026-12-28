@@ -653,8 +653,8 @@ struct ComposerView: View {
             return
         }
         if let url = pasteboard.url {
-            // URL-only object with no string form.
-            stageLink(url)
+            if let web = url.webDestination { stageLink(web) }
+            else { insertPastedText(url.absoluteString) }
         }
     }
 
@@ -794,7 +794,7 @@ struct ComposerView: View {
         guard !isPreparingAttachments,
               !trimmed.isEmpty || !photoDraft.slots.isEmpty || hasFiles || attachedLink != nil
         else { return }
-        guard onSent(trimmed) else { return }
+        guard onSent(text) else { return }
         suppressLayoutAnimation = true
         text = ""
         // Stays suppressed until the next focus change or fresh typing (see

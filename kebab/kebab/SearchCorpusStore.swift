@@ -14,7 +14,12 @@ final class SearchCorpusStore: ObservableObject {
     /// re-evaluates the active query when it changes.
     @Published private(set) var revision: Int = 0
 
-    let engine = SearchEngine()
+    private(set) var engine = SearchEngine()
+    @Published private(set) var hasSnapshot = false
+    @Published private(set) var refreshFailed = false
+    private let entryWrites: EntryMutationQueue?
+    private var mutationRevision = 0
+    private var deleting: Set<UUID> = []
 
     private(set) var entries: [Entry] = []
     private(set) var membership: [UUID: UUID] = [:]
@@ -67,12 +72,24 @@ final class SearchCorpusStore: ObservableObject {
         "searchCorpus_\(userId?.uuidString ?? "anonymous")"
     }
 
-    init(supabase: SupabaseClient) {
+    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil) {
+        self.entryWrites = entryWrites
         self.supabase = supabase
     }
 
     func configure(userId: UUID) {
         guard self.userId != userId else { return }
+        cacheLoad?.cancel()
+        indexPush?.cancel()
+        persistDebounce?.cancel()
+        entries = []
+        entryById = [:]
+        membership = [:]
+        cachedThreadActivity = nil
+        deleting.removeAll()
+        engine = SearchEngine()
+        hasSnapshot = false
+        refreshFailed = false
         self.userId = userId
         refreshGeneration = UUID()
         isRefreshing = false
@@ -81,13 +98,16 @@ final class SearchCorpusStore: ObservableObject {
         // The whole-corpus snapshot decodes off-main; adoption hops back to
         // the main actor when it's ready. Launch never blocks on this.
         let key = cacheKey
+        let generation = refreshGeneration
+        let revision = mutationRevision
         cacheLoad = Task { [weak self] in
             let cached = await Task.detached(priority: .userInitiated) {
                 LocalStore.load(DiskSnapshot.self, from: key)
             }.value
-            guard let self, let cached, self.userId == userId else { return }
+            guard let self, let cached, self.refreshGeneration == generation, self.mutationRevision == revision else { return }
             // Network truth may have landed first; disk never clobbers it.
             if self.entries.isEmpty {
+                self.hasSnapshot = true
                 self.adopt(entries: cached.entries, membership: cached.membership, persist: false)
             }
         }
@@ -98,6 +118,7 @@ final class SearchCorpusStore: ObservableObject {
     /// Something changed (comment sent, entry moved, edit landed elsewhere):
     /// the next refresh opportunity refetches.
     func markStale() {
+        mutationRevision += 1
         isStale = true
     }
 
@@ -108,42 +129,39 @@ final class SearchCorpusStore: ObservableObject {
         // could compare against (and briefly present) an empty mirror.
         let generation = refreshGeneration
         await cacheLoad?.value
-        guard generation == refreshGeneration, userId != nil, !isRefreshing else { return }
+        guard generation == refreshGeneration, let userId, userId == supabase.auth.currentSession?.user.id, deleting.isEmpty, !isRefreshing else { return }
         let overdue = lastRefreshAt.map {
             Date().timeIntervalSince($0) > Self.refreshInterval
         } ?? true
         guard isStale || overdue else { return }
+        let revision = mutationRevision
+        let protect = entryWrites?.protectPage()
+        refreshFailed = false
         isRefreshing = true
         defer {
             if generation == refreshGeneration { isRefreshing = false }
         }
 
         do {
-            // Both orderings are TOTAL (a tiebreaker after the sort key), so
-            // rows can't shuffle between pages and get skipped or duplicated.
-            async let fetchedEntries: [Entry] = fetchAllPages(generation: generation) { from, to in
-                try await supabase
-                    .from("entries")
+            // UUID cursors survive inserts and deletes before the current page.
+            async let fetchedEntries: [Entry] = fetchAllPages(generation: generation, key: \.id) { cursor in
+                let query = supabase.from("entries")
                     .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
-                    .order("created_at", ascending: false)
-                    .order("id", ascending: false)
-                    .range(from: from, to: to)
-                    .execute()
-                    .value
+                if let cursor { _ = query.lt("id", value: cursor) }
+                return try await query.order("id", ascending: false).limit(Self.corpusPageSize).execute().value
             }
-            async let fetchedMemberships: [MembershipRow] = fetchAllPages(generation: generation) { from, to in
-                try await supabase
-                    .from("collection_entries")
-                    .select("entry_id,collection_id")
-                    .order("entry_id", ascending: false)
-                    .order("collection_id", ascending: false)
-                    .range(from: from, to: to)
-                    .execute()
-                    .value
+            async let fetchedMemberships: [MembershipRow] = fetchAllPages(generation: generation, key: \.entry_id) { cursor in
+                let query = supabase.from("collection_entries").select("entry_id,collection_id")
+                if let cursor { _ = query.lt("entry_id", value: cursor) }
+                return try await query.order("entry_id", ascending: false).limit(Self.corpusPageSize).execute().value
             }
 
-            let (freshEntries, memberships) = try await (fetchedEntries, fetchedMemberships)
-            guard generation == refreshGeneration else { return }
+            let (rows, memberships) = try await (fetchedEntries, fetchedMemberships)
+            guard generation == refreshGeneration, userId == supabase.auth.currentSession?.user.id, revision == mutationRevision else { return }
+            let freshEntries = rows.map { protect?($0) ?? $0 }.sorted {
+                if $0.created_at == $1.created_at { return $0.id.uuidString > $1.id.uuidString }
+                return $0.created_at > $1.created_at
+            }
             let membershipMap = Dictionary(
                 memberships.map { ($0.entry_id, $0.collection_id) },
                 uniquingKeysWith: { first, _ in first }
@@ -151,44 +169,46 @@ final class SearchCorpusStore: ObservableObject {
             // No-op refresh short-circuit: a structurally identical corpus is
             // not re-adopted — no repersist of the same snapshot, no revision
             // bump, no whole-index rebuild just because a refresh ran.
-            if freshEntries != entries || membershipMap != membership {
+            if !hasSnapshot || freshEntries != entries || membershipMap != membership {
                 adopt(entries: freshEntries, membership: membershipMap, persist: true)
             }
+            hasSnapshot = true
             isStale = false
             lastRefreshAt = Date()
         } catch {
-            // Offline or failed refresh: the cached corpus stays authoritative.
+            if generation == refreshGeneration { refreshFailed = true }
         }
     }
 
-    /// Reads every row of a table by explicit ranges, so the result is the
-    /// whole set regardless of any server row cap.
-    ///
-    /// Termination advances by the number of rows actually returned and stops
-    /// only on an empty page — correct whether a short page means "end of
-    /// data" or "the server clipped this request", which a `count < pageSize`
-    /// test would get wrong in the second case.
     private func fetchAllPages<T: Decodable & Sendable>(
-        generation: UUID,
-        _ page: (_ from: Int, _ to: Int) async throws -> [T]
+        generation: UUID, key: KeyPath<T, UUID>,
+        _ page: (_ before: UUID?) async throws -> [T]
     ) async throws -> [T] {
         var all: [T] = []
-        var offset = 0
+        var cursor: UUID?
         for _ in 0..<Self.corpusMaxPages {
             guard generation == refreshGeneration else { throw CancellationError() }
-            let rows = try await page(offset, offset + Self.corpusPageSize - 1)
-            guard !rows.isEmpty else { return all }
+            let rows = try await page(cursor)
+            guard let last = rows.last else { return all }
+            let next = last[keyPath: key]
+            if let cursor, next.uuidString >= cursor.uuidString { throw URLError(.cannotParseResponse) }
             all.append(contentsOf: rows)
-            offset += rows.count
+            cursor = next
         }
-        return all
+        throw URLError(.dataLengthExceedsMaximum)
     }
 
     // MARK: - Immediate local truth
 
     /// A confirmed delete: the thought (or comment subtree) leaves the corpus
     /// now, without waiting for a refetch.
+    func finishDeletion(id: UUID) {
+        deleting.remove(id)
+        markStale()
+    }
+
     func removeEntry(id: UUID) {
+        deleting.insert(id)
         guard entryById[id] != nil else { return }
         var doomed: Set<UUID> = [id]
         var changed = true
@@ -212,7 +232,15 @@ final class SearchCorpusStore: ObservableObject {
 
     /// An in-place patch or a newly promoted row, already reflected in the
     /// feed model: mirror it without a refetch.
+    func updateMembership(entryId: UUID, collectionId: UUID?) {
+        mutationRevision += 1
+        membership[entryId] = collectionId
+        schedulePersist()
+        pushToEngine()
+    }
+
     func upsert(_ entry: Entry) {
+        mutationRevision += 1
         if entryById[entry.id] != nil {
             adopt(
                 entries: entries.map { $0.id == entry.id ? entry : $0 },
@@ -320,9 +348,10 @@ final class SearchCorpusStore: ObservableObject {
         // Surfaces rendering rows from the mirror (lens lists) update in the
         // same beat; `revision` only follows the debounced index rebuild.
         objectWillChange.send()
-        entries = newEntries
+        var seen: Set<UUID> = []
+        entries = newEntries.filter { seen.insert($0.id).inserted }
         membership = newMembership
-        entryById = Dictionary(uniqueKeysWithValues: newEntries.map { ($0.id, $0) })
+        entryById = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         cachedThreadActivity = nil
         if persist {
             schedulePersist()
@@ -339,6 +368,7 @@ final class SearchCorpusStore: ObservableObject {
         persistDebounce?.cancel()
         let snapshot = DiskSnapshot(entries: entries, membership: membership)
         let key = cacheKey
+        let writeGeneration = LocalStore.writeGeneration
         persistDebounce = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, let self else { return }
@@ -346,7 +376,7 @@ final class SearchCorpusStore: ObservableObject {
             self.persistChain = Task(priority: .utility) {
                 await previous.value
                 await Task.detached(priority: .utility) {
-                    LocalStore.save(snapshot, as: key)
+                    LocalStore.save(snapshot, as: key, generation: writeGeneration)
                 }.value
             }
         }

@@ -91,7 +91,14 @@ final class FeedStore: ObservableObject {
     let scope: FeedScope
     var initialPageSize: Int { scope == .all ? 75 : 50 }
     static let olderPageSize = 50
-    private var cacheKey: String { scope.cacheKey }
+    private let owner: UUID?
+    private var cacheKey: String { scope.cacheKey + "." + (owner?.uuidString ?? "signed-out") }
+    private var belongsToSession: Bool { owner != nil && owner == supabase.auth.currentSession?.user.id }
+    @Published private(set) var olderLoadFailed = false
+    @Published private(set) var initialLoadFailed = false
+    private var localRevision = 0
+    var membershipIsPending: ((UUID) -> Bool)?
+
 
     private let supabase: SupabaseClient
 
@@ -101,8 +108,12 @@ final class FeedStore: ObservableObject {
         self.entryWrites = entryWrites
         self.supabase = supabase
         self.scope = scope
+        self.owner = supabase.auth.currentSession?.user.id
         // SWR: open instantly on the cached newest page.
-        if let cached = LocalStore.load([Entry].self, from: cacheKey), !cached.isEmpty {
+        guard let owner else { return }
+        let legacy = LocalStore.load([Entry].self, from: scope.cacheKey)
+        if let cached = LocalStore.load([Entry].self, from: cacheKey) ?? legacy,
+           cached.allSatisfy({ $0.user_id == owner }) {
             entries = cached
             loadedIds = Set(cached.map(\.id))
             hasLoadedOnce = true
@@ -114,6 +125,7 @@ final class FeedStore: ObservableObject {
     // MARK: - Fetching
 
     private func fetchPage(limit: Int, before: (raw: String, id: UUID)?) async throws -> [FeedPageRow] {
+        guard belongsToSession else { throw CancellationError() }
         let protect = entryWrites?.protectPage()
         let rows: [FeedPageRow] = try await supabase
             .rpc("get_feed_page", params: FeedPageParams(
@@ -125,6 +137,7 @@ final class FeedStore: ObservableObject {
             ))
             .execute()
             .value
+        guard belongsToSession, !Task.isCancelled else { throw CancellationError() }
         return rows.compactMap { row in
             guard !deletedIds.contains(row.entry.id) else { return nil }
             var pageRow = row
@@ -140,33 +153,67 @@ final class FeedStore: ObservableObject {
     func revalidateNewest() async {
         guard !isRevalidating else { return }
         isRevalidating = true
+        initialLoadFailed = false
+        let revision = localRevision
+        let known = loadedIds.union(pendingArrivals.map(\.id))
         defer { isRevalidating = false }
 
         do {
             let rows = try await fetchPage(limit: initialPageSize, before: nil)
-            defer { hasLoadedOnce = true }
-            guard !rows.isEmpty else {
-                if entries.isEmpty { hasMoreHistory = false }
-                saveCache()
-                return
-            }
-
-            // First-ever load with no cache: adopt directly (nothing rendered yet).
+            hasLoadedOnce = true
             if entries.isEmpty && isAtLiveEdge {
                 entries = rows.map(\.entry)
                 loadedIds = Set(entries.map(\.id))
                 oldestCursor = rows.last.map { ($0.feedOrderAtRaw, $0.entry.id) }
                 hasMoreHistory = rows.count == initialPageSize
-                saveCache()
-                return
+            } else if !rows.isEmpty {
+                mergeNewestPage(rows)
             }
-
-            mergeNewestPage(rows)
+            let missing = known.subtracting(rows.map { $0.entry.id })
+            if !missing.isEmpty {
+                await reconcileMissing(missing, revision: revision)
+            }
+            if entries.isEmpty && pendingArrivals.isEmpty { hasMoreHistory = false }
+            saveCache()
         } catch {
-            // Silent: cached/loaded content remains authoritative offline.
+            if !hasLoadedOnce && belongsToSession { initialLoadFailed = true }
         }
     }
 
+
+    private struct MembershipCheck: Decodable {
+        let id: UUID
+        let collection_entries: [Membership]
+        struct Membership: Decodable {
+            let collection_id: UUID
+            let collections: Parent?
+        }
+        struct Parent: Decodable { let parent_id: UUID? }
+    }
+
+    private func reconcileMissing(_ missing: Set<UUID>, revision: Int) async {
+        let ids = Array(missing)
+        for offset in stride(from: 0, to: ids.count, by: 75) {
+            guard revision == localRevision, belongsToSession, !Task.isCancelled else { return }
+            let batch = Array(ids[offset..<min(offset + 75, ids.count)])
+            guard let response: PostgrestResponse<[MembershipCheck]> = try? await supabase.from("entries")
+                .select("id,collection_entries(collection_id,collections(parent_id))", count: .exact)
+                .in("id", values: batch).execute(),
+                response.count == response.value.count, revision == localRevision, belongsToSession,
+                !Task.isCancelled else { return }
+            let kept = response.value.filter { row in
+                switch scope {
+                case .all: return true
+                case .sub(let id): return row.collection_entries.contains { $0.collection_id == id }
+                case .parent(let id): return row.collection_entries.contains { $0.collection_id == id || $0.collections?.parent_id == id }
+                }
+            }.map(\.id)
+            let gone = Set(batch).subtracting(kept).filter { membershipIsPending?($0) != true }
+            entries.removeAll { gone.contains($0.id) }
+            pendingArrivals.removeAll { gone.contains($0.id) }
+            loadedIds.subtract(gone)
+        }
+    }
 
     /// Inserts arrivals at the live edge (index 0 side of newest-first),
     /// removing any older copies of moved ids.
@@ -184,6 +231,7 @@ final class FeedStore: ObservableObject {
         guard hasMoreHistory, !isLoadingOlder, !entries.isEmpty else { return }
         // The first network page establishes the cursor when we started from cache.
         if oldestCursor == nil && hasLoadedOnce && isRevalidating { return }
+        olderLoadFailed = false
         isLoadingOlder = true
         defer { isLoadingOlder = false }
 
@@ -213,7 +261,7 @@ final class FeedStore: ObservableObject {
             entries.append(contentsOf: newOnes)
             loadedIds.formUnion(newOnes.map(\.id))
         } catch {
-            // Retry happens on the next boundary approach.
+            if belongsToSession { olderLoadFailed = true }
         }
     }
 
@@ -331,6 +379,7 @@ final class FeedStore: ObservableObject {
     /// The outbox promoted a pending entry into a server row. Follows this
     /// scope's own live-edge rule (each scope has independent unseen state).
     func adoptPromoted(_ entry: Entry) {
+        localRevision += 1
         if let existing = self.entry(id: entry.id) {
             // A page may already contain the saved root while its filing retries.
             // Keep newer server content and update just the confirmed membership.
@@ -352,6 +401,7 @@ final class FeedStore: ObservableObject {
     /// Membership-aware reconciliation after a mutation: patch if it still
     /// belongs here, remove if it left this scope, arrive if it just joined.
     func reconcile(_ entry: Entry) {
+        localRevision += 1
         let belongs = scope.matches(entry)
         let known = loadedIds.contains(entry.id)
             || pendingArrivals.contains(where: { $0.id == entry.id })
@@ -371,6 +421,7 @@ final class FeedStore: ObservableObject {
     // MARK: - Targeted mutations (no whole-array replacement)
 
     func remove(id: UUID) {
+        localRevision += 1
         entries.removeAll { $0.id == id }
         if pendingArrivals.contains(where: { $0.id == id }) {
             pendingArrivals.removeAll { $0.id == id }
@@ -412,6 +463,7 @@ final class FeedStore: ObservableObject {
 
     /// The backend delete genuinely failed: put the entry back where it was.
     func restore(_ snapshot: RemovalSnapshot) {
+        localRevision += 1
         deletedIds.remove(snapshot.entry.id)
         if snapshot.wasBuffered {
             guard !pendingArrivals.contains(where: { $0.id == snapshot.entry.id }) else { return }
@@ -449,6 +501,7 @@ final class FeedStore: ObservableObject {
     }
 
     private func saveCache() {
+        guard belongsToSession else { return }
         LocalStore.save(Array(entries.prefix(initialPageSize)), as: cacheKey)
     }
 }

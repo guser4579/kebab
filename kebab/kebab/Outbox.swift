@@ -335,9 +335,15 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
     }
 
-    /// Deletes every queued entry and staged image. Called when a session
-    /// definitively ends: entries flush as whoever is signed in at flush
-    /// time, so a prior account's queue must never survive into the next.
+    /// Retire only records attributed to the account whose session ended.
+    func purge(owner: UUID) {
+        for entry in loadAll() where entry.authorUserId == owner { remove(entry) }
+        if let draft = try? loadPhotoDraft(owner: owner) { removePayloads(draft) }
+        try? FileManager.default.removeItem(at: draftURL(owner: owner))
+        try? FileManager.default.removeItem(at: replyDirectory(owner: owner))
+    }
+
+    /// Reset an entire outbox, including unowned legacy records.
     func purgeAll() {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory,

@@ -16,7 +16,7 @@ struct LinkCardView: View {
     }
 
     var body: some View {
-        if let url = URL(string: urlString) {
+        if let url = URL(string: urlString)?.webDestination {
             Button {
                 isShowingSafari = true
             } label: {

@@ -29,6 +29,7 @@ final class FeedViewModel: ObservableObject {
     var collectionInfoResolver: ((UUID) -> CollectionDisplayInfo?)?
     /// Fired when an outbox entry is promoted to a server row, so the paged
     /// All store can adopt it without a reload.
+    var onMembershipChanged: ((UUID, UUID?) -> Void)?
     var onEntryPromoted: ((Entry) -> Void)?
     /// Fired with the freshly patched entry after any optimistic mutation
     /// (checklist, fire, resurface, edit, enrichment, hidden toggle, comment
@@ -106,9 +107,14 @@ final class FeedViewModel: ObservableObject {
         if currentUserId != nil {
             entryWrites.reset()
             resetOutboxRetry()
-            kickFlush()
         }
+        let firstSession = currentUserId == nil
         currentUserId = userId
+        let restored = outbox.loadAll()
+        outbox.sweepOrphanedFiles(keeping: restored)
+        pendingEntries = restored.filter { $0.authorUserId == userId }
+        if firstSession { startConnectivityMonitor() }
+        kickFlush()
         sendingReplyIDs.removeAll()
         pendingReplies = outbox.loadReplies(owner: userId)
     }
@@ -219,11 +225,9 @@ final class FeedViewModel: ObservableObject {
         self.xPosts = XPostRepository(supabase: supabase)
         self.supabase = supabase
 
-        // Offline reads live in the per-scope page caches (FeedStore); this
-        // model only restores the durable outbox.
-        pendingEntries = outbox.loadAll()
-        outbox.sweepOrphanedFiles(keeping: pendingEntries)
+    }
 
+    private func startConnectivityMonitor() {
         // Flush the outbox whenever connectivity (re)appears — including the
         // initial callback at launch, which drains anything left over from a
         // previous session.
@@ -257,17 +261,18 @@ final class FeedViewModel: ObservableObject {
         collectionId: UUID? = nil,
         photoDraft: PendingEntry? = nil
     ) -> UUID? {
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id else { return nil }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || photoDraft != nil || !images.isEmpty || !files.isEmpty || linkURL != nil else { return nil }
 
         do {
             let pending = try outbox.enqueue(
-                content: trimmed,
+                content: content,
                 images: images,
                 files: files,
                 linkURL: linkURL?.absoluteString,
                 collectionId: collectionId,
-                authorUserId: supabase.auth.currentSession?.user.id,
+                authorUserId: owner,
                 photoDraft: photoDraft
             )
             pendingEntries.append(pending)
@@ -292,25 +297,20 @@ final class FeedViewModel: ObservableObject {
     /// rendered row keeps its identity and position — the user never sees the
     /// local entry disappear and the database entry reappear.
     func flushOutbox() async {
-        guard !isFlushing, outboxRetry == nil else { return }
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
+              !isFlushing, outboxRetry == nil else { return }
         isFlushing = true
-        defer { isFlushing = false }
+        defer {
+            isFlushing = false
+            if currentUserId != owner { kickFlush() }
+        }
 
-        while pathMonitor.currentPath.status == .satisfied,
+        while currentUserId == owner, supabase.auth.currentSession?.user.id == owner,
+              pathMonitor.currentPath.status == .satisfied,
               var pending = pendingEntries.first(where: { !$0.failed }) {
             do {
                 let session = try await supabase.auth.session
-                // Account-boundary guard: never upload one account's queued
-                // entry into another. If the signed-in user differs from the
-                // entry's author (a sign-out/sign-in raced this flush), drop
-                // the item instead of posting it as the wrong user. Legacy
-                // items (nil author, queued before author-binding) keep the
-                // old behavior — they predate multi-account on this device.
-                if let author = pending.authorUserId, author != session.user.id {
-                    pendingEntries.removeAll { $0.id == pending.id }
-                    outbox.remove(pending)
-                    continue
-                }
+                guard session.user.id == owner, pending.authorUserId == owner else { return }
                 let attachments: [EntryAttachment]
                 if let saved = pending.savedAttachments {
                     attachments = saved
@@ -436,6 +436,7 @@ final class FeedViewModel: ObservableObject {
         do {
             try await repository.insertEntry(
                 id: pending.id,
+                owner: owner,
                 content: content,
                 attachments: attachments.isEmpty ? nil : attachments
             )
@@ -471,6 +472,7 @@ final class FeedViewModel: ObservableObject {
                 }
             } else if link.title == nil {
                 Task {
+                    guard self.supabase.auth.currentSession?.user.id == owner else { return }
                     await self.enrichLinkMetadata(
                         entryId: entryId,
                         attachment: link,
@@ -607,30 +609,11 @@ final class FeedViewModel: ObservableObject {
         (error as? PostgrestError)?.code == "23505"
     }
 
-    private static func extractFirstLink(from text: String) -> (content: String, attachment: EntryAttachment?) {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
-            return (text, nil)
-        }
-
-        let nsRange = NSRange(text.startIndex..., in: text)
-        guard let match = detector.firstMatch(in: text, range: nsRange),
-              let matchRange = Range(match.range, in: text),
-              let url = match.url else {
-            return (text, nil)
-        }
-
-        var cleaned = text
-        // Extend the removal range forward past any non-whitespace characters.
-        // NSDataDetector can stop before certain characters (e.g. '|', '{') in long
-        // tracked URLs, which would leave a querystring tail fragment as bare text.
-        var extendedEnd = matchRange.upperBound
-        while extendedEnd < text.endIndex, !text[extendedEnd].isWhitespace {
-            extendedEnd = text.index(after: extendedEnd)
-        }
-        cleaned.removeSubrange(matchRange.lowerBound..<extendedEnd)
-        cleaned = cleaned.replacingOccurrences(of: "\\n([ \\t]*\\n)+", with: "\n", options: .regularExpression)
-        cleaned = cleaned.replacingOccurrences(of: " {2,}", with: " ", options: .regularExpression)
-        cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func extractFirstLink(from text: String) -> (content: String, attachment: EntryAttachment?) {
+        let range = NSRange(text.startIndex..., in: text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
+              let url = detector.matches(in: text, range: range).compactMap({ $0.url?.webDestination }).first
+        else { return (text, nil) }
 
         let attachment = EntryAttachment(
             type: "link",
@@ -640,7 +623,7 @@ final class FeedViewModel: ObservableObject {
             image_url: nil
         )
 
-        return (cleaned, attachment)
+        return (text, attachment)
     }
 
     private func enrichLinkMetadata(
@@ -648,7 +631,8 @@ final class FeedViewModel: ObservableObject {
         attachment: EntryAttachment,
         existingAttachments: [EntryAttachment]
     ) async {
-        guard let url = URL(string: attachment.url) else { return }
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
+              let url = URL(string: attachment.url)?.webDestination else { return }
 
         // Run title fetch and og:image extraction concurrently.
         // Title is required to proceed. Image is strictly best-effort and never blocks title persistence.
@@ -657,7 +641,7 @@ final class FeedViewModel: ObservableObject {
 
         let (title, imageURL) = await (fetchedTitle, fetchedImageURL)
 
-        guard let title else { return }
+        guard let title, owner == supabase.auth.currentSession?.user.id else { return }
 
         let enriched = EntryAttachment(
             type: attachment.type,
@@ -686,12 +670,14 @@ final class FeedViewModel: ObservableObject {
         enriched: EntryAttachment,
         existingAttachments: [EntryAttachment]
     ) async -> Bool {
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id else { return false }
         let updated = existingAttachments.map { existing in
             (existing.attachmentType == .link && existing.url == enriched.url) ? enriched : existing
         }
 
         do {
             try await repository.updateAttachments(entryId: entryId, attachments: updated)
+            guard supabase.auth.currentSession?.user.id == owner else { return false }
             // Patch only this entry across warm scopes — never a reload.
             if let current = entryResolver?(entryId) {
                 onEntryChanged?(current.withAttachments(updated))
@@ -730,7 +716,10 @@ final class FeedViewModel: ObservableObject {
         existingAttachments: [EntryAttachment],
         userId: UUID
     ) async {
-        switch await xPosts.resolve(postID: ref.postID) {
+        guard currentUserId == userId, supabase.auth.currentSession?.user.id == userId else { return }
+        let outcome = await xPosts.resolve(postID: ref.postID)
+        guard supabase.auth.currentSession?.user.id == userId else { return }
+        switch outcome {
         case let .resolved(post):
             let enriched = attachment.enrichedWithXPost(post)
             if await persistEnrichedAttachment(
@@ -776,7 +765,7 @@ final class FeedViewModel: ObservableObject {
     /// `XEnrichmentQueue.maxAttempts`. Resolved sources are never in here, so
     /// this can't become a refresh loop.
     func drainXEnrichments() async {
-        guard !isDrainingEnrichments, let userId = supabase.auth.currentSession?.user.id else { return }
+        guard !isDrainingEnrichments, let userId = currentUserId, userId == supabase.auth.currentSession?.user.id else { return }
         let queued = XEnrichmentQueue.load(userId: userId)
         guard !queued.isEmpty else { return }
 
@@ -784,6 +773,7 @@ final class FeedViewModel: ObservableObject {
         defer { isDrainingEnrichments = false }
 
         for item in queued {
+            guard supabase.auth.currentSession?.user.id == userId else { return }
             // The entry must exist locally or server-side before its
             // attachments can be patched. A miss (deleted meanwhile) drops the
             // item without spending an X read.
@@ -841,9 +831,14 @@ final class FeedViewModel: ObservableObject {
         )
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode) else { return nil }
+            var data = Data()
+            for try await byte in bytes {
+                if data.count >= 512 * 1024 { break }
+                data.append(byte)
+            }
             let html = String(data: data, encoding: .utf8)
                 ?? String(data: data, encoding: .isoLatin1)
                 ?? ""
@@ -910,11 +905,11 @@ final class FeedViewModel: ObservableObject {
 
         // Already absolute with a scheme
         if let url = URL(string: trimmed), url.scheme != nil {
-            return url.absoluteString
+            return url.webDestination?.absoluteString
         }
 
         // Relative path — resolve against the page URL
-        return URL(string: trimmed, relativeTo: pageURL)?.absoluteString
+        return URL(string: trimmed, relativeTo: pageURL)?.absoluteURL.webDestination?.absoluteString
     }
 
     /// Deletes on the backend, designed to succeed overwhelmingly often:
@@ -1149,7 +1144,10 @@ final class FeedViewModel: ObservableObject {
     /// Patches an entry's collection membership and fans it out to every
     /// warm scope store and the search corpus. Breadcrumb fields resolve
     /// from the local collections model.
+    private(set) var pendingMembershipWrites: [UUID: Int] = [:]
+
     private func applyCollectionMembership(entryId: UUID, collectionId: UUID?) {
+        onMembershipChanged?(entryId, collectionId)
         guard let current = entryResolver?(entryId) else { return }
         let info = collectionId.flatMap { collectionInfoResolver?($0) }
         onEntryChanged?(current.withCollection(
@@ -1167,6 +1165,11 @@ final class FeedViewModel: ObservableObject {
     /// two can leave the entry unfiled server-side until the next
     /// revalidation reconciles it (flagged for backend hardening).
     func moveEntry(id: UUID, from oldCollectionId: UUID?, to newCollectionId: UUID?) async -> Bool {
+        pendingMembershipWrites[id, default: 0] += 1
+        defer {
+            if pendingMembershipWrites[id] == 1 { pendingMembershipWrites[id] = nil }
+            else { pendingMembershipWrites[id, default: 1] -= 1 }
+        }
         let previousCollectionId = entryResolver?(id)?.collection_id ?? oldCollectionId
         applyCollectionMembership(entryId: id, collectionId: newCollectionId)
         do {
@@ -1290,8 +1293,13 @@ struct ThreadData {
     }
 
     func subtreeCount(for id: UUID) -> Int {
-        let children = childrenMap[id] ?? []
-        return children.reduce(children.count) { $0 + subtreeCount(for: $1.id) }
+        var seen: Set<UUID> = [id]
+        var pending = (childrenMap[id] ?? []).map(\.id)
+        while let child = pending.popLast() {
+            guard seen.insert(child).inserted else { continue }
+            pending.append(contentsOf: (childrenMap[child] ?? []).map(\.id))
+        }
+        return seen.count - 1
     }
 
     /// The comment chain above the given comment, ordered root-ward first

@@ -30,6 +30,7 @@ final class SearchLensModel: ObservableObject {
 
     @Published private(set) var tiles: [SearchTile] = []
 
+    private var searchTask: Task<Void, Never>?
     private var generation = 0
     private var cancellables: Set<AnyCancellable> = []
 
@@ -83,6 +84,7 @@ final class SearchWorkspace {
     let recentActivity: RecentActivityStore
     let lenses: SearchLensModel
 
+    private var searchTask: Task<Void, Never>?
     private var generation = 0
     /// Random's draws this session, oldest first — in memory only.
     private var randomPicks: [UUID] = []
@@ -132,6 +134,9 @@ final class SearchWorkspace {
     // MARK: - Query pipeline
 
     private func queryDidChange(_ trimmed: String) {
+        searchTask?.cancel()
+        results.resultSet = .none
+        clearPerQueryState()
         recentSearches.queryChanged(to: trimmed)
 
         guard !trimmed.isEmpty else {
@@ -147,7 +152,9 @@ final class SearchWorkspace {
         let current = generation
         let activityRoots = Set(recentActivity.items.map(\.rootId))
 
-        Task {
+        searchTask?.cancel()
+        searchTask = Task {
+            guard !Task.isCancelled else { return }
             let fresh = await corpus.engine.search(
                 rawQuery: trimmed,
                 recentActivityRoots: activityRoots
@@ -172,13 +179,16 @@ final class SearchWorkspace {
         let current = generation
         let activityRoots = Set(recentActivity.items.map(\.rootId))
 
-        Task {
+        searchTask?.cancel()
+        searchTask = Task {
+            guard !Task.isCancelled else { return }
             let fresh = await corpus.engine.search(
                 rawQuery: trimmed,
                 recentActivityRoots: activityRoots
             )
             guard current == self.generation else { return }
 
+            self.recentSearches.resultsDidArrive(for: trimmed)
             let previousOrder = self.results.resultSet.results.map(\.id)
             let freshById = Dictionary(uniqueKeysWithValues: fresh.results.map { ($0.id, $0) })
             var stable: [SearchResultItem] = previousOrder.compactMap { freshById[$0] }

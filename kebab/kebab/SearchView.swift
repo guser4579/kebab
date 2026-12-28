@@ -230,11 +230,14 @@ private struct SearchContentView: View {
                     // query is still evaluating (no false-negative flash).
                     if !results.resultSet.query.isEmpty,
                        results.resultSet.query == workspace.effectiveQuery {
-                        Text("No matches")
+                        Text(corpus.hasSnapshot ? "No matches" : (corpus.refreshFailed ? "Couldn’t load search" : "Loading entries…"))
                             .font(Style.Typography.body())
                             .foregroundColor(Style.Color.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 120)
+                        if !corpus.hasSnapshot && corpus.refreshFailed {
+                            Button("Retry") { Task { await corpus.refreshIfNeeded() } }
+                        }
                     }
                 } else {
                     ForEach(displayResults) { item in

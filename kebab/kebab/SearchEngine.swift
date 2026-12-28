@@ -131,6 +131,7 @@ actor SearchEngine {
         var nearMisses: [DocHit] = []
 
         for (index, doc) in docs.enumerated() {
+            if index.isMultiple(of: 64), Task.isCancelled { return .none }
             if let window = plan.window,
                !window.contains(doc.entry.created_at) { continue }
             switch plan.typeFilter {
