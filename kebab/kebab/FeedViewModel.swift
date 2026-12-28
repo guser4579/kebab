@@ -1152,7 +1152,8 @@ final class FeedViewModel: ObservableObject {
     }
 
     func resurfaceEntry(entry: Entry) -> Task<Bool, Never> {
-        guard entry.pinned_at == nil, entry.parent_id == nil else { return Task { false } }
+        guard entry.parent_id == nil, !entry.isPending, !entry.isTombstone,
+              entry.pinned_at == nil || entry.share_context_id != nil else { return Task { false } }
         return enqueue(.resurface, entry: entry)
     }
 

@@ -81,6 +81,58 @@ nonisolated struct MultiplayerLink: Equatable {
     }
 }
 
+nonisolated struct SharedEntryLink: Equatable, Identifiable {
+    let token: String
+    var id: String { token }
+
+    init?(token: String) {
+        guard token.utf8.count == 64,
+              token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        self.token = token
+    }
+
+    init?(url: URL) {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == MultiplayerLink.scheme, parts.host?.lowercased() == "entry",
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.query == nil, parts.fragment == nil, parts.percentEncodedPath.hasPrefix("/") else { return nil }
+        self.init(token: String(parts.percentEncodedPath.dropFirst()))
+    }
+
+    var url: URL { URL(string: "\(MultiplayerLink.scheme)://entry/\(token)")! }
+}
+
+nonisolated struct SharedEntryLinkResolution: Decodable {
+    enum State: String, Decodable { case available, locked, requested, denied, unavailable }
+    let state: State
+    let entry_id: UUID?
+}
+
+nonisolated struct SharedEntryLinkRequest: Decodable, Identifiable {
+    let id: UUID
+    let entry_id: UUID
+    let requester_name: String
+    let created_at: Date
+}
+
+nonisolated struct SharedEntryAttribution: Decodable {
+    let author: String
+    let sharer: String?
+    let deleted_by: String?
+
+    var byline: String {
+        if let sharer { return "By \(author) · Shared by \(sharer)" }
+        return "By \(author)"
+    }
+}
+
+nonisolated enum NotificationBell {
+    case standard, unread
+
+    var asset: String { self == .unread ? "bell-dot" : "notification-01" }
+    var label: String { self == .unread ? "Notifications, unread" : "Notifications" }
+}
+
 /// All actor identity comes from the Supabase session. None of these RPCs
 /// accept a caller-supplied author or viewer.
 struct MultiplayerRepository {
@@ -142,10 +194,6 @@ struct MultiplayerRepository {
         )).execute()
     }
 
-    func tombstoneAuthor(_ id: UUID) async throws -> String? {
-        try await supabase.rpc("multiplayer_tombstone_author", params: ["p_entry_id": id]).execute().value
-    }
-
     func append(_ entry: Entry, contextID: UUID, parentID: UUID) async throws -> UUID {
         try await supabase.rpc("multiplayer_append_reply", params: Reply(
             p_entry_id: entry.id, p_context_id: contextID, p_parent_id: parentID,
@@ -167,9 +215,49 @@ struct MultiplayerRepository {
     }
 
     func resurface(_ id: UUID, mutationID: UUID) async throws {
-        _ = try await supabase.rpc("multiplayer_resurface_entry", params: [
+        _ = try await supabase.rpc("multiplayer_resurface_for_viewer", params: [
             "p_entry_id": id, "p_mutation_id": mutationID
         ]).execute()
+    }
+
+    func attribution(_ id: UUID) async throws -> SharedEntryAttribution? {
+        try await supabase.rpc("multiplayer_entry_attribution", params: ["p_entry_id": id]).execute().value
+    }
+
+    func copyLink(_ id: UUID) async throws -> SharedEntryLink? {
+        let token: String = try await supabase.rpc("multiplayer_copy_entry_link", params: ["p_entry_id": id]).execute().value
+        return SharedEntryLink(token: token)
+    }
+
+    func revokeLink(_ id: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_revoke_entry_link", params: ["p_entry_id": id]).execute()
+    }
+
+    func resolveLink(_ link: SharedEntryLink) async throws -> SharedEntryLinkResolution {
+        try await supabase.rpc("multiplayer_open_entry_link", params: ["p_token": link.token]).execute().value
+    }
+
+    func requestLink(_ link: SharedEntryLink) async throws -> SharedEntryLinkResolution {
+        try await supabase.rpc("multiplayer_request_entry_link", params: ["p_token": link.token]).execute().value
+    }
+
+    func incomingLinkRequests() async throws -> [SharedEntryLinkRequest] {
+        try await supabase.rpc("multiplayer_entry_link_requests").execute().value
+    }
+
+    func decideLinkRequest(_ id: UUID, approve: Bool) async throws {
+        _ = try await supabase.rpc("multiplayer_decide_entry_link", params: LinkDecision(
+            p_request_id: id, p_approve: approve
+        )).execute()
+    }
+
+    func hasUnread() async throws -> Bool {
+        try await supabase.rpc("multiplayer_has_unread").execute().value
+    }
+
+    private nonisolated struct LinkDecision: Encodable {
+        let p_request_id: UUID
+        let p_approve: Bool
     }
 
     private nonisolated struct Share: Encodable {

@@ -12,7 +12,7 @@ struct EntryRootActionRow: View {
     var onResurfaceTapped: (() -> Void)?
 
     @State private var isResurfacing = false
-    @State private var sharing = false
+    @Environment(\.showEntryShare) private var showEntryShare
 
     var body: some View {
         HStack(spacing: Style.Spacing.x4) {
@@ -36,42 +36,40 @@ struct EntryRootActionRow: View {
                 .accessibilityLabel("Open entry")
             }
 
-            if showResurface && !entry.isTombstone &&
-                (entry.share_context_id == nil || entry.user_id == feedViewModel?.currentUserId) {
+            if (showResurface || entry.share_context_id != nil), !entry.isTombstone, !entry.isPending,
+               let onResurfaceTapped {
                 Button {
                     guard !isResurfacing else { return }
                     isResurfacing = true
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    onResurfaceTapped?()
+                    onResurfaceTapped()
                 } label: {
                     Icon("refresh-04")
                         .foregroundColor(Style.Color.secondary)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                 .accessibilityLabel("Resurface entry")
                 .accessibilityValue(String(entry.resurface_count))
             }
 
-            if let feedViewModel, feedViewModel.multiplayer != nil,
+            if let showEntryShare, let feedViewModel, feedViewModel.multiplayer != nil,
                entry.user_id == feedViewModel.currentUserId,
                !entry.isPending && !entry.isTombstone && entry.parent_id == nil {
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    sharing = true
+                    showEntryShare(entry)
                 } label: {
                     Icon("share-03")
                         .foregroundColor(Style.Color.secondary)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                 .accessibilityLabel("Share entry")
-                .sheet(isPresented: $sharing) {
-                    MultiplayerShareView(entry: entry, feedViewModel: feedViewModel)
-                        .presentationDetents([.medium])
-                }
             }
         }
         .frame(minHeight: 24, alignment: .leading)

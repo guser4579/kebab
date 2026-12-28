@@ -15,6 +15,7 @@ const edge = "multiplayer-media";
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const [mode, target, reviewedHash] = process.argv.slice(2);
 const revisionPatch = mode?.startsWith("--patch-");
+const client99 = mode?.startsWith("--client-99-");
 
 function token() {
   return process.env.SUPABASE_ACCESS_TOKEN ?? execFileSync(
@@ -35,7 +36,9 @@ async function api(auth, path, options) {
 async function migrationPlan() {
   const statements = ["set local lock_timeout = '5s';", "set local statement_timeout = '2min';"];
   const components = [];
-  const selected = revisionPatch ? ["20261231110000_multiplayer_v1_http_conflicts.sql"] : componentNames;
+  let selected = componentNames;
+  if (revisionPatch) selected = ["20261231110000_multiplayer_v1_http_conflicts.sql"];
+  if (client99) selected = ["20261231120000_multiplayer_client_99.sql"];
   for (const name of selected) {
     const source = await readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8");
     const transaction = /^\s*begin;\s*([\s\S]*?)\s*commit;\s*$/i.exec(source);
@@ -47,7 +50,9 @@ async function migrationPlan() {
   statements.push("notify pgrst, 'reload schema';");
   const query = statements.join("\n\n") + "\n";
   const digest = sha256(query);
-  const prefix = revisionPatch ? "kebab_multiplayer_v1_http_conflicts" : "kebab_multiplayer_v1_hosted";
+  let prefix = "kebab_multiplayer_v1_hosted";
+  if (revisionPatch) prefix = "kebab_multiplayer_v1_http_conflicts";
+  if (client99) prefix = "kebab_multiplayer_client_99";
   return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
 }
 
@@ -94,11 +99,11 @@ if (mode === "--maintenance") {
   console.log(JSON.stringify({ name: edge, status: result.status, version: result.version, sha256 }));
 } else {
   const { query, name, sha256, components } = await migrationPlan();
-  if (mode === "--sql" || mode === "--patch-sql") {
+  if (mode === "--sql" || mode === "--patch-sql" || mode === "--client-99-sql") {
     process.stdout.write(query);
-  } else if (mode === "--plan" || mode === "--patch-plan") {
+  } else if (mode === "--plan" || mode === "--patch-plan" || mode === "--client-99-plan") {
     console.log(JSON.stringify({ name, sha256, components }, null, 2));
-  } else if (mode === "--apply" || mode === "--patch-apply") {
+  } else if (mode === "--apply" || mode === "--patch-apply" || mode === "--client-99-apply") {
     if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
     const auth = token();
     if (!await verifyApplied(auth, name)) {

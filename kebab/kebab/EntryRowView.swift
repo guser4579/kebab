@@ -117,6 +117,7 @@ struct EntryRowView: View {
                     // zIndex(1) ensures the header's extended tap area sits above the card
                     // in hit-testing order when a link-only entry has no text buffer below it.
                     .zIndex(1)
+                SharedEntryByline(entry: entry, repository: feedViewModel?.multiplayer)
 
                 Color.clear
                     .frame(height: 4)

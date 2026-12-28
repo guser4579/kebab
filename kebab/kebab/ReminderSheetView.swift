@@ -51,7 +51,7 @@ struct ReminderSheetView: View {
 
     /// Same terminal inset the entry action sheet uses below its last
     /// control — the app's one bottom-sheet ending.
-    private let sheetBottomInset: CGFloat = 32
+    private let sheetBottomInset = EntryPartialSheetMetrics.bottomInset
     // Text-input metrics, matching the Account screen's name field.
     private static let fieldPaddingVertical: CGFloat = 12
     private static let fieldPaddingHorizontal: CGFloat = 16
@@ -86,14 +86,7 @@ struct ReminderSheetView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetGrabber()
-                .padding(.top, 12)
-                .frame(maxWidth: .infinity)
-
-            header
-                .padding(.top, 20)
-
+        EntryPartialSheet(title: isEditingExisting ? "Reminder" : "Remind me", onDismiss: onDismiss) {
             switch step {
             case .choosing:
                 choosingStep
@@ -105,20 +98,6 @@ struct ReminderSheetView: View {
                 noteStep
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .partialSheetSurface(onDismiss: onDismiss)
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        Text(isEditingExisting ? "Reminder" : "Remind me")
-            .font(Style.Typography.face(16, .medium))
-            .foregroundColor(Style.Color.primaryText)
-            .lineLimit(1)
-            .padding(.horizontal, 56)
-            .frame(height: 24)
-            .frame(maxWidth: .infinity)
     }
 
     // MARK: - Step 1 · Choose when
@@ -146,35 +125,17 @@ struct ReminderSheetView: View {
     }
 
     private func choiceRow(_ preset: ReminderPreset, now: Date) -> some View {
-        Button {
-            select(preset)
-        } label: {
-            HStack(spacing: Style.Spacing.x3) {
-                presetIcon(for: preset)
-                    .foregroundColor(Style.Color.primaryText)
-                    .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-
-                Text(preset.label)
-                    .font(Style.Typography.body())
-                    .foregroundColor(Style.Color.primaryText)
+        EntryPartialSheetRow(title: preset.label, action: { select(preset) }) {
+            presetIcon(for: preset)
+        } trailing: {
+            if preset != .random && preset != .pickADate,
+               let prefill = ReminderSchedule.prefill(for: preset, from: now) {
+                Text(ReminderDisplay.dayAndTime(for: prefill, now: now))
+                    .font(Style.Typography.meta())
+                    .foregroundColor(Style.Color.secondary)
                     .lineLimit(1)
-
-                Spacer(minLength: 0)
-
-                if preset != .random && preset != .pickADate,
-                   let prefill = ReminderSchedule.prefill(for: preset, from: now) {
-                    Text(ReminderDisplay.dayAndTime(for: prefill, now: now))
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.secondary)
-                        .lineLimit(1)
-                }
             }
-            .padding(.horizontal, Style.Layout.entryContentPadding)
-            .padding(.vertical, Style.Spacing.x4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -443,36 +404,14 @@ struct ReminderSheetView: View {
         ctaTopSpacing: CGFloat = Style.Spacing.x4
     ) -> some View {
         VStack(spacing: 0) {
-            Button {
-                primaryAction()
-            } label: {
-                Text(primaryTitle)
-                    .font(Style.Typography.authButton())
-                    .foregroundColor(Style.Color.composerSendForeground)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(Capsule().fill(Style.Color.composerSend))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(primaryDisabled)
-            .opacity(primaryDisabled ? 0.4 : 1)
-            .padding(.horizontal, Style.Layout.entryContentPadding)
+            EntryPartialSheetPrimary(title: primaryTitle, disabled: primaryDisabled, action: primaryAction)
             .padding(.top, ctaTopSpacing)
 
             // Text, not a second pill: Back never competes with the CTA.
-            Button {
+            EntryPartialSheetBack {
                 isNoteFocused = false
                 backAction()
-            } label: {
-                Text("Back")
-                    .font(Style.Typography.face(14, .medium))
-                    .foregroundColor(Style.Color.secondary)
-                    .frame(height: 44)
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
             .padding(.top, Style.Spacing.base)
 
             if isEditingExisting {
@@ -601,11 +540,119 @@ struct ReminderSheetView: View {
 
     // MARK: - Chrome
 
-    private var hairline: some View {
+    private var hairline: some View { EntryPartialSheetDivider() }
+}
+
+enum EntryPartialSheetMetrics {
+    static let bottomInset: CGFloat = 32
+}
+
+struct EntryPartialSheet<SheetContent: View>: View {
+    let title: String
+    let onDismiss: () -> Void
+    @ViewBuilder let content: () -> SheetContent
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetGrabber()
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true)
+
+            Text(title)
+                .font(Style.Typography.face(16, .medium))
+                .foregroundColor(Style.Color.primaryText)
+                .lineLimit(1)
+                .padding(.horizontal, 56)
+                .frame(height: 24)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 20)
+                .accessibilityAddTraits(.isHeader)
+
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .partialSheetSurface(onDismiss: onDismiss)
+        .accessibilityAction(.escape, onDismiss)
+    }
+}
+
+struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
+    let title: String
+    let action: () -> Void
+    @ViewBuilder let icon: () -> Glyph
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Style.Spacing.x3) {
+                icon()
+                    .foregroundColor(Style.Color.primaryText)
+                    .frame(width: Style.Icon.grid, height: Style.Icon.grid)
+                    .accessibilityHidden(true)
+
+                Text(title)
+                    .font(Style.Typography.body())
+                    .foregroundColor(Style.Color.primaryText)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+                trailing()
+            }
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.vertical, Style.Spacing.x4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct EntryPartialSheetDivider: View {
+    var body: some View {
         Rectangle()
             .fill(Style.Color.separator)
             .frame(height: 1)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, Style.Layout.entryContentPadding)
+            .accessibilityHidden(true)
+    }
+}
+
+struct EntryPartialSheetPrimary: View {
+    let title: String
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(Style.Typography.authButton())
+                .foregroundColor(Style.Color.composerSendForeground)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Capsule().fill(Style.Color.composerSend))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .padding(.horizontal, Style.Layout.entryContentPadding)
+    }
+}
+
+struct EntryPartialSheetBack: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Back")
+                .font(Style.Typography.face(14, .medium))
+                .foregroundColor(Style.Color.secondary)
+                .frame(height: 44)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

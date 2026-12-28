@@ -55,6 +55,7 @@ struct EntryContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
+            SharedEntryByline(entry: entry, repository: sharingViewModel?.multiplayer)
 
             Color.clear
                 .frame(height: 4)

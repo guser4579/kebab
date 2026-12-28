@@ -79,6 +79,7 @@ struct RootView: View {
     let hostedProductionQABootstrapEnabled: Bool
     @StateObject private var authViewModel: AuthViewModel
     @State private var onboarding: MultiplayerLink?
+    @State private var sharedLink: SharedEntryLink?
 
     init(
         supabase: SupabaseClient,
@@ -97,14 +98,24 @@ struct RootView: View {
                 InitialSessionLoadingView()
             } else if authViewModel.isAuthenticated {
                 MainAppView(supabase: supabase, authViewModel: authViewModel,
-                            multiplayerEnabled: multiplayerEnabled, onboarding: $onboarding)
+                            multiplayerEnabled: multiplayerEnabled, onboarding: $onboarding, sharedLink: $sharedLink)
                     .id(authViewModel.currentUserId)
             } else {
                 AuthView(viewModel: authViewModel)
+                    .safeAreaInset(edge: .top) {
+                        if sharedLink != nil {
+                            Text("Sign in to open the shared entry")
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.primaryText)
+                                .padding(Style.Spacing.x3)
+                        }
+                    }
             }
         }
         .onOpenURL { url in
-            if multiplayerEnabled, let link = MultiplayerLink(url: url) { onboarding = link }
+            guard multiplayerEnabled else { return }
+            if let link = SharedEntryLink(url: url) { sharedLink = link }
+            else if let link = MultiplayerLink(url: url) { onboarding = link }
         }
         .task(id: authViewModel.hasResolvedInitialSession) {
 #if DEBUG

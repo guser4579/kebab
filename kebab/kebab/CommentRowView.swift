@@ -51,6 +51,7 @@ struct CommentRowView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     headerRow
+                    SharedEntryByline(entry: comment, repository: feedViewModel?.multiplayer)
 
                     Color.clear
                         .frame(height: 4)
@@ -109,8 +110,15 @@ struct CommentRowView: View {
         }
     }
 
+    @ViewBuilder
     private var contentText: some View {
-        CommentLinkText(text: displayContent)
+        if comment.isTombstone {
+            MultiplayerTombstoneLabel(entry: comment, repository: feedViewModel?.multiplayer, title: "Comment deleted")
+                .font(Style.Typography.meta())
+                .foregroundStyle(Style.Color.secondary)
+        } else {
+            CommentLinkText(text: displayContent)
+        }
     }
 
     private var actionRow: some View {

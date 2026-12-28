@@ -304,35 +304,19 @@ private struct EntryReminderHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                if entry != nil {
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .transaction { $0.animation = nil }
-                            .onTapGesture { dismiss() }
-
-                        if isVisible, let entry {
-                            ReminderSheetView(
-                                entry: entry,
-                                existing: reminderStore.activeReminder(for: entry.id),
-                                authorization: reminderStore.authorization,
-                                onSet: { mode, fireAt, note in
-                                    await reminderStore.save(
-                                        entry: entry,
-                                        mode: mode,
-                                        fireAt: fireAt,
-                                        note: note
-                                    )
-                                },
-                                onRemove: {
-                                    Task { await reminderStore.removeReminder(entryId: entry.id) }
-                                },
-                                onDismiss: { dismiss() }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
+                EntryPartialSheetOverlay(presented: entry != nil, visible: isVisible, dismiss: dismiss) {
+                    if let entry {
+                        ReminderSheetView(
+                            entry: entry,
+                            existing: reminderStore.activeReminder(for: entry.id),
+                            authorization: reminderStore.authorization,
+                            onSet: { mode, fireAt, note in
+                                await reminderStore.save(entry: entry, mode: mode, fireAt: fireAt, note: note)
+                            },
+                            onRemove: { Task { await reminderStore.removeReminder(entryId: entry.id) } },
+                            onDismiss: dismiss
+                        )
                     }
-                    .ignoresSafeArea(.container, edges: .bottom)
                 }
             }
     }
@@ -344,5 +328,69 @@ private struct EntryReminderHost: ViewModifier {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             entry = nil
         }
+    }
+}
+
+
+struct EntryPartialSheetOverlay<Sheet: View>: View {
+    let presented: Bool
+    let visible: Bool
+    let dismiss: () -> Void
+    @ViewBuilder let sheet: () -> Sheet
+
+    var body: some View {
+        if presented {
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.4)
+                    .ignoresSafeArea()
+                    .transaction { $0.animation = nil }
+                    .onTapGesture(perform: dismiss)
+                    .accessibilityHidden(true)
+
+                if visible {
+                    sheet().transition(.move(edge: .bottom))
+                }
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var showEntryShare: ((Entry) -> Void)?
+}
+
+extension View {
+    func entryShareHost(feedViewModel: FeedViewModel) -> some View {
+        modifier(EntryShareHost(feedViewModel: feedViewModel))
+    }
+}
+
+private struct EntryShareHost: ViewModifier {
+    let feedViewModel: FeedViewModel
+    @State private var entry: Entry?
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.showEntryShare) { entry in
+                guard self.entry == nil else { return }
+                self.entry = entry
+                withAnimation(.easeOut(duration: 0.25)) { visible = true }
+            }
+            .accessibilityHidden(visible)
+            .overlay(alignment: .bottom) {
+                EntryPartialSheetOverlay(presented: entry != nil, visible: visible, dismiss: dismiss) {
+                    if let entry {
+                        MultiplayerShareView(entry: entry, feedViewModel: feedViewModel, onDismiss: dismiss)
+                            .id(entry.id)
+                    }
+                }
+            }
+    }
+
+    private func dismiss() {
+        withAnimation(.easeOut(duration: 0.25)) { visible = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { entry = nil }
     }
 }

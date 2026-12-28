@@ -402,39 +402,21 @@ struct EntryDetailView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if isReminderSheetPresented {
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .transaction { $0.animation = nil }
-                            .onTapGesture { dismissReminderSheet() }
-
-                        if isReminderSheetVisible {
-                            ReminderSheetView(
-                                entry: displayedRootEntry,
-                                existing: reminderStore.activeReminder(for: displayedRootEntry.id),
-                                authorization: reminderStore.authorization,
-                                onSet: { mode, fireAt, note in
-                                    await reminderStore.save(
-                                        entry: displayedRootEntry,
-                                        mode: mode,
-                                        fireAt: fireAt,
-                                        note: note
-                                    )
-                                },
-                                onRemove: {
-                                    Task {
-                                        await reminderStore.removeReminder(entryId: displayedRootEntry.id)
-                                    }
-                                },
-                                onDismiss: { dismissReminderSheet() }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
-                    }
-                    .ignoresSafeArea(.container, edges: .bottom)
+                EntryPartialSheetOverlay(presented: isReminderSheetPresented, visible: isReminderSheetVisible,
+                                         dismiss: dismissReminderSheet) {
+                    ReminderSheetView(
+                        entry: displayedRootEntry,
+                        existing: reminderStore.activeReminder(for: displayedRootEntry.id),
+                        authorization: reminderStore.authorization,
+                        onSet: { mode, fireAt, note in
+                            await reminderStore.save(entry: displayedRootEntry, mode: mode, fireAt: fireAt, note: note)
+                        },
+                        onRemove: { Task { await reminderStore.removeReminder(entryId: displayedRootEntry.id) } },
+                        onDismiss: dismissReminderSheet
+                    )
                 }
             }
+            .entryShareHost(feedViewModel: feedViewModel)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
         }

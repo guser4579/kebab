@@ -294,6 +294,7 @@ struct ComposerView: View {
     @State private var suppressLayoutAnimation = false
     @StateObject private var voice = VoiceTranscriber()
     // Attachment picker presentation
+    @State private var showsAttachmentOptions = false
     @State private var isPhotosPickerPresented = false
     @State private var isCameraPresented = false
     @State private var isFileImporterPresented = false
@@ -409,6 +410,7 @@ struct ComposerView: View {
         // and every transition after it animates normally.
         .onChange(of: isFocused) { _, focused in
             suppressLayoutAnimation = false
+            showsAttachmentOptions = false
             if focused { restsCollapsed = false }
         }
         .onChange(of: voice.isRecording) { _, recording in
@@ -416,19 +418,32 @@ struct ComposerView: View {
         }
         .onChange(of: text) { _, newValue in
             if !newValue.isEmpty {
+                showsAttachmentOptions = false
                 suppressLayoutAnimation = false
             }
         }
         // Liquid Glass capsule: feed content scrolls visibly behind the
         // composer. The subtle tint keeps placeholder/text contrast on the
         // dark theme without going opaque.
-        // Keep the Menu above the glass so opening it doesn't morph or retint the capsule.
         .background {
             Color.clear.kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer-capsule")
+        .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
+            guard showsAttachmentOptions, showsControls else { return nil }
+            return ComposerOptionsPresentation(
+                anchor: anchor, offersRichText: onOpenLongNote != nil,
+                select: selectAttachment, dismiss: { showsAttachmentOptions = false }
+            )
+        }
         .padding(.horizontal, Style.Spacing.x4)
         .padding(.bottom, isFocused ? Style.Spacing.x3 : 0)
+        .onChange(of: showsControls) { _, visible in
+            if !visible { showsAttachmentOptions = false }
+        }
         .onDisappear {
+            showsAttachmentOptions = false
             voice.stop()
         }
         .alert("Allow microphone access", isPresented: $voice.permissionDenied) {
@@ -654,36 +669,9 @@ struct ComposerView: View {
         photoDraft.add(images: images)
     }
 
-    // "+" attach menu — Camera / Photos / Files, plus Long note on the root
-    // composer. Images and files have their own caps, each refused as it comes.
     private var attachMenu: some View {
-        Menu {
-            Button {
-                pickerDraft = photoDraft.generation
-                isCameraPresented = true
-            } label: {
-                Label("Camera", systemImage: "camera")
-            }
-            Button {
-                pickerDraft = photoDraft.generation
-                isPhotosPickerPresented = true
-            } label: {
-                Label("Photos", systemImage: "photo.on.rectangle")
-            }
-            Button {
-                pickerDraft = photoDraft.generation
-                isFileImporterPresented = true
-            } label: {
-                Label("Files", systemImage: "folder")
-            }
-            if let onOpenLongNote {
-                Button {
-                    voice.stop()
-                    onOpenLongNote()
-                } label: {
-                    Label("Long note", systemImage: "doc.text")
-                }
-            }
+        Button {
+            showsAttachmentOptions.toggle()
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .medium))
@@ -695,9 +683,29 @@ struct ComposerView: View {
                 .frame(width: controlHitSize, height: controlHitSize)
                 .contentShape(Rectangle())
         }
-        // Long note stays reachable even at the image cap; only fully disable the
-        // menu when it has nothing left to offer.
+        .buttonStyle(.plain)
+        .accessibilityLabel("Composer options")
+        .accessibilityValue(showsAttachmentOptions ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("composer-options-toggle")
         .disabled(photoDraft.slots.count >= ComposerPhotoDraft.limit && onOpenLongNote == nil && fileStager == nil)
+    }
+
+    private func selectAttachment(_ option: ComposerOption) {
+        showsAttachmentOptions = false
+        switch option {
+        case .richText:
+            voice.stop()
+            onOpenLongNote?()
+        case .files:
+            pickerDraft = photoDraft.generation
+            isFileImporterPresented = true
+        case .photos:
+            pickerDraft = photoDraft.generation
+            isPhotosPickerPresented = true
+        case .camera:
+            pickerDraft = photoDraft.generation
+            isCameraPresented = true
+        }
     }
 
     // Mic button — dictation toggle. While recording the glyph becomes an
@@ -753,6 +761,7 @@ struct ComposerView: View {
     }
 
     func sendIfNeeded() {
+        showsAttachmentOptions = false
         voice.stop()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Images, files or a staged link alone are sendable — text context is

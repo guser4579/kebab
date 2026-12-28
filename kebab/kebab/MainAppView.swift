@@ -64,6 +64,9 @@ struct MainAppView: View {
     @State private var isActivityActive = false
     @State private var multiplayerActivityRefreshRevision = 0
     @State private var multiplayerTarget: Entry?
+    @State private var presentedSharedLink: SharedEntryLink?
+    @State private var hasUnreadActivity = false
+    @Binding private var sharedLink: SharedEntryLink?
     @Binding private var onboarding: MultiplayerLink?
     /// The suspended Search session. Created when Search opens; destroyed when
     /// the user fully backs out (fully backing out ends Search). Never
@@ -134,9 +137,11 @@ struct MainAppView: View {
     let authViewModel: AuthViewModel
 
     init(supabase: SupabaseClient, authViewModel: AuthViewModel, multiplayerEnabled: Bool = false,
-         onboarding: Binding<MultiplayerLink?> = .constant(nil)) {
+         onboarding: Binding<MultiplayerLink?> = .constant(nil),
+         sharedLink: Binding<SharedEntryLink?> = .constant(nil)) {
         self.supabase = supabase
         _onboarding = onboarding
+        _sharedLink = sharedLink
         let owner = authViewModel.currentUserId?.uuidString ?? "signed-out"
         let textDraftKey = Self.feedDraftKey + "." + owner
         linkDraftKey = Self.feedLinkDraftKey + "." + owner
@@ -465,6 +470,12 @@ struct MainAppView: View {
         multiplayerTarget = entry
     }
 
+    private func refreshActivityBell() async {
+        if let value = try? await feedViewModel.multiplayer?.hasUnread(), !Task.isCancelled {
+            hasUnreadActivity = value
+        }
+    }
+
     private func continueOnboarding() async {
         guard let link = onboarding, let repository = feedViewModel.multiplayer else { return }
         do {
@@ -612,6 +623,7 @@ struct MainAppView: View {
                             isSearchActive = true
                         },
                         onActivityTapped: feedViewModel.multiplayer == nil ? nil : { isActivityActive = true },
+                        notificationBell: hasUnreadActivity ? .unread : .standard,
                         showsBottomSeparator: false
                     )
 
@@ -1032,6 +1044,7 @@ struct MainAppView: View {
                         }
                 )
             }
+            .composerOptionsHost()
             .entryActionsHost(
                 menuEntry: $activeEntryMenuEntry,
                 isMenuVisible: $isEntryActionSheetVisible,
@@ -1217,6 +1230,7 @@ struct MainAppView: View {
                 }
             }
             .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)
+            .entryShareHost(feedViewModel: feedViewModel)
             // A reminder that came due while the user was elsewhere in Kebab:
             // its own quiet banner, never the system one over the app.
             .overlay(alignment: .top) {
@@ -1258,7 +1272,8 @@ struct MainAppView: View {
                     MultiplayerActivityView(
                         repository: repository,
                         refreshRevision: multiplayerActivityRefreshRevision,
-                        open: openMultiplayerEntry
+                        open: openMultiplayerEntry,
+                        onRead: refreshActivityBell
                     )
                 }
             }
@@ -1274,13 +1289,28 @@ struct MainAppView: View {
                     }
                 }
             }
+            .sheet(item: $presentedSharedLink) { link in
+                if let repository = feedViewModel.multiplayer {
+                    SharedEntryLinkView(link: link, repository: repository, open: openMultiplayerEntry)
+                        .presentationDetents([.height(240)])
+                        .presentationDragIndicator(.hidden)
+                }
+            }
+            .task(id: scenePhase == .active ? sharedLink : nil) {
+                guard scenePhase == .active, let sharedLink else { return }
+                presentedSharedLink = sharedLink
+                self.sharedLink = nil
+            }
             .task(id: scenePhase == .active ? onboarding : nil) {
                 if scenePhase == .active { await continueOnboarding() }
             }
             .task(id: scenePhase) {
                 guard feedViewModel.multiplayer != nil, scenePhase == .active else { return }
+                await refreshActivityBell()
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    await refreshActivityBell()
+                    if isActivityActive { multiplayerActivityRefreshRevision &+= 1 }
                     await scopeCoordinator.store(for: .all).revalidateNewest()
                 }
             }
@@ -1292,6 +1322,7 @@ struct MainAppView: View {
                 await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) {
                     guard authViewModel.currentUserId == userID else { return }
                     multiplayerActivityRefreshRevision &+= 1
+                    Task { await refreshActivityBell() }
                     scopeCoordinator.revalidateAllWarm()
                 }
             }

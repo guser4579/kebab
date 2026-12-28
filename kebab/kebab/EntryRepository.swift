@@ -37,7 +37,21 @@ final class EntryRepository {
             .limit(1)
             .execute()
             .value
-        return entries.first
+        guard let entry = entries.first else { return nil }
+        guard let contextID = entry.share_context_id, entry.parent_id == nil else { return entry }
+
+        let personal: [ViewerResurface] = try await supabase.from("multiplayer_viewer_resurfaces")
+            .select("resurface_count")
+            .eq("context_id", value: contextID)
+            .limit(1)
+            .execute()
+            .value
+        guard let count = personal.first?.resurface_count else { return entry }
+        return entry.withResurfaceCount(entry.resurface_count + count)
+    }
+
+    private nonisolated struct ViewerResurface: Decodable {
+        let resurface_count: Int
     }
 
     func fetchComments(rootId: UUID) async throws -> [Entry] {

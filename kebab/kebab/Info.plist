@@ -4,6 +4,17 @@
 <dict>
 	<key>KebabHostedMultiplayer</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.sean.kebab.multiplayer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kebab-multiplayer</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>JetBrainsMonoNL-Bold.ttf</string>

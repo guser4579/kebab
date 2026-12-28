@@ -9,6 +9,92 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 99
+
+Client branch `codex/multiplayer-99` starts from the build 98 release branch.
+Build 98 remains available in the `kebab-beta` internal TestFlight group.
+App Store Connect app `6760504777`, Apple signing team `CPAS7LJ7Q5`.
+
+- Recipient Resurface writes an idempotent timestamp and count on a private
+  per-viewer row. All projects that viewer's order and count with the existing
+  cursor and row shape. A recipient's action leaves the entry, owner, revision
+  and other viewers' feeds intact. A pinned shared entry retains its pin.
+- Share uses the same partial-sheet host, surface, grabber, rows, dividers,
+  buttons and dismissal as Reminder. The supplied share glyph uses the
+  comment and resurface assets' 2-unit stroke on the shared 24-unit grid.
+- Shared roots identify author and sharer. Comments, nested replies and
+  tombstones use server-authorized display names or deleted-account labels.
+- Copy Link uses the registered `kebab-multiplayer://entry/` route.
+  The author can rotate a revoked token, approve or decline pending requests,
+  and separately manage existing members. Locked links expose only access
+  state. A private reference still requires its own grant.
+- The notification bell uses the supplied standard and unread glyphs.
+  The composer options use the supplied Rich text, Files, Photos and Camera
+  glyphs. The panel follows the composer frame with a 12-point gap.
+- The X reference screenshot was unavailable in the task attachment. The
+  composer follows the written layout reference and Kebab's existing styling.
+
+### Client 99 hosted migration
+
+Applied Management API migration `20261228181557`
+(`kebab_multiplayer_client_99_f9a330707246`) on project
+`bjhyaqjimicxtgulvnrl`. It contains
+`20261231120000_multiplayer_client_99.sql`
+with file SHA-256
+`2ba4fe95d5a51eebf62d419ce5bab6bb033e27780917904b031ea9560af6fd41`.
+Bundle SHA-256
+`f9a330707246e66aee5b5022975653ec009c3b97264f5f9e002b29a916ed8704`.
+
+The migration adds the viewer-only Resurface table and two private
+link/request tables. It adds narrow authenticated RPCs and updates the
+existing feed projection without changing its signature. Replayed twice
+against the private restored hosted schema and the local HTTP test database.
+The immediate live inventory preserved all 11 active account IDs, 1,639
+entries, 98 collections, 68 Storage objects, 11 share contexts, 22 members
+and the existing anonymous RPC grants. No Edge deployment was needed.
+
+The four-account hosted test passed with 2 recipient Realtime inserts and
+0 outsider inserts. It confirmed legacy private CRUD, the Client 99 sharing,
+link, attribution and Resurface contracts, stale edit and delete HTTP 409
+responses, exact signed media bytes, retirement, and fixture cleanup for
+all four accounts. Reproduce the hosted contract with
+`node supabase/tests/multiplayer_hosted_test.mjs bjhyaqjimicxtgulvnrl --create-and-clean-up-fixtures --client-99`.
+Run `node supabase/operations/hosted_multiplayer_release.mjs --client-99-plan`
+to inspect the migration digest.
+
+### Client 99 verification
+
+- Release iOS suite on an iPhone 17 simulator running iOS 26.5 passed 269
+  tests across 17 suites, including six new tests for copied links, shared
+  attribution, notification icons and composer options.
+- The native Avery and Blake checks exercised Share and Reminder together,
+  the standard and unread bell and their accessibility labels, scope-local
+  Resurface, author and sharer labels, comments, retired and deleted
+  attribution, and locked private references. The composer options matched
+  their label order, width, alignment, 44-point minimum row targets and
+  12-point gap with the keyboard hidden and visible. An outside tap
+  dismissed the menu without hiding the focused keyboard.
+- The copied app URL opened the original entry on the author's simulator.
+  With the REST transport disconnected, a reply survived termination,
+  replayed on relaunch after connectivity returned, and reached the
+  database exactly once. The hosted API contract covered nested replies
+  and denied private-reference access during the same verification run.
+- All seven changed SVGs use the shared 21-point glyph and 24-point box.
+  The source geometry is retained, including the share paths with the
+  normalized 2-unit stroke. Side-by-side simulator captures are in
+  `Kebab-TestFlight-99-Evidence.qVab4T` under the local Codex workspace.
+
+The native test source lives in `kebab/verification`. Start the existing
+disposable GoTrue/PostgREST/Mailpit harness with
+`KEBAB_LOCAL_GATEWAY_PORT=55540`, apply the migrations locally, then run
+`node supabase/tests/multiplayer_client_99_test.mjs --seed-visual` with the
+same gateway port. Install the Debug app on fresh Avery and Blake simulators
+and run the corresponding methods in the standalone `KebabNativeUITests`
+scheme. The offline method additionally uses
+`node supabase/tests/multiplayer_visual_proxy.mjs` over loopback.
+
+HTTPS universal-link hosting and scheduled orphan cleanup remain follow-ups.
+
 ## Hosted deployment
 
 Management API migration `20261228155535`

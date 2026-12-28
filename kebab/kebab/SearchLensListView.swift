@@ -81,6 +81,7 @@ struct SearchLensListView: View {
             onEntryMoved: { Task { await corpus.refreshIfNeeded() } }
         )
         .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)
+        .entryShareHost(feedViewModel: feedViewModel)
         .entryPendingWarningAlert(id: $pendingWarningId, feedViewModel: feedViewModel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Style.Color.background)

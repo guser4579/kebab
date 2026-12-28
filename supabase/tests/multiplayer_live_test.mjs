@@ -9,7 +9,7 @@ const mail = `http://127.0.0.1:${gateway + 3}`;
 const key = process.env.KEBAB_MULTIPLAYER_SUPABASE_KEY;
 const token = () => randomBytes(32).toString("base64url");
 
-async function call(path, { jwt, method = "GET", body, status } = {}) {
+export async function call(path, { jwt, method = "GET", body, status } = {}) {
   const headers = { "Content-Type": "application/json", Prefer: "return=representation" };
   if (key) headers.apikey = key;
   if (jwt) headers.Authorization = `Bearer ${jwt}`;
@@ -36,7 +36,7 @@ export async function login(email) {
         const { user, access_token } = await call("/auth/v1/verify", {
           method: "POST", body: { email, token: code, type: "email" }
         });
-        return { id: user.id, jwt: access_token };
+        return { id: user.id, jwt: access_token, email };
       }
       throw new Error("Local email is missing the OTP template code");
     }

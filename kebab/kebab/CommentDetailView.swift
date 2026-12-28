@@ -578,6 +578,7 @@ struct CommentDetailView: View {
                     isThreaded: true,
                     showsEllipsis: false,
                     showsActionRow: false,
+                    sharingViewModel: feedViewModel,
                     onToggleChecklistItem: root.share_context_id != nil && root.user_id != feedViewModel.currentUserId ? nil : { snapshot, lineIndex in
                         feedViewModel.toggleChecklistItem(entry: snapshot, lineIndex: lineIndex)
                     }
@@ -663,6 +664,7 @@ struct CommentDetailView: View {
     private var commentContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerRow
+            SharedEntryByline(entry: displayedComment, repository: feedViewModel.multiplayer)
 
             Color.clear
                 .frame(height: 4)
@@ -720,7 +722,14 @@ struct CommentDetailView: View {
         }
     }
 
+    @ViewBuilder
     private var contentText: some View {
-        CommentLinkText(text: rootCommentDisplayContent)
+        if displayedComment.isTombstone {
+            MultiplayerTombstoneLabel(entry: displayedComment, repository: feedViewModel.multiplayer, title: "Comment deleted")
+                .font(Style.Typography.meta())
+                .foregroundStyle(Style.Color.secondary)
+        } else {
+            CommentLinkText(text: rootCommentDisplayContent)
+        }
     }
 }

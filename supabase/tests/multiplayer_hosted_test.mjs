@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { createEntry, runMultiplayerContract } from "./multiplayer_live_test.mjs";
+import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -10,6 +11,7 @@ const fixtureTag = randomUUID();
 const accounts = [];
 const sockets = new Set();
 const checkRealtime = !process.argv.includes("--skip-realtime");
+const checkClient99 = process.argv.includes("--client-99");
 
 if (process.argv[2] !== project || process.argv[3] !== "--create-and-clean-up-fixtures") {
   throw new Error("Pass the production project ref and --create-and-clean-up-fixtures.");
@@ -225,11 +227,17 @@ let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
   stage = "four-account sharing, replies, activity, references, retries and visibility";
-  const { author, recipient, root } = await runMultiplayerContract({
+  const { author, recipient, outsider, onboarded, root } = await runMultiplayerContract({
     request, signIn, verifyProjections: true, verifyMedia,
     observeShare: checkRealtime ? observeShare : undefined,
     onStage: (name) => { stage = name; }
   });
+
+  let client99Root;
+  if (checkClient99) {
+    stage = "client 99 viewer resurface, attribution, copied links and unread state";
+    ({ root: client99Root } = await runClient99Contract({ request, author, recipient, outsider, onboarded }));
+  }
 
   stage = "legacy private entry create, feed, edit and delete";
   const privateEntry = await createEntry(request, recipient, "Hosted verification private entry");
@@ -274,6 +282,15 @@ try {
   assert(survivingThread.some((row) => row.id === root && row.deleted_at && row.content === ""));
   assert(survivingThread.some((row) => row.id === survivor && row.content === "Collaborator reply survives account retirement"));
   assert.equal((await endpoint(recipient, "download", download)).status, 404);
+  if (client99Root) {
+    stage = "client 99 retired author attribution";
+    const attribution = await request("/rest/v1/rpc/multiplayer_entry_attribution", {
+      jwt: recipient.jwt, method: "POST", body: { p_entry_id: client99Root }
+    });
+    assert.deepEqual(attribution, {
+      author: "Deleted account", sharer: "Deleted account", deleted_by: "Deleted account"
+    });
+  }
   const oldSignedURL = await fetch(signed.url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   assert(!oldSignedURL.ok, "queued media bytes survived the cleanup worker");
   console.log(`Hosted contract passed with four isolated accounts, including ${checkRealtime ? "Realtime and " : ""}private media.`);
