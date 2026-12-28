@@ -228,34 +228,47 @@ struct ComposerFileStrip: View {
 /// identical in both. Scrolls horizontally rather than growing vertically.
 struct ComposerThumbnailStrip: View {
 
-    @Binding var images: [PendingImage]
+    @ObservedObject var draft: ComposerPhotoDraft
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(images) { pending in
-                    Image(uiImage: pending.image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 56, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(alignment: .topTrailing) {
+        if draft.restoreFailed {
+            Button("Couldn’t open draft photos. Retry") { draft.restore() }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(draft.slots) { slot in
+                        ZStack(alignment: .topTrailing) {
+                            Group {
+                                if let image = slot.image {
+                                    Image(uiImage: image.image).resizable().scaledToFill()
+                                } else if slot.unavailable {
+                                    Image(systemName: "exclamationmark.triangle")
+                                        .accessibilityLabel("Photo unavailable")
+                                } else {
+                                    ProgressView("Preparing photo").labelsHidden()
+                                }
+                            }
+                            .frame(width: 56, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+
                             Button {
-                                images.removeAll { $0.id == pending.id }
+                                draft.remove(slot.id)
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.system(size: 16))
                                     .foregroundStyle(.white, .black.opacity(0.6))
                                     .padding(2)
+                                    .frame(width: 32, height: 32, alignment: .topTrailing)
                                     .contentShape(Rectangle())
                             }
+                            .accessibilityLabel("Remove photo")
                             .buttonStyle(.plain)
                         }
+                    }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        // Horizontal ScrollViews claim all offered height; pin to content.
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

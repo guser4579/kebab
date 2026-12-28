@@ -6,8 +6,7 @@ struct MainAppView: View {
     /// UserDefaults key backing the feed composer draft, so an in-progress
     /// message survives app termination and failed sends.
     private static let feedDraftKey = "composer.draft.feed"
-    /// Staged link survives alongside the text draft (images stay in-memory,
-    /// matching existing draft-persistence parity).
+    /// A staged link survives alongside the text draft.
     private static let feedLinkDraftKey = "composer.draft.feed.link"
 
     private let supabase: SupabaseClient
@@ -18,8 +17,7 @@ struct MainAppView: View {
     @StateObject private var scopeCoordinator: FeedScopeCoordinator
     @State private var composerText: String =
         UserDefaults.standard.string(forKey: MainAppView.feedDraftKey) ?? ""
-    /// Images staged in the feed composer (in-memory only; restored on failed send).
-    @State private var composerImages: [PendingImage] = []
+    private var composerPhotos: ComposerPhotoDraft { authViewModel.draftPhotos }
     @StateObject private var composerFiles = ComposerFileStager()
     /// Link staged in the feed composer as a compact chip (pasted URL).
     @State private var composerLink: URL? =
@@ -71,7 +69,7 @@ struct MainAppView: View {
     @State private var deleteCandidate: Collection?
     /// Pending entry whose sync permanently failed; drives the Retry/Discard alert.
     @State private var pendingWarningId: UUID?
-    /// Full-screen composer — the same draft (composerText/composerImages) at
+    /// Full-screen composer — the same draft (text and photos) at
     /// maximum accommodation, entered from the constrained state's expand control.
     @State private var composerPresentation = ComposerPresentation()
     // Post-capture state: the just-captured entry gets a transient action
@@ -213,6 +211,8 @@ struct MainAppView: View {
     /// One submission path for every composer state (inline and full-screen):
     /// the draft stays editable until the outbox write succeeds.
     private func sendDraft(_ content: String) -> Bool {
+        guard let owner = composerPhotos.owner, owner == supabase.auth.currentSession?.user.id,
+              !composerPhotos.blocksSend, !composerFiles.isStaging else { return false }
         // Every scope obeys the live-edge rule: at the edge the entry flows
         // in naturally; away from it the viewport is preserved and the entry
         // becomes an unseen arrival in the active scope.
@@ -222,16 +222,16 @@ struct MainAppView: View {
         let targetId = feedViewModel.activeCollectionFilter?.targetCollectionId
         guard let queuedId = feedViewModel.queueEntry(
             content: content,
-            images: composerImages,
             files: composerFiles.readyFiles,
             linkURL: composerLink,
-            collectionId: targetId
+            collectionId: targetId,
+            photoDraft: composerPhotos.readyRecord
         ) else {
             showTransientNotice("Couldn’t save this entry. Your draft is here to try again.")
             return false
         }
         composerFiles.didEnqueue()
-        composerImages = []
+        composerPhotos.didEnqueue()
         composerLink = nil
         // Creating is a strong resume signal, and the committed (pending)
         // entry is searchable immediately — offline included.
@@ -677,6 +677,7 @@ struct MainAppView: View {
                     // feed's scroll geometry is a stable physical surface.
                     .safeAreaPadding(.bottom, Style.Layout.feedBottomReserve)
                     .task {
+                        composerPhotos.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         composerFiles.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         // Search infrastructure: per-user stores plus the
                         // corpus mirror's data sources.
@@ -848,7 +849,7 @@ struct MainAppView: View {
                             maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                             placeholder: composerPlaceholder,
                             allowsAttachments: true,
-                            attachedImages: $composerImages,
+                            photoDraft: composerPhotos,
                             attachedLink: $composerLink,
                             restsCollapsed: $composerPresentation.restsCollapsed,
                             onSent: { content in
@@ -1027,7 +1028,7 @@ struct MainAppView: View {
                 if composerPresentation.isFullScreen {
                     ComposerFullScreenView(
                         text: $composerText,
-                        attachedImages: $composerImages,
+                        photoDraft: composerPhotos,
                         attachedLink: $composerLink,
                         fileStager: composerFiles,
                         onSend: {

@@ -253,7 +253,7 @@ struct FileAttachmentTests {
         }
         let send: () -> Void
         if fullscreen {
-            let composer = ComposerFullScreenView(text: text, attachedImages: .constant([]), attachedLink: .constant(nil),
+            let composer = ComposerFullScreenView(text: text, photoDraft: .idle, attachedLink: .constant(nil),
                                                   fileStager: .idle, onSend: submit, onDismiss: { dismissals += 1 })
             send = composer.sendIfNeeded
         } else {

@@ -219,9 +219,7 @@ struct ComposerView: View {
     var placeholder: String = "Make an entry"
     /// Enables the "+" attach menu (main feed composer only — root entries).
     var allowsAttachments: Bool = false
-    /// Images staged for the next send. Owned by the host so a failed send
-    /// can restore them alongside the text draft.
-    @Binding var attachedImages: [PendingImage]
+    @ObservedObject var photoDraft: ComposerPhotoDraft
     /// Link staged for the next send as a compact chip (pasted URL). Owned by
     /// the host — part of the same single draft as text and images.
     @Binding var attachedLink: URL?
@@ -249,7 +247,7 @@ struct ComposerView: View {
         maxHeight: CGFloat,
         placeholder: String = "Make an entry",
         allowsAttachments: Bool = false,
-        attachedImages: Binding<[PendingImage]> = .constant([]),
+        photoDraft: ComposerPhotoDraft? = nil,
         attachedLink: Binding<URL?> = .constant(nil),
         requestFocus: Binding<Bool> = .constant(false),
         restsCollapsed: Binding<Bool> = .constant(false),
@@ -263,7 +261,7 @@ struct ComposerView: View {
         self.maxHeight = maxHeight
         self.placeholder = placeholder
         self.allowsAttachments = allowsAttachments
-        self._attachedImages = attachedImages
+        self.photoDraft = photoDraft ?? .idle
         self._attachedLink = attachedLink
         self._requestFocus = requestFocus
         self._restsCollapsed = restsCollapsed
@@ -294,19 +292,19 @@ struct ComposerView: View {
     @State private var isFileImporterPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
 
-    private let maxImages = 4
+    @State private var pickerDraft: UUID?
 
     private var hasFiles: Bool {
         !observedStager.files.isEmpty
     }
 
-    private var isStagingFiles: Bool {
-        observedStager.isStaging
+    private var isPreparingAttachments: Bool {
+        observedStager.isStaging || photoDraft.blocksSend
     }
 
     private var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !attachedImages.isEmpty
+            || !photoDraft.slots.isEmpty
             || hasFiles
             || attachedLink != nil
     }
@@ -345,7 +343,7 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if attachedLink != nil || !attachedImages.isEmpty || hasFiles {
+            if attachedLink != nil || photoDraft.restoreFailed || !photoDraft.slots.isEmpty || hasFiles {
                 VStack(alignment: .leading, spacing: 8) {
                     if let url = attachedLink {
                         ComposerLinkChip(url: url) {
@@ -353,8 +351,8 @@ struct ComposerView: View {
                             attachedLink = nil
                         }
                     }
-                    if !attachedImages.isEmpty {
-                        ComposerThumbnailStrip(images: $attachedImages)
+                    if photoDraft.restoreFailed || !photoDraft.slots.isEmpty {
+                        ComposerThumbnailStrip(draft: photoDraft)
                     }
                     if let fileStager, hasFiles {
                         ComposerFileStrip(stager: fileStager)
@@ -462,35 +460,29 @@ struct ComposerView: View {
         .photosPicker(
             isPresented: $isPhotosPickerPresented,
             selection: $photoSelection,
-            maxSelectionCount: max(1, maxImages - attachedImages.count + FileLimits.maxFiles - (fileStager?.files.count ?? 0)),
+            maxSelectionCount: max(1, ComposerPhotoDraft.limit - photoDraft.slots.count + FileLimits.maxFiles - (fileStager?.files.count ?? 0)),
+            selectionBehavior: .ordered,
             matching: fileStager == nil ? .images : .any(of: [.images, .videos])
         )
         .onChange(of: photoSelection) { _, items in
             guard !items.isEmpty else { return }
-            Task {
-                for item in items {
-                    // Videos become file attachments, with their own limit.
-                    if let fileStager, item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                        fileStager.add(pickedVideo: item)
-                        continue
-                    }
-                    guard attachedImages.count < maxImages else { continue }
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let staged = await PendingImage.staged(fromData: data) {
-                        attachedImages.append(staged)
+            photoSelection = []
+            guard pickerDraft == photoDraft.generation else { return }
+            for item in items {
+                if let fileStager, item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                    fileStager.add(pickedVideo: item)
+                } else {
+                    photoDraft.add {
+                        guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+                        return await PendingImage.staged(fromData: data)
                     }
                 }
-                photoSelection = []
             }
         }
         .fullScreenCover(isPresented: $isCameraPresented) {
             CameraPicker { image in
-                Task {
-                    guard attachedImages.count < maxImages else { return }
-                    if let staged = await PendingImage.staged(fromImage: image) {
-                        attachedImages.append(staged)
-                    }
-                }
+                guard pickerDraft == photoDraft.generation else { return }
+                photoDraft.add(images: [image])
             }
             .ignoresSafeArea()
         }
@@ -499,7 +491,7 @@ struct ComposerView: View {
             allowedContentTypes: fileStager == nil ? [.image] : [.item],
             allowsMultipleSelection: true
         ) { result in
-            guard case .success(let urls) = result else { return }
+            guard pickerDraft == photoDraft.generation, case .success(let urls) = result else { return }
             // Images keep the image pipeline. Everything else is a file, which
             // the stager copies while its security scope is open.
             let images = urls.filter { url in
@@ -511,17 +503,15 @@ struct ComposerView: View {
             }
             // Read while the security scope is open; stage (decode/encode)
             // off-main afterwards.
-            let datas: [Data] = images.compactMap { url in
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try? Data(contentsOf: url)
-            }
-            Task {
-                for data in datas {
-                    guard attachedImages.count < maxImages else { break }
-                    if let staged = await PendingImage.staged(fromData: data) {
-                        attachedImages.append(staged)
-                    }
+            for url in images {
+                photoDraft.add {
+                    let data = await Task.detached(priority: .userInitiated) {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        return try? Data(contentsOf: url)
+                    }.value
+                    guard let data else { return nil }
+                    return await PendingImage.staged(fromData: data)
                 }
             }
         }
@@ -682,14 +672,7 @@ struct ComposerView: View {
 
     /// Pasted images enter the exact same pipeline as picked ones.
     private func appendPastedImages(_ images: [UIImage]) {
-        Task {
-            for image in images {
-                guard attachedImages.count < maxImages else { break }
-                if let staged = await PendingImage.staged(fromImage: image) {
-                    attachedImages.append(staged)
-                }
-            }
-        }
+        photoDraft.add(images: images)
     }
 
     /// Holds the row's room for `attachMenu`, which floats over the glass.
@@ -704,16 +687,19 @@ struct ComposerView: View {
     private var attachMenu: some View {
         Menu {
             Button {
+                pickerDraft = photoDraft.generation
                 isCameraPresented = true
             } label: {
                 Label("Camera", systemImage: "camera")
             }
             Button {
+                pickerDraft = photoDraft.generation
                 isPhotosPickerPresented = true
             } label: {
                 Label("Photos", systemImage: "photo.on.rectangle")
             }
             Button {
+                pickerDraft = photoDraft.generation
                 isFileImporterPresented = true
             } label: {
                 Label("Files", systemImage: "folder")
@@ -730,7 +716,7 @@ struct ComposerView: View {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(
-                    attachedImages.count >= maxImages && fileStager == nil
+                    photoDraft.slots.count >= ComposerPhotoDraft.limit && fileStager == nil
                         ? Style.Color.secondary.opacity(0.35)
                         : Style.Color.secondary
                 )
@@ -739,7 +725,7 @@ struct ComposerView: View {
         }
         // Long note stays reachable even at the image cap; only fully disable the
         // menu when it has nothing left to offer.
-        .disabled(attachedImages.count >= maxImages && onOpenLongNote == nil && fileStager == nil)
+        .disabled(photoDraft.slots.count >= ComposerPhotoDraft.limit && onOpenLongNote == nil && fileStager == nil)
     }
 
     // Mic button — dictation toggle. While recording the glyph becomes an
@@ -796,17 +782,17 @@ struct ComposerView: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(!hasContent || isStagingFiles)
+        .disabled(!hasContent || isPreparingAttachments)
     }
 
     func sendIfNeeded() {
         voice.stop()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Images, files or a staged link alone are sendable — text context is
-        // optional. The host reads attachedImages/attachedLink itself (and
+        // optional. The host reads the photo draft and staged link (and
         // clears them) inside onSent.
-        guard !isStagingFiles,
-              !trimmed.isEmpty || !attachedImages.isEmpty || hasFiles || attachedLink != nil
+        guard !isPreparingAttachments,
+              !trimmed.isEmpty || !photoDraft.slots.isEmpty || hasFiles || attachedLink != nil
         else { return }
         guard onSent(trimmed) else { return }
         suppressLayoutAnimation = true

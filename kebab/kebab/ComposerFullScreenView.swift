@@ -14,7 +14,7 @@ import UIKit
 struct ComposerFullScreenView: View {
 
     @Binding var text: String
-    @Binding var attachedImages: [PendingImage]
+    @ObservedObject var photoDraft: ComposerPhotoDraft
     /// Same staged link as the inline composer — one draft, every state.
     @Binding var attachedLink: URL?
     /// Same staged files as the inline composer.
@@ -26,29 +26,28 @@ struct ComposerFullScreenView: View {
 
     private var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !attachedImages.isEmpty
+            || !photoDraft.slots.isEmpty
             || !fileStager.files.isEmpty
             || attachedLink != nil
     }
 
-    /// A video still compressing holds the send back.
     private var canSend: Bool {
-        hasContent && !fileStager.isStaging
+        hasContent && !fileStager.isStaging && !photoDraft.blocksSend
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
 
-            if attachedLink != nil || !attachedImages.isEmpty || !fileStager.files.isEmpty {
+            if attachedLink != nil || photoDraft.restoreFailed || !photoDraft.slots.isEmpty || !fileStager.files.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if let url = attachedLink {
                         ComposerLinkChip(url: url) {
                             attachedLink = nil
                         }
                     }
-                    if !attachedImages.isEmpty {
-                        ComposerThumbnailStrip(images: $attachedImages)
+                    if photoDraft.restoreFailed || !photoDraft.slots.isEmpty {
+                        ComposerThumbnailStrip(draft: photoDraft)
                     }
                     if !fileStager.files.isEmpty {
                         ComposerFileStrip(stager: fileStager)
@@ -62,16 +61,7 @@ struct ComposerFullScreenView: View {
             FullScreenTextEditor(
                 text: $text,
                 formatting: true,
-                onPasteImages: { pasted in
-                    Task {
-                        for image in pasted {
-                            guard attachedImages.count < 4 else { break }
-                            if let staged = await PendingImage.staged(fromImage: image) {
-                                attachedImages.append(staged)
-                            }
-                        }
-                    }
-                },
+                onPasteImages: { photoDraft.add(images: $0) },
                 onPasteLink: { url in
                     attachedLink = url
                 }

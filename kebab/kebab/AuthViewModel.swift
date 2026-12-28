@@ -13,7 +13,10 @@ final class AuthViewModel: ObservableObject {
     /// `true` after the first `checkSession()` finishes (success or failure).
     @Published private(set) var hasResolvedInitialSession: Bool = false
     @Published var codeSent: Bool = false
-    @Published private(set) var currentUserId: UUID?
+    let draftPhotos = ComposerPhotoDraft()
+    @Published private(set) var currentUserId: UUID? {
+        didSet { draftPhotos.configure(owner: currentUserId) }
+    }
     @Published var currentUserEmail: String?
 
     private let supabase: SupabaseClient

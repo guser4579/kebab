@@ -256,10 +256,11 @@ final class FeedViewModel: ObservableObject {
         images: [PendingImage] = [],
         files: [PendingFile] = [],
         linkURL: URL? = nil,
-        collectionId: UUID? = nil
+        collectionId: UUID? = nil,
+        photoDraft: PendingEntry? = nil
     ) -> UUID? {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty || linkURL != nil else { return nil }
+        guard !trimmed.isEmpty || photoDraft != nil || !images.isEmpty || !files.isEmpty || linkURL != nil else { return nil }
 
         do {
             let pending = try outbox.enqueue(
@@ -268,7 +269,8 @@ final class FeedViewModel: ObservableObject {
                 files: files,
                 linkURL: linkURL?.absoluteString,
                 collectionId: collectionId,
-                authorUserId: supabase.auth.currentSession?.user.id
+                authorUserId: supabase.auth.currentSession?.user.id,
+                photoDraft: photoDraft
             )
             pendingEntries.append(pending)
             kickFlush()

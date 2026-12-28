@@ -101,7 +101,7 @@ enum EditorPrewarm {
         guard let window = keyWindow else { return }
         let host = UIHostingController(rootView: ComposerFullScreenView(
             text: .constant("Warm"),
-            attachedImages: .constant([]),
+            photoDraft: .idle,
             attachedLink: .constant(nil),
             fileStager: .idle,
             onSend: { false },

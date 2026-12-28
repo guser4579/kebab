@@ -27,7 +27,7 @@ nonisolated struct PendingFile: Codable, Identifiable, Equatable, Sendable {
 /// `id` is client-generated and becomes the entry's server id on sync, which
 /// makes retries idempotent: if a previous attempt actually landed before the
 /// connection dropped, the duplicate-key rejection is treated as success.
-struct PendingEntry: Codable, Identifiable, Equatable {
+nonisolated struct PendingEntry: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     let content: String
     let collectionId: UUID?
@@ -143,13 +143,44 @@ nonisolated final class OutboxStore: @unchecked Sendable {
             .appendingPathComponent("\(reply.id).json"))
     }
 
+    // Draft records share the queue format and directory. Only .json records
+    // drain. Renaming an owner's .draft is the commit point for a photo send.
+    private func draftURL(owner: UUID) -> URL {
+        directory.appendingPathComponent(owner.uuidString + ".draft")
+    }
+
+    func loadPhotoDraft(owner: UUID) throws -> PendingEntry? {
+        let data: Data
+        do { data = try Data(contentsOf: draftURL(owner: owner)) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+        let draft = try decoder.decode(PendingEntry.self, from: data)
+        guard draft.authorUserId == owner else { throw CocoaError(.fileReadCorruptFile) }
+        return draft
+    }
+
+    func writePhotoDraft(_ draft: PendingEntry, owner: UUID) throws {
+        let url = draftURL(owner: owner)
+        if draft.imageFilenames.isEmpty {
+            try FileManager.default.removeItem(at: url)
+        } else {
+            try writeAtomically(encoder.encode(draft), url)
+        }
+    }
+
     /// Stages pre-encoded images: attach time already produced upload-ready
     /// JPEG bytes, so send-time staging is just small file writes — no
     /// resize, no encode, no main-thread image work.
     /// Files were staged at attach time, so they're only referenced here.
     @MainActor
-    func enqueue(content: String, images: [PendingImage], files: [PendingFile] = [], linkURL: String?, collectionId: UUID?, authorUserId: UUID?) throws -> PendingEntry {
-        let id = UUID()
+    func enqueue(content: String, images: [PendingImage], files: [PendingFile] = [], linkURL: String?, collectionId: UUID?, authorUserId: UUID?, photoDraft: PendingEntry? = nil) throws -> PendingEntry {
+        if let photoDraft {
+            guard images.isEmpty, !photoDraft.imageFilenames.isEmpty, let owner = authorUserId,
+                  owner == photoDraft.authorUserId, let saved = try loadPhotoDraft(owner: owner),
+                  saved.id == photoDraft.id, saved.imageFilenames == photoDraft.imageFilenames else {
+                throw OutboxPhotoError.unreadable
+            }
+        }
+        let id = photoDraft?.id ?? UUID()
         var filenames: [String] = []
         do {
             for (index, image) in images.enumerated() {
@@ -161,13 +192,18 @@ nonisolated final class OutboxStore: @unchecked Sendable {
                 id: id,
                 content: content,
                 collectionId: collectionId,
-                imageFilenames: filenames,
+                imageFilenames: photoDraft?.imageFilenames ?? filenames,
                 linkURL: linkURL,
                 files: files.isEmpty ? nil : files,
                 createdAt: Date(),
                 authorUserId: authorUserId
             )
-            try persist(pending)
+            if photoDraft != nil, let owner = authorUserId {
+                try writePhotoDraft(pending, owner: owner)
+                try FileManager.default.moveItem(at: draftURL(owner: owner), to: jsonURL(for: id))
+            } else {
+                try persist(pending)
+            }
             for (image, filename) in zip(images, filenames) {
                 ImageCache.insert(image.image, for: imageURL(for: filename))
             }
@@ -282,9 +318,7 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         }
     }
 
-    /// A draft's staged files don't survive the process, because only the text
-    /// and link are saved. Called at launch, before anything is staged, to clear
-    /// what no queued entry refers to.
+    /// Non-photo file imports have no persistent draft. Sweep only their directory.
     func sweepOrphanedFiles(keeping pending: [PendingEntry]) {
         var referenced = Set<String>()
         for file in pending.flatMap({ $0.files ?? [] }) {
