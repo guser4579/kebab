@@ -51,22 +51,26 @@ existing feed projection without changing its signature. Replayed twice
 against the private restored hosted schema and the local HTTP test database.
 The immediate live inventory preserved all 11 active account IDs, 1,639
 entries, 98 collections, 68 Storage objects, 11 share contexts, 22 members
-and the existing anonymous RPC grants. No Edge deployment was needed.
+and the existing anonymous RPC grants.
 
 The four-account hosted test passed with 2 recipient Realtime inserts and
 0 outsider inserts. It confirmed legacy private CRUD, the Client 99 sharing,
 link, attribution and Resurface contracts, stale edit and delete HTTP 409
 responses, exact signed media bytes, retirement, and fixture cleanup for
-all four accounts. Reproduce the hosted contract with
+all four accounts. The active account IDs, 98 collections and 68 Storage
+objects matched the pre-test inventory after cleanup. The retirement
+contract retains the synthetic authored tombstones and share context history.
+Reproduce the hosted contract with
 `node supabase/tests/multiplayer_hosted_test.mjs bjhyaqjimicxtgulvnrl --create-and-clean-up-fixtures --client-99`.
 Run `node supabase/operations/hosted_multiplayer_release.mjs --client-99-plan`
 to inspect the migration digest.
 
 ### Client 99 verification
 
-- Release iOS suite on an iPhone 17 simulator running iOS 26.5 passed 269
-  tests across 17 suites, including six new tests for copied links, shared
-  attribution, notification icons and composer options.
+- The iOS suites on an iPhone 17 simulator running iOS 26.5 passed 269
+  Release tests and 270 Debug tests across 17 suites in each configuration.
+  Six new tests cover copied links, shared attribution, notification icons
+  and composer options.
 - The native Avery and Blake checks exercised Share and Reminder together,
   the standard and unread bell and their accessibility labels, scope-local
   Resurface, author and sharer labels, comments, retired and deleted
@@ -77,6 +81,7 @@ to inspect the migration digest.
 - The copied app URL opened the original entry on the author's simulator.
   Blake opened the same link while viewing a nested reply. The access
   prompt appeared without entry content and accepted the access request.
+  Avery approved it in Activity Center and Blake's link reached the entry.
   With the REST transport disconnected, a reply survived termination,
   replayed on relaunch after connectivity returned, and reached the
   database exactly once. The hosted API contract covered nested replies
@@ -94,6 +99,23 @@ same gateway port. Install the Debug app on fresh Avery and Blake simulators
 and run the corresponding methods in the standalone `KebabNativeUITests`
 scheme. The offline method additionally uses
 `node supabase/tests/multiplayer_visual_proxy.mjs` over loopback.
+
+### Client 99 TestFlight distribution
+
+Archive source commit `85d5510b253e39242f5c278a51b3815d17072605`.
+Xcode built the Release archive and signed its export with the existing
+Apple Distribution identity for team `CPAS7LJ7Q5`. Package checks verified
+`com.sean.kebab`, version `1.0 (99)`, hosted multiplayer, the registered
+app URL scheme and the internal-only TestFlight export setting. The local
+signed IPA SHA-256 is
+`c059cc49e23505c022b4bb95d4b122a6fb6e02bc16462eef47c6a53fb4e79f25`.
+
+Apple accepted the upload at 18:35:31 UTC on December 28, 2026.
+Verified at 2026-12-28 18:50:35 UTC. App Store Connect lists build
+`1.0 (99)` as **Internal · Testing** in `kebab-beta` with one tester.
+Build 98 is also **Internal · Testing** in the same group.
+[Build 99](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/ceff2f30-5fd0-4c90-a79e-a6b73eefa387)
+[Build 98](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/1e0542b8-e0d1-41bf-8d2c-1f9a3958e94e)
 
 HTTPS universal-link hosting and scheduled orphan cleanup remain follow-ups.
 
