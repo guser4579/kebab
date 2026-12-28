@@ -105,9 +105,10 @@ struct MainAppView: View {
 
     init(supabase: SupabaseClient, authViewModel: AuthViewModel) {
         self.supabase = supabase
-        _feedViewModel = StateObject(wrappedValue: FeedViewModel(supabase: supabase))
+        let entryWrites = EntryMutationQueue()
+        _feedViewModel = StateObject(wrappedValue: FeedViewModel(supabase: supabase, entryWrites: entryWrites))
         _collectionsViewModel = StateObject(wrappedValue: CollectionsViewModel(supabase: supabase))
-        _scopeCoordinator = StateObject(wrappedValue: FeedScopeCoordinator(supabase: supabase))
+        _scopeCoordinator = StateObject(wrappedValue: FeedScopeCoordinator(supabase: supabase, entryWrites: entryWrites))
         _searchCorpusStore = StateObject(wrappedValue: SearchCorpusStore(supabase: supabase))
         _profileStore = StateObject(wrappedValue: ProfileStore(supabase: supabase))
         _reminderStore = StateObject(wrappedValue: ReminderStore(
@@ -638,12 +639,13 @@ struct MainAppView: View {
                                         contextEntryId: entry.id,
                                         kind: .resurfaced
                                     )
+                                    let write = feedViewModel.resurfaceEntry(entry: entry)
                                     Task {
                                         // Optimistic: the count is already
                                         // patched everywhere before the RPC
                                         // resolves; only reconcile ordering
                                         // once the server confirms.
-                                        if await feedViewModel.resurfaceEntry(entry: entry) {
+                                        if await write.value {
                                             // The move-to-live-edge lands as an
                                             // arrival in every warm scope it
                                             // belongs to (unseen while away).
@@ -652,7 +654,7 @@ struct MainAppView: View {
                                     }
                                 },
                                 onFireTapped: { entry in
-                                    Task { await feedViewModel.fireEntry(entry: entry) }
+                                    feedViewModel.fireEntry(entry: entry)
                                 },
                                 onPendingWarningTapped: { entry in
                                     pendingWarningId = entry.id

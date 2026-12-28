@@ -104,18 +104,13 @@ final class FeedViewModel: ObservableObject {
     func configure(userId: UUID) {
         guard currentUserId != userId else { return }
         if currentUserId != nil {
+            entryWrites.reset()
             resetOutboxRetry()
             kickFlush()
         }
         currentUserId = userId
         sendingReplyIDs.removeAll()
         pendingReplies = outbox.loadReplies(owner: userId)
-    }
-
-    /// The warm copy an optimistic patch starts from — the resolver's truth
-    /// when warm, otherwise the caller's own copy.
-    private func currentEntry(id: UUID, fallback: Entry) -> Entry {
-        entryResolver?(id) ?? fallback
     }
 
     /// Fans a patch out to wherever the row actually lives. For patches that
@@ -214,7 +209,10 @@ final class FeedViewModel: ObservableObject {
     private var retryDelay: Double = 1
     private var isDrainingEnrichments = false
 
-    init(supabase: SupabaseClient) {
+    let entryWrites: EntryMutationQueue
+
+    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil) {
+        self.entryWrites = entryWrites ?? EntryMutationQueue()
         self.repository = EntryRepository(supabase: supabase)
         self.collectionRepository = CollectionRepository(supabase: supabase)
         self.attachmentStorage = AttachmentStorage(supabase: supabase)
@@ -969,53 +967,52 @@ final class FeedViewModel: ObservableObject {
         return false
     }
 
-    /// Local-first content edit: the patched entry fans out to every warm
-    /// scope immediately, persistence runs behind, and a genuine failure
-    /// fans the pre-edit content back out. Detail hosts patch their own
-    /// thread/root copies and use the returned Bool for their rollback.
-    func updateEntryContent(id: UUID, content: String) async -> Bool {
-        errorMessage = nil
-        let original = entryResolver?(id)
-        let cold = original == nil ? coldEntryResolver?(id) : nil
-        if let original {
-            onEntryChanged?(original.withContent(content))
-        } else if let cold {
-            onColdEntryChanged?(cold.withContent(content))
-        }
-        do {
-            try await repository.updateEntryContent(id: id, content: content)
-            if original == nil {
-                // A comment, or a root beyond warm pages: the corpus refetches.
-                onCommentContentChanged?()
+    private func enqueue(_ change: EntryMutationQueue.Change, entry: Entry) -> Task<Bool, Never> {
+        let owner = supabase.auth.currentSession?.user.id
+        let base = resolvedEntry(entry)
+        return entryWrites.enqueue(change, for: base) {
+            guard let owner, self.supabase.auth.currentSession?.user.id == owner else { return false }
+            do {
+                switch change {
+                case let .content(text):
+                    try await self.repository.updateEntryContent(id: base.id, content: text)
+                    if base.parent_id != nil, self.supabase.auth.currentSession?.user.id == owner {
+                        self.onCommentContentChanged?()
+                    }
+                case .fire: try await self.repository.fireEntry(id: base.id)
+                case .resurface: try await self.repository.resurfaceEntry(id: base.id)
+                }
+                return true
+            } catch {
+                if self.supabase.auth.currentSession?.user.id == owner { self.errorMessage = error.localizedDescription }
+                return false
             }
-            return true
-        } catch {
-            if let original {
-                onEntryChanged?(original)
-            } else if let cold {
-                onColdEntryChanged?(cold)
+        } publish: { update in
+            guard self.supabase.auth.currentSession?.user.id == owner else { return }
+            let row = update.applying(to: self.resolvedEntry(base))
+            if case .resurface = change {
+                self.onEntryChanged?(row)
+            } else {
+                self.publishInPlacePatch(row)
             }
-            errorMessage = error.localizedDescription
-            return false
         }
     }
 
-    /// Toggles the checklist line at `lineIndex` with an immediate optimistic
-    /// patch (checkbox taps must feel instant from the feed); rolls back if
-    /// the server write fails. No reload — only the one row re-renders.
+    private func resolvedEntry(_ fallback: Entry) -> Entry {
+        entryResolver?(fallback.id) ?? coldEntryResolver?(fallback.id) ?? fallback
+    }
+
+    func updateEntryContent(entry: Entry, content: String) -> Task<Bool, Never> {
+        enqueue(.content(content), entry: entry)
+    }
+
     @discardableResult
-    func toggleChecklistItem(entry: Entry, lineIndex: Int) async -> Bool {
-        let base = currentEntry(id: entry.id, fallback: entry)
-        let newContent = Checklist.toggling(base.content, lineIndex: lineIndex)
-        guard newContent != base.content else { return true }
-        publishInPlacePatch(base.withContent(newContent))
-        do {
-            try await repository.updateEntryContent(id: entry.id, content: newContent)
-            return true
-        } catch {
-            publishInPlacePatch(base)
-            return false
-        }
+    func toggleChecklistItem(entry: Entry, lineIndex: Int) -> Task<Bool, Never> {
+        let base = resolvedEntry(entry)
+        let current = entryWrites.pendingContent(for: base) ?? base.content
+        let content = Checklist.toggling(current, lineIndex: lineIndex)
+        guard content != current else { return Task { true } }
+        return enqueue(.content(content), entry: base)
     }
 
     /// Toggles `is_content_hidden` with an immediate optimistic patch that
@@ -1052,42 +1049,15 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    /// Increments `resurface_count` by 1 with an immediate optimistic patch
-    /// fanned into every warm scope store, so the counter updates in place
-    /// inside collections too. On backend failure the patch is rolled back
-    /// using the pre-tap value. Never reloads the feed — the move to the
-    /// live edge is reconciled by the caller's scope revalidation.
-    @discardableResult
-    func resurfaceEntry(entry: Entry) async -> Bool {
-        guard entry.pinned_at == nil, entry.parent_id == nil else { return false }
-        let base = currentEntry(id: entry.id, fallback: entry)
-        onEntryChanged?(base.withResurfaceCount(base.resurface_count + 1))
-        do {
-            try await repository.resurfaceEntry(id: entry.id)
-            return true
-        } catch {
-            let now = currentEntry(id: entry.id, fallback: base)
-            onEntryChanged?(now.withResurfaceCount(base.resurface_count))
-            return false
-        }
+    func resurfaceEntry(entry: Entry) -> Task<Bool, Never> {
+        guard entry.pinned_at == nil, entry.parent_id == nil else { return Task { false } }
+        return enqueue(.resurface, entry: entry)
     }
 
-    /// Increments `fire_count` by 1 with an immediate optimistic patch.
-    /// On backend failure the patch is rolled back using the pre-tap value.
-    /// Does NOT reload the feed or touch `feed_order_at` — no scroll or ordering side effects.
     @discardableResult
-    func fireEntry(entry: Entry) async -> Bool {
-        guard entry.parent_id == nil else { return false }
-        let base = currentEntry(id: entry.id, fallback: entry)
-        publishInPlacePatch(base.withFireCount(base.fire_count + 1))
-        do {
-            try await repository.fireEntry(id: entry.id)
-            return true
-        } catch {
-            let now = currentEntry(id: entry.id, fallback: base)
-            publishInPlacePatch(now.withFireCount(base.fire_count))
-            return false
-        }
+    func fireEntry(entry: Entry) -> Task<Bool, Never> {
+        guard entry.parent_id == nil else { return Task { false } }
+        return enqueue(.fire, entry: entry)
     }
 
     /// Fetches one entry from the server. Used only by the reminder deep

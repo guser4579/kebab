@@ -7,7 +7,7 @@ import Supabase
 /// carries microseconds, and a round-trip through a Date formatter would
 /// corrupt it.
 nonisolated struct FeedPageRow: Decodable {
-    let entry: Entry
+    var entry: Entry
     let feedOrderAtRaw: String
 
     private enum RawKeys: String, CodingKey { case feed_order_at }
@@ -95,7 +95,10 @@ final class FeedStore: ObservableObject {
 
     private let supabase: SupabaseClient
 
-    init(supabase: SupabaseClient, scope: FeedScope) {
+    private let entryWrites: EntryMutationQueue?
+
+    init(supabase: SupabaseClient, scope: FeedScope, entryWrites: EntryMutationQueue? = nil) {
+        self.entryWrites = entryWrites
         self.supabase = supabase
         self.scope = scope
         // SWR: open instantly on the cached newest page.
@@ -111,6 +114,7 @@ final class FeedStore: ObservableObject {
     // MARK: - Fetching
 
     private func fetchPage(limit: Int, before: (raw: String, id: UUID)?) async throws -> [FeedPageRow] {
+        let protect = entryWrites?.protectPage()
         let rows: [FeedPageRow] = try await supabase
             .rpc("get_feed_page", params: FeedPageParams(
                 p_collection_id: scope.collectionId,
@@ -121,7 +125,12 @@ final class FeedStore: ObservableObject {
             ))
             .execute()
             .value
-        return rows.filter { !deletedIds.contains($0.entry.id) }
+        return rows.compactMap { row in
+            guard !deletedIds.contains(row.entry.id) else { return nil }
+            var pageRow = row
+            pageRow.entry = protect?(row.entry) ?? row.entry
+            return pageRow
+        }
     }
 
     /// Silent newest-page revalidation: never replaces the array, never shows

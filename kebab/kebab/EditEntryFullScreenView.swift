@@ -19,12 +19,7 @@ struct EditEntryFullScreenView: View {
     let onDismiss: () -> Void
     /// Called once the backend accepts the edit (resume-signal recording).
     var onPersistSuccess: (() -> Void)?
-    /// Called IMMEDIATELY on submit with the edited entry, before dismissal —
-    /// hosts patch their local copies (detail root, thread rows) in the same
-    /// beat the editor closes.
-    var onSaveSuccess: ((Entry) -> Void)?
-    /// Called if persistence genuinely fails after the editor has dismissed —
-    /// hosts roll back / restore truth and surface a notice.
+    /// Called if persistence fails after dismissal.
     var onPersistFailure: (() -> Void)?
 
     @State private var text: String
@@ -36,7 +31,6 @@ struct EditEntryFullScreenView: View {
         feedViewModel: FeedViewModel,
         onDismiss: @escaping () -> Void,
         onPersistSuccess: (() -> Void)? = nil,
-        onSaveSuccess: ((Entry) -> Void)? = nil,
         onPersistFailure: (() -> Void)? = nil
     ) {
         self.entry = entry
@@ -44,7 +38,6 @@ struct EditEntryFullScreenView: View {
         self.feedViewModel = feedViewModel
         self.onDismiss = onDismiss
         self.onPersistSuccess = onPersistSuccess
-        self.onSaveSuccess = onSaveSuccess
         self.onPersistFailure = onPersistFailure
         _text = State(initialValue: initialText)
     }
@@ -184,27 +177,17 @@ struct EditEntryFullScreenView: View {
         .background(Style.Color.background)
     }
 
-    /// Local-first save: hosts patch their copies and the editor dismisses in
-    /// the same beat; persistence runs behind. `updateEntryContent` patches
-    /// the shared feed model (root entries) with rollback on failure; hosts
-    /// receive onPersistFailure to restore any thread-local state and surface
-    /// a notice. Content-only persistence can't clobber concurrent attachment
-    /// writers (link enrichment updates attachments in a separate payload).
     @MainActor
     private func handlePrimaryAction() {
         guard tickInteractive else { return }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         if needsBackendSave {
             hasSubmitted = true
-            onSaveSuccess?(entry.withContent(trimmedDraft))
+            let write = feedViewModel.updateEntryContent(entry: entry, content: trimmedDraft)
             let persistSuccess = onPersistSuccess
             let persistFailure = onPersistFailure
-            let entryId = entry.id
-            let draft = trimmedDraft
-            let viewModel = feedViewModel
-            viewModel.persistThreadChange(rootId: entry.root_id) {
-                let ok = await viewModel.updateEntryContent(id: entryId, content: draft)
-                if ok {
+            feedViewModel.persistThreadChange(rootId: entry.root_id) {
+                if await write.value {
                     persistSuccess?()
                 } else {
                     persistFailure?()

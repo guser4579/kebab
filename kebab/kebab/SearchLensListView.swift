@@ -119,14 +119,15 @@ struct SearchLensListView: View {
                     contextEntryId: entry.id,
                     kind: .resurfaced
                 )
+                let write = feedViewModel.resurfaceEntry(entry: entry)
                 Task {
-                    if await feedViewModel.resurfaceEntry(entry: entry) {
+                    if await write.value {
                         scopeCoordinator.revalidateScopes(containing: entry)
                     }
                 }
             },
             onFireTapped: {
-                Task { await feedViewModel.fireEntry(entry: entry) }
+                feedViewModel.fireEntry(entry: entry)
             },
             onPendingWarningTapped: { pendingWarningId = entry.id },
             reminder: reminderStore.reminder(for: entry.id),

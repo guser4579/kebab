@@ -310,20 +310,6 @@ struct CommentDetailView: View {
                                 contextEntryId: editEntry.id,
                                 kind: .edited
                             )
-                        },
-                        onSaveSuccess: { updated in
-                            // Immediate local patch: this screen's copy and any
-                            // thread row update in the same beat the editor closes.
-                            if updated.id == displayedComment.id {
-                                displayedComment = updated
-                            }
-                            setThread(threadEntries.map { $0.id == updated.id ? updated : $0 })
-                        },
-                        onPersistFailure: {
-                            // Restore this screen's copy and thread truth.
-                            if editEntry.id == displayedComment.id {
-                                displayedComment = editEntry
-                            }
                         }
                     )
                     .transition(.move(edge: .bottom))
@@ -346,6 +332,19 @@ struct CommentDetailView: View {
                     setThread(entries)
                 }
                 loadedThreadRevision = revision
+            }
+        }
+        .onReceive(feedViewModel.entryWrites.updates) { update in
+            if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {
+                var rows = threadEntries
+                rows[index] = update.applying(to: rows[index])
+                setThread(rows)
+            }
+            if displayedComment.id == update.entry.id {
+                displayedComment = update.applying(to: displayedComment)
+            }
+            if let root = spineRoot, root.id == update.entry.id {
+                spineRoot = update.applying(to: root)
             }
         }
         .onReceive(feedViewModel.replyConfirmed) { reply in
@@ -543,14 +542,7 @@ struct CommentDetailView: View {
                     showsEllipsis: false,
                     showsActionRow: false,
                     onToggleChecklistItem: { snapshot, lineIndex in
-                        spineRoot = snapshot.withContent(
-                            Checklist.toggling(snapshot.content, lineIndex: lineIndex)
-                        )
-                        Task {
-                            if await feedViewModel.toggleChecklistItem(entry: snapshot, lineIndex: lineIndex) == false {
-                                spineRoot = snapshot
-                            }
-                        }
+                        feedViewModel.toggleChecklistItem(entry: snapshot, lineIndex: lineIndex)
                     }
                 )
 

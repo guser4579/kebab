@@ -432,9 +432,7 @@ struct EntryRowView: View {
             allowsChecklistToggle: !entry.isPending && feedViewModel != nil,
             onToggleChecklistItem: { lineIndex in
                 guard let feedViewModel else { return }
-                Task {
-                    await feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
-                }
+                feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
             }
         )
     }

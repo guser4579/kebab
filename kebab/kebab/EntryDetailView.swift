@@ -353,24 +353,8 @@ struct EntryDetailView: View {
                                 kind: .edited
                             )
                         },
-                        onSaveSuccess: { updated in
-                            // Immediate local patch: root copy and any thread
-                            // row update in the same beat the editor closes.
-                            if updated.id == displayedRootEntry.id {
-                                displayedRootEntry = updated
-                            }
-                            if updated.parent_id != nil {
-                                setThread(threadEntries.map { $0.id == updated.id ? updated : $0 })
-                            }
-                        },
                         onPersistFailure: {
-                            // Restore this screen's copies from the pre-edit
-                            // entry; the shared fan-out already rolled back
-                            // every warm scope.
-                            if editEntry.id == displayedRootEntry.id {
-                                displayedRootEntry = editEntry
-                            }
-                            noticeCenter.show("Couldn\u{2019}t save edit")
+                            noticeCenter.show("Couldn’t save edit")
                         }
                     )
                     .transition(.move(edge: .bottom))
@@ -452,6 +436,16 @@ struct EntryDetailView: View {
                     setThread(entries)
                 }
                 loadedThreadRevision = revision
+            }
+        }
+        .onReceive(feedViewModel.entryWrites.updates) { update in
+            if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {
+                var rows = threadEntries
+                rows[index] = update.applying(to: rows[index])
+                setThread(rows)
+            }
+            if displayedRootEntry.id == update.entry.id {
+                displayedRootEntry = update.applying(to: displayedRootEntry)
             }
         }
         .onReceive(feedViewModel.replyConfirmed) { reply in
@@ -638,40 +632,15 @@ struct EntryDetailView: View {
                 }
             },
             onResurfaceTapped: {
-                // Optimistic on this screen's copy in the same beat; the
-                // shared fan-out handles every warm scope. Rollback
-                // restores the pre-tap count on genuine failure.
                 let current = displayedRootEntry
-                displayedRootEntry = current.withResurfaceCount(current.resurface_count + 1)
-                recentActivityStore.record(
-                    rootId: current.id,
-                    contextEntryId: current.id,
-                    kind: .resurfaced
-                )
-                Task {
-                    if await feedViewModel.resurfaceEntry(entry: current) == false {
-                        displayedRootEntry = displayedRootEntry.withResurfaceCount(current.resurface_count)
-                    }
-                }
+                recentActivityStore.record(rootId: current.id, contextEntryId: current.id, kind: .resurfaced)
+                feedViewModel.resurfaceEntry(entry: current)
             },
             onFireTapped: {
-                let current = displayedRootEntry
-                displayedRootEntry = current.withFireCount(current.fire_count + 1)
-                Task {
-                    if await feedViewModel.fireEntry(entry: current) == false {
-                        displayedRootEntry = displayedRootEntry.withFireCount(current.fire_count)
-                    }
-                }
+                feedViewModel.fireEntry(entry: displayedRootEntry)
             },
             onToggleChecklistItem: { entry, lineIndex in
-                displayedRootEntry = entry.withContent(
-                    Checklist.toggling(entry.content, lineIndex: lineIndex)
-                )
-                Task {
-                    if await feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex) == false {
-                        displayedRootEntry = entry
-                    }
-                }
+                feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
             }
         )
     }

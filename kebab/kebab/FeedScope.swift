@@ -66,21 +66,24 @@ final class FeedScopeCoordinator: ObservableObject {
     private var stores: [FeedScope: FeedStore] = [:]
     private let supabase: SupabaseClient
 
-    init(supabase: SupabaseClient) {
+    private let entryWrites: EntryMutationQueue?
+
+    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil) {
+        self.entryWrites = entryWrites
         self.supabase = supabase
         // All is the launch surface: seed it synchronously so the first frame
         // renders straight from its cache with no empty-registry flash, and
         // start its silent revalidation immediately (activate() would treat
         // the seeded scope as already visited and skip it).
         visitedScopes = [.all]
-        let allStore = FeedStore(supabase: supabase, scope: .all)
+        let allStore = FeedStore(supabase: supabase, scope: .all, entryWrites: entryWrites)
         stores[.all] = allStore
         Task { await allStore.revalidateNewest() }
     }
 
     func store(for scope: FeedScope) -> FeedStore {
         if let existing = stores[scope] { return existing }
-        let store = FeedStore(supabase: supabase, scope: scope)
+        let store = FeedStore(supabase: supabase, scope: scope, entryWrites: entryWrites)
         stores[scope] = store
         return store
     }
