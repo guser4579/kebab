@@ -34,6 +34,42 @@ in this workspace. The written brief and Kebab's checked-in design
 guides supplied the layout direction. This pass required no backend
 migrations or hosted changes.
 
+### Client 103 verification
+
+The full suites passed with 283 Debug tests and 282 Release tests across
+21 suites each. The local Supabase checks also passed for concurrent and
+idempotent checklist writes, viewer-specific resurface counts, signed
+profile photos, and recipient-only invitation delivery.
+
+Four native simulator scenarios covered inline counts, both reminder
+sheet gestures, fast scrolling and feed pagination, mixed avatar states,
+five reply levels, and a shared reply queued offline and delivered once
+after relaunch. During a delayed checklist acknowledgment the inline
+comment count and the next avatar's position stayed fixed, and the
+client recorded no entry read. Visual captures include light and dark
+appearances and media and reminders on iPhone SE at Accessibility Large.
+
+### Client 103 release artifact
+
+Xcode archived and signed Release source
+`73cd8efb1ab5c6f2ba71f032b4b419a875f33d2b`. The distribution export is
+`com.sean.kebab`, version `1.0 (103)`, signed by Apple Distribution team
+`CPAS7LJ7Q5`, with hosted multiplayer and beta reports enabled. The
+signed IPA SHA-256 is
+`72241808da5d882c69bf6c0af8144c339893adf5aed6c6798c453d7da75edfa3`.
+Apple accepted the upload at 22:37:20 UTC on December 28, 2026.
+App Store Connect marks the upload **Complete** and shows
+[build 1.0 (103)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/21d03004-1c76-411b-996f-1b6663c62617)
+as **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received it automatically. External distribution went through
+TestFlight Beta App Review with the What to Test notes saved.
+
+The release evidence is in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-103-Evidence.UA1mI9`.
+The native verification used simulators. Physical TestFlight installation
+remains unverified. Apple Associated Domains, automatic post-install
+invitation handoff, and scheduled orphan cleanup remain follow-ups.
+
 ## Client 102
 
 Branch `codex/multiplayer-102` starts at
