@@ -81,7 +81,7 @@ private struct GrowingTextView: UIViewRepresentable {
     // controls without changing the composer's overall height.
     private let textInsetTop: CGFloat    = 14
     private let textInsetBottom: CGFloat = 12
-    private let minHeight: CGFloat       = 48
+    private let minHeight = Style.Layout.composerSingleLineHeight
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -316,16 +316,10 @@ struct ComposerView: View {
             || attachedLink != nil
     }
 
-    /// Paste is a permanent capability of attachment-capable composers — no
-    /// clipboard-state gating, and kebab never inspects availability. The
-    /// tap itself is the only clipboard read.
-    private var showsPasteAffordance: Bool {
-        allowsAttachments
+    private let controlHitSize: CGFloat = 44
+    private var rowEdgeInset: CGFloat {
+        (Style.Layout.composerSingleLineHeight - controlHitSize) / 2
     }
-
-    private let composerOuterPadding:    CGFloat = Style.Spacing.x4
-    private let buttonInset:             CGFloat = 6
-    private let buttonSize:              CGFloat = 36
 
     /// Focused (or holding a draft) ⇒ text owns its own region above a stable
     /// action row — five levels of accommodation, one composer, one draft.
@@ -373,24 +367,17 @@ struct ComposerView: View {
                 // The text view keeps this exact structural slot in every state —
                 // only the controls around it move — so UIKit never rebuilds it
                 // and focus/cursor survive layout transitions.
-                HStack(alignment: .bottom, spacing: 0) {
+                HStack(spacing: 0) {
                     if !isExpandedLayout && allowsAttachments {
-                        attachMenuSlot
-                            .padding(.bottom, buttonInset)
+                        attachMenu
                     }
                     textArea
                     if !isExpandedLayout {
-                        if showsPasteAffordance {
-                            pasteChip
-                                .padding(.bottom, buttonInset + 4)
-                        }
-                        micButton
-                            .padding(.bottom, buttonInset)
-                        sendButtonColumn
-                            .padding(.leading, 4)
-                            .padding(.trailing, buttonInset)
+                        if allowsAttachments { pasteChip }
+                        trailingActions
                     }
                 }
+                .padding(.horizontal, isExpandedLayout ? 0 : rowEdgeInset)
 
                 if isExpandedLayout {
                     actionRow
@@ -435,18 +422,11 @@ struct ComposerView: View {
         // Liquid Glass capsule: feed content scrolls visibly behind the
         // composer. The subtle tint keeps placeholder/text contrast on the
         // dark theme without going opaque.
-        .kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
-        // Over the glass rather than in it. A Menu inside a glass shape morphs
-        // that whole shape into its popover, and the shape comes back on the
-        // wrong tint for about a second after the menu closes.
-        .overlay(alignment: .bottomLeading) {
-            if showsControls && allowsAttachments {
-                attachMenu
-                    .padding(.leading, 4)
-                    .padding(.bottom, buttonInset)
-            }
+        // Keep the Menu above the glass so opening it doesn't morph or retint the capsule.
+        .background {
+            Color.clear.kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
         }
-        .padding(.horizontal, composerOuterPadding)
+        .padding(.horizontal, Style.Spacing.x4)
         .padding(.bottom, isFocused ? Style.Spacing.x3 : 0)
         .onDisappear {
             voice.stop()
@@ -526,14 +506,9 @@ struct ComposerView: View {
         }
     }
 
-    // Text input area — ZStack holds the placeholder overlay and the live text view.
-    // Neither element carries an explicit .frame(height:) here. The GrowingTextView
-    // reports its ideal height via sizeThatFits; the ZStack sizes to that; the HStack
-    // sizes to the tallest child. There is exactly one place in the layout tree that
-    // drives the composer height, and it is the text view itself — not a @State mirror
-    // of it applied back in three nested modifiers.
+    // The editor owns the height and its text-container insets position the caret.
     private var textArea: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .leading) {
             if text.isEmpty && !isFocused {
                 // One line always: a long collection name ellipsizes within
                 // the text area's width, never wrapping or running under the
@@ -545,11 +520,6 @@ struct ComposerView: View {
                     .truncationMode(.tail)
                     .padding(.leading, textLeadingInset)
                     .padding(.trailing, Style.Spacing.x2)
-                    // Mirrors GrowingTextView's 14/12 text insets — the 1pt
-                    // top bias recenters Inter's line box against the
-                    // trailing controls.
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
             }
             GrowingTextView(
                 text: $text,
@@ -603,16 +573,20 @@ struct ComposerView: View {
     // region above it grows.
     private var actionRow: some View {
         HStack(spacing: 0) {
-            if allowsAttachments {
-                attachMenuSlot
-            }
+            if allowsAttachments { attachMenu }
             Spacer(minLength: 0)
-            micButton
-            sendButton
-                .padding(.leading, 4)
+            trailingActions
         }
-        .padding(.trailing, buttonInset)
-        .padding(.bottom, buttonInset)
+        .padding(.horizontal, rowEdgeInset)
+        // Keep the baseline row height while the larger targets extend into its insets.
+        .frame(height: Style.Layout.actionButtonSize)
+        .padding(.bottom, (Style.Layout.composerSingleLineHeight - Style.Layout.actionButtonSize) / 2)
+    }
+
+    @ViewBuilder
+    private var trailingActions: some View {
+        micButton
+        sendButton
     }
 
     // MARK: - Clipboard paste affordance
@@ -680,13 +654,6 @@ struct ComposerView: View {
         photoDraft.add(images: images)
     }
 
-    /// Holds the row's room for `attachMenu`, which floats over the glass.
-    private var attachMenuSlot: some View {
-        SwiftUI.Color.clear
-            .frame(width: buttonSize, height: buttonSize)
-            .padding(.leading, 4)
-    }
-
     // "+" attach menu — Camera / Photos / Files, plus Long note on the root
     // composer. Images and files have their own caps, each refused as it comes.
     private var attachMenu: some View {
@@ -725,8 +692,8 @@ struct ComposerView: View {
                         ? Style.Color.secondary.opacity(0.35)
                         : Style.Color.secondary
                 )
-                .frame(width: buttonSize, height: buttonSize)
-                .contentShape(Circle())
+                .frame(width: controlHitSize, height: controlHitSize)
+                .contentShape(Rectangle())
         }
         // Long note stays reachable even at the image cap; only fully disable the
         // menu when it has nothing left to offer.
@@ -751,20 +718,11 @@ struct ComposerView: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(voice.isRecording ? Style.Color.destructive : Style.Color.secondary)
                 .symbolEffect(.variableColor.iterative, options: .repeating, isActive: voice.isRecording)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: controlHitSize, height: controlHitSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(voice.isActive ? "Stop dictation" : "Start dictation")
-    }
-
-    // Send button column — width is fixed; height fills the HStack naturally.
-    // HStack(alignment: .bottom) pins the column's bottom edge to the composer
-    // bottom, so the button stays anchored regardless of how tall the text grows.
-    private var sendButtonColumn: some View {
-        sendButton
-            .padding(.bottom, buttonInset)
-            .frame(width: 44, alignment: .bottom)
     }
 
     private var sendButton: some View {
@@ -778,7 +736,7 @@ struct ComposerView: View {
                         ? Style.Color.composerSend
                         : Style.Color.secondary.opacity(0.2)
                     )
-                    .frame(width: buttonSize, height: buttonSize)
+                    .frame(width: Style.Layout.actionButtonSize, height: Style.Layout.actionButtonSize)
                 Icon("arrow-up")
                     .foregroundColor(
                         hasContent
@@ -786,7 +744,7 @@ struct ComposerView: View {
                         : Style.Color.secondary
                     )
             }
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(width: controlHitSize, height: controlHitSize)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
