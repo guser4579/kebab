@@ -1,11 +1,23 @@
 import Foundation
 
 nonisolated enum MultiplayerFeatureFlag {
+    static var usesHostedRelease: Bool {
+#if DEBUG
+        false
+#else
+        Bundle.main.object(forInfoDictionaryKey: "KebabHostedMultiplayer") as? Bool == true
+#endif
+    }
+
+    static var usesHostedBackend: Bool {
+        usesHostedRelease || backend?.url.host?.lowercased() == "bjhyaqjimicxtgulvnrl.supabase.co"
+    }
+
     static var isEnabled: Bool {
 #if DEBUG
         value(named: "multiplayer_v1")
 #else
-        false
+        usesHostedRelease
 #endif
     }
 
@@ -28,7 +40,7 @@ nonisolated enum MultiplayerFeatureFlag {
 #if DEBUG
         isEnabled && value(named: "multiplayer_realtime_v1")
 #else
-        false
+        usesHostedRelease
 #endif
     }
 

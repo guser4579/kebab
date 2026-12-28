@@ -9,6 +9,19 @@ struct MultiplayerFeatureFlagTests {
         #expect(!MultiplayerFeatureFlag.value(named: "multiplayer_v1", arguments: [], environment: [:]))
     }
 
+    @Test("The packaged release enables hosted multiplayer without a Debug backend override")
+    func hostedRelease() {
+#if DEBUG
+        #expect(!MultiplayerFeatureFlag.usesHostedRelease)
+#else
+        #expect(MultiplayerFeatureFlag.usesHostedRelease)
+        #expect(MultiplayerFeatureFlag.isEnabled)
+        #expect(MultiplayerFeatureFlag.usesRealtimeInvalidation)
+        #expect(MultiplayerFeatureFlag.usesHostedBackend)
+        #expect(MultiplayerFeatureFlag.backend == nil)
+#endif
+    }
+
     @Test("Launch arguments accept explicit and switch forms")
     func arguments() {
         #expect(MultiplayerFeatureFlag.value(
@@ -93,11 +106,15 @@ struct MultiplayerFeatureFlagTests {
         }
 
         #expect(backend(key: "sb_publishable_test") == nil)
+#if DEBUG
         #expect(backend(
             key: "sb_publishable_test",
             arguments: ["kebab", "-multiplayer_production_qa", "YES"]
         ) != nil)
         #expect(backend(key: "sb_publishable_test", environmentFlag: "true") != nil)
+#else
+        #expect(backend(key: "sb_publishable_test", environmentFlag: "true") == nil)
+#endif
         #expect(backend(
             key: "service-role-secret",
             arguments: ["kebab", "-multiplayer_production_qa", "YES"]

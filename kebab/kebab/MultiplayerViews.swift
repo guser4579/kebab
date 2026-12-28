@@ -21,11 +21,16 @@ struct MultiplayerShareView: View {
                 Text("This entry is in their All feed and Activity Center.")
                 Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
             } else if result == .onboarding {
-                Text("Send this link so they can open the entry after signing up with this email.")
-                ShareLink(item: link.url) {
-                    Label("Send onboarding link", systemImage: "square.and.arrow.up")
+                if MultiplayerFeatureFlag.usesHostedBackend {
+                    Text("Ask them to sign up for Kebab with this email, then share the entry again.")
+                    Button("Done") { dismiss() }.buttonStyle(.borderedProminent)
+                } else {
+                    Text("Send this link so they can open the entry after signing up with this email.")
+                    ShareLink(item: link.url) {
+                        Label("Send onboarding link", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             } else {
                 TextField("Recipient’s email", text: $email)
                     .keyboardType(.emailAddress)

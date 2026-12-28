@@ -51,13 +51,14 @@ struct kebabApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if MultiplayerFeatureFlag.isEnabled && Self.multiplayerBackend == nil {
+                if MultiplayerFeatureFlag.isEnabled && !MultiplayerFeatureFlag.usesHostedRelease &&
+                    Self.multiplayerBackend == nil {
                     ContentUnavailableView("Multiplayer backend unavailable", systemImage: "network.slash",
                                            description: Text("Set a local or staging Supabase URL and publishable key."))
                 } else {
                     RootView(
                         supabase: supabase,
-                        multiplayerEnabled: Self.multiplayerBackend != nil,
+                        multiplayerEnabled: MultiplayerFeatureFlag.usesHostedRelease || Self.multiplayerBackend != nil,
                         hostedProductionQABootstrapEnabled: Self.hostedProductionQABootstrapEnabled
                     )
                         .environment(\.supabase, supabase)

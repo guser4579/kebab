@@ -295,7 +295,7 @@ final class AuthViewModel: ObservableObject {
         // 2. Server-side teardown: entries, collections, memberships, any
         //    straggler storage metadata rows, profile, and the auth user.
         guard let session = supabase.auth.currentSession, session.user.id == uid else { throw CancellationError() }
-        if MultiplayerFeatureFlag.backend?.url.host == "bjhyaqjimicxtgulvnrl.supabase.co" {
+        if MultiplayerFeatureFlag.usesHostedBackend {
             do {
                 try await supabase.functions.invoke(
                     "multiplayer-media/account-deletion",
