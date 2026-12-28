@@ -41,11 +41,15 @@ This pass required no hosted schema, function, or configuration changes.
 
 ### Client 104 verification
 
-Native tests covered the root and direct replies, selecting a child and
-grandchild, and returning to the previous focus at the same scroll position.
-Light and dark captures include media, reminder metadata, initials and
-photos, and Accessibility Large on iPhone SE. A reply saved offline
-restored under its selected parent after reconnect and appeared once.
+The full suites passed with 286 Debug and 285 Release tests across 21
+suites each. Five native simulator scenarios covered root and sibling
+replies, navigating to a fifth-level reply, and going back to the previous
+focus at the same scroll position. The focused comment and Replies section
+landed together on iPhone SE at Accessibility Large. Light and dark
+captures include long content, media, reminder metadata, initials and
+photos. A delayed checklist confirmation kept the focus in place.
+A reply saved offline restored under its selected parent after reconnect
+and appeared once.
 
 A hosted native run verified a second account's reply in the focused
 Replies section before the polling interval. The intended recipient
@@ -53,6 +57,29 @@ received the Postgres Changes signal and the outsider received none.
 All three synthetic hosted accounts were retired after the run. The
 existing local invitation, checklist, resurface, and avatar contracts
 also passed.
+
+### Client 104 release artifact
+
+Xcode archived and signed Release source
+`fb24cbfb1f1efd2e72cfca140b86b2a8d57b039a`. The distribution export is
+`com.sean.kebab`, version `1.0 (104)`, signed by Apple Distribution team
+`CPAS7LJ7Q5`, with hosted multiplayer and beta reports enabled. The
+signed IPA SHA-256 is
+`a7613fceff90bada8eef6b565f64f6b25f77364bb282a2021ce8424d30bf5273`.
+Apple accepted the upload at 23:18:48 UTC on December 28, 2026.
+App Store Connect marks the upload **Complete** and shows
+[build 1.0 (104)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/31e007b5-da3c-4f7f-b767-39f1e8c88d35)
+as **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received it automatically. The external group received it through
+TestFlight Beta App Review with the What to Test notes saved.
+
+The archive, test results, simulator captures, and App Store Connect
+screenshots are in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-104-Evidence.JWwZxY`.
+The native verification used simulators. Installation through TestFlight
+on a physical device remains unverified. Apple Associated Domains,
+post-install invitation handoff, and scheduled orphan cleanup remain
+follow-ups.
 
 ## Client 103
 
