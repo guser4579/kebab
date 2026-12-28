@@ -146,31 +146,55 @@ function json(body: unknown, status: number): Response {
  * A typed failure. `retryable` is the client's whole decision procedure: false
  * is persisted as a permanent verdict and never looked up again, true leaves
  * the source unresolved so a bounded later attempt may run.
- *
- * `detail` is only ever set from an upstream X error body — public API error
- * text, never a header, credential, or anything derived from the token.
  */
 function fail(
   status: number,
   code: string,
   retryable: boolean,
   message: string,
-  detail?: string,
 ): Response {
   const error: Record<string, unknown> = { code, retryable, message };
-  if (detail) error.detail = detail.slice(0, 300);
   return json({ error }, status);
-}
-
-/** Compact, non-secret upstream text for operator diagnosis. */
-function upstreamDetail(body: unknown): string | undefined {
-  if (typeof body !== "string" || body.length === 0) return undefined;
-  return body.replace(/\s+/g, " ").slice(0, 300);
 }
 
 // ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
+
+// Read streamed bodies within a hard byte limit, including chunked responses.
+async function boundedText(body: ReadableStream<Uint8Array> | null, limit: number): Promise<string> {
+  if (!body) return "";
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new RangeError("body limit");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+type Lookup = { status: number; ok: boolean; rawBody: string };
+const inFlight = new Map<string, Promise<Lookup>>();
+
+async function lookup(postId: string, bearer: string): Promise<Lookup> {
+  const upstream = await fetch(`${X_POST_ENDPOINT}/${postId}?${X_QUERY}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", "User-Agent": "kebab-x-post/1" },
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  return { status: upstream.status, ok: upstream.ok, rawBody: await boundedText(upstream.body, 512 * 1024) };
+}
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
@@ -205,8 +229,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // --- Input ---------------------------------------------------------------
   let payload: unknown;
   try {
-    payload = await req.json();
-  } catch {
+    payload = JSON.parse(await boundedText(req.body, 8192));
+  } catch (error) {
+    if (error instanceof RangeError) return fail(413, "invalid_request", false, "Body too large.");
     return fail(400, "invalid_request", false, "Body must be JSON.");
   }
 
@@ -234,47 +259,42 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return fail(500, "server_error", false, "X lookup is not configured.");
   }
 
-  let upstream: Response;
-  let rawBody: string;
+  const key = `${userData.user.id}/${ref.postId}`;
+  let request = inFlight.get(key);
+  if (!request) {
+    if (inFlight.size >= 16) return fail(429, "rate_limited", true, "Try again shortly.");
+    request = lookup(ref.postId, bearer).finally(() => inFlight.delete(key));
+    inFlight.set(key, request);
+  }
+  let upstream: Lookup;
   try {
-    upstream = await fetch(`${X_POST_ENDPOINT}/${ref.postId}?${X_QUERY}`, {
-      method: "GET",
-      headers: {
-        // The only place the token is used. Never logged, never echoed.
-        Authorization: `Bearer ${bearer}`,
-        Accept: "application/json",
-        "User-Agent": "kebab-x-post/1",
-      },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    rawBody = await upstream.text();
+    upstream = await request;
   } catch {
-    // Timeout / DNS / TLS — transient by nature.
-    console.error("x-post: upstream unreachable");
+    console.error("x-post: upstream unavailable");
     return fail(503, "upstream_unavailable", true, "X did not respond.");
   }
+  const { rawBody } = upstream;
 
   if (!upstream.ok) {
     console.error(`x-post: upstream status ${upstream.status}`);
-    const detail = upstreamDetail(rawBody);
     switch (upstream.status) {
       case 401:
-        return fail(502, "upstream_auth", false, "X rejected Kebab's credentials.", detail);
+        return fail(502, "upstream_auth", false, "X rejected Kebab's credentials.");
       case 402:
-        return fail(502, "upstream_quota", false, "X API credits unavailable.", detail);
+        return fail(502, "upstream_quota", false, "X API credits unavailable.");
       case 403:
-        return fail(403, "forbidden", false, "This post is not publicly accessible.", detail);
+        return fail(403, "forbidden", false, "This post is not publicly accessible.");
       case 404:
-        return fail(404, "not_found", false, "This post no longer exists.", detail);
+        return fail(404, "not_found", false, "This post no longer exists.");
       case 429:
-        return fail(429, "rate_limited", true, "X is rate limiting Kebab.", detail);
+        return fail(429, "rate_limited", true, "X is rate limiting Kebab.");
       case 500:
       case 502:
       case 503:
       case 504:
-        return fail(503, "upstream_unavailable", true, "X is unavailable.", detail);
+        return fail(503, "upstream_unavailable", true, "X is unavailable.");
       default:
-        return fail(502, "upstream_error", false, "X returned an unexpected error.", detail);
+        return fail(502, "upstream_error", false, "X returned an unexpected error.");
     }
   }
 
@@ -292,14 +312,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // suspended-author posts.
     const first = Array.isArray(parsed?.errors) ? parsed.errors[0] : undefined;
     const title = typeof first?.title === "string" ? first.title.toLowerCase() : "";
-    const detail = upstreamDetail(typeof first?.detail === "string" ? first.detail : undefined);
     if (title.includes("not found")) {
-      return fail(404, "not_found", false, "This post no longer exists.", detail);
+      return fail(404, "not_found", false, "This post no longer exists.");
     }
     if (title.includes("authorization") || title.includes("forbidden")) {
-      return fail(403, "forbidden", false, "This post is not publicly accessible.", detail);
+      return fail(403, "forbidden", false, "This post is not publicly accessible.");
     }
-    return fail(502, "upstream_error", false, "X returned no post.", detail);
+    return fail(502, "upstream_error", false, "X returned no post.");
   }
 
   const includes = parsed?.includes ?? {};
