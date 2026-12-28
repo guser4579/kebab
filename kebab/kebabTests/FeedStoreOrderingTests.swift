@@ -74,6 +74,33 @@ struct FeedStoreOrderingTests {
 
     // MARK: - Away from the live edge
 
+    @Test func pendingRowsKeepTheirSlotsWhileReadingHistory() {
+        let store = Self.makeStore()
+        let history = Self.entry(minutesAgo: 60)
+        let first = Self.entry().withCollection(id: store.scope.collectionId, name: nil, parentId: nil, parentName: nil)
+        let second = Self.entry().withCollection(id: store.scope.collectionId, name: nil, parentId: nil, parentName: nil)
+        store.adoptPromoted(history)
+        let order = [second.id, first.id, history.id]
+        #expect(store.displayEntries(pending: [second, first]).map(\.id) == order)
+        store.didLeaveLiveEdge(displayedPendingIDs: [second.id, first.id])
+
+        // The newer send confirms first while the older one is still pending.
+        store.adoptPromoted(second)
+        #expect(store.displayEntries(pending: [first]).map(\.id) == order)
+        #expect(store.unseenCount == 0)
+
+        let queuedInHistory = Self.entry()
+        store.holdOwnEntry(id: queuedInHistory.id)
+        store.adoptPromoted(first)
+        store.adoptPromoted(queuedInHistory)
+        #expect(store.displayEntries(pending: []).map(\.id) == order)
+        #expect(store.unseenCount == 1)
+
+        store.didReachLiveEdge()
+        #expect(store.entries.map(\.id) == [queuedInHistory.id] + order)
+        #expect(store.unseenCount == 0)
+    }
+
     @Test func ownEntryHeldWhileAwayLeavesRenderedEntriesUntouched() {
         let store = Self.makeStore()
         let existing = Self.entry(minutesAgo: 20)

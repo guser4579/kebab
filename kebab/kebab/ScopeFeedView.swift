@@ -36,17 +36,13 @@ struct ScopeFeedView: View {
     /// Newest-first: outbox pending entries (except ones held while away)
     /// render at the live edge ahead of the server rows.
     private var displayEntries: [Entry] {
-        let pending = feedViewModel.pendingDisplayEntries
-            .filter { store.scope.matches($0) && !store.heldPendingIds.contains($0.id) }
-        guard !pending.isEmpty else { return store.entries }
-        // A saved root can arrive from the server while filing still needs attention.
-        let pendingIDs = Set(pending.map(\.id))
-        return pending + store.entries.filter { !pendingIDs.contains($0.id) }
+        store.displayEntries(pending: feedViewModel.pendingDisplayEntries)
     }
 
     var body: some View {
+        let entries = displayEntries
         Group {
-            if displayEntries.isEmpty {
+            if entries.isEmpty {
                 if store.hasLoadedOnce, let scopeName {
                     // An empty collection is a valid destination, not an error.
                     collectionEmptyState(name: scopeName)
@@ -56,12 +52,15 @@ struct ScopeFeedView: View {
                     feedSkeleton
                 }
             } else {
-                let entries = displayEntries
                 InvertedFeedScrollView(
                     items: entries,
                     scrollToLiveEdgeSignal: $scrollToLiveEdgeSignal,
                     onLiveEdgeChange: { live in
-                        if live { store.didReachLiveEdge() } else { store.didLeaveLiveEdge() }
+                        if live {
+                            store.didReachLiveEdge()
+                        } else {
+                            store.didLeaveLiveEdge(displayedPendingIDs: entries.filter(\.isPending).map(\.id))
+                        }
                     },
                     onDistanceChange: { distance in
                         let beyond = distance > containerHeight

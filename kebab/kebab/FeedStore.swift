@@ -39,9 +39,6 @@ final class FeedStore: ObservableObject {
     /// Loaded server entries, newest first. Never wholesale-replaced after
     /// first render — every update is an ID-based merge or append.
     @Published private(set) var entries: [Entry] = []
-    /// Arrivals held while the user is away from the live edge. Not rendered
-    /// until the user returns; their count drives the FAB label.
-    @Published private(set) var unseenCount: Int = 0
     /// True while the newest loaded entry is (or should be) on screen.
     /// Written by the scroll container; read by send/arrival logic.
     @Published var isAtLiveEdge: Bool = true
@@ -49,10 +46,38 @@ final class FeedStore: ObservableObject {
     @Published private(set) var isLoadingOlder: Bool = false
 
     private(set) var hasMoreHistory: Bool = true
-    private var pendingArrivals: [Entry] = []          // newest-first buffer
+    @Published private var pendingArrivals: [Entry] = []  // newest first
     /// Outbox entry ids created while away — excluded from display until the
     /// user returns to the live edge (their creation still happens normally).
-    private(set) var heldPendingIds: Set<UUID> = []
+    @Published private(set) var heldPendingIds: Set<UUID> = []
+    /// The pending prefix already shown when this scope scrolled into history.
+    /// Keep its slots through confirmation, even if confirmations arrive out of order.
+    private var displayedPendingIDs: [UUID] = []
+
+    private var arrivalIDs: Set<UUID> {
+        heldPendingIds.union(pendingArrivals.lazy.map(\.id))
+    }
+
+    var unseenCount: Int {
+        guard !heldPendingIds.isEmpty || !displayedPendingIDs.isEmpty else { return pendingArrivals.count }
+        return arrivalIDs.subtracting(displayedPendingIDs).count
+    }
+
+    private func displayedPrefix(pending: [Entry]) -> [Entry] {
+        if isAtLiveEdge { return pending.filter(scope.matches) }
+        guard !displayedPendingIDs.isEmpty else { return [] }
+        // Prefer the outbox row and its sync actions until its confirmation lands.
+        let copies = pending.filter(scope.matches) + pendingArrivals + entries
+        let byID = Dictionary(copies.lazy.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return displayedPendingIDs.compactMap { byID[$0] }
+    }
+
+    func displayEntries(pending: [Entry]) -> [Entry] {
+        let prefix = displayedPrefix(pending: pending)
+        guard !prefix.isEmpty else { return entries }
+        let ids = Set(prefix.map(\.id))
+        return prefix + entries.filter { !ids.contains($0.id) }
+    }
 
     private var loadedIds: Set<UUID> = []
     /// Cursor of the oldest loaded row: verbatim (feed_order_at, id).
@@ -118,7 +143,7 @@ final class FeedStore: ObservableObject {
             }
 
             // First-ever load with no cache: adopt directly (nothing rendered yet).
-            if entries.isEmpty {
+            if entries.isEmpty && isAtLiveEdge {
                 entries = rows.map(\.entry)
                 loadedIds = Set(entries.map(\.id))
                 oldestCursor = rows.last.map { ($0.feedOrderAtRaw, $0.entry.id) }
@@ -173,7 +198,8 @@ final class FeedStore: ObservableObject {
                 oldestCursor = (last.feedOrderAtRaw, last.entry.id)
             }
             hasMoreHistory = rows.count == Self.olderPageSize
-            let newOnes = rows.map(\.entry).filter { !loadedIds.contains($0.id) }
+            let buffered = arrivalIDs
+            let newOnes = rows.map(\.entry).filter { !loadedIds.contains($0.id) && !buffered.contains($0.id) }
             guard !newOnes.isEmpty else { return }
             entries.append(contentsOf: newOnes)
             loadedIds.formUnion(newOnes.map(\.id))
@@ -225,6 +251,7 @@ final class FeedStore: ObservableObject {
             entries = racingFront + window + demoted + olderTail
             loadedIds.formUnion(windowIds)
         } else {
+            let buffered = arrivalIDs
             let localNewestId = entries.first?.id
             var reachedLocalNewest = false
             var lastKnownLocalIdx: Int? = nil
@@ -235,7 +262,7 @@ final class FeedStore: ObservableObject {
                 if e.id == localNewestId { reachedLocalNewest = true }
                 let localIdx = entries.firstIndex { $0.id == e.id }
 
-                if !reachedLocalNewest {
+                if !reachedLocalNewest || (localIdx == nil && buffered.contains(e.id)) {
                     // Ranked above everything the user currently sees: a new
                     // entry or a moved known row — buffer either way. The
                     // moved row's old copy stays rendered; reveal dedupes.
@@ -256,7 +283,6 @@ final class FeedStore: ObservableObject {
 
             if !arrivals.isEmpty {
                 pendingArrivals = (arrivals + pendingArrivals).uniqued(by: \.id)
-                unseenCount = pendingArrivals.count
             }
         }
         saveCache()
@@ -267,19 +293,21 @@ final class FeedStore: ObservableObject {
     /// The user reached the live edge (manually or via the FAB): reveal
     /// buffered arrivals and clear the unseen state.
     func didReachLiveEdge() {
-        isAtLiveEdge = true
+        if !pendingArrivals.isEmpty {
+            // Reveal new arrivals in server order ahead of the previously shown slots.
+            let shown = Set(displayedPendingIDs)
+            let arrivals = pendingArrivals.filter { !shown.contains($0.id) } + displayedPrefix(pending: [])
+            integrate(arrivals: arrivals)
+            pendingArrivals.removeAll()
+            saveCache()
+        }
+        displayedPendingIDs.removeAll()
         heldPendingIds.removeAll()
-        guard !pendingArrivals.isEmpty else { unseenCount = 0; return }
-        // Buffer is newest-first; prepending preserves server order without
-        // any re-sort (a sort by created_at would wrongly demote resurfaced
-        // entries, whose rank comes from feed_order_at).
-        integrate(arrivals: pendingArrivals)
-        pendingArrivals.removeAll()
-        unseenCount = 0
-        saveCache()
+        isAtLiveEdge = true
     }
 
-    func didLeaveLiveEdge() {
+    func didLeaveLiveEdge(displayedPendingIDs: [UUID] = []) {
+        self.displayedPendingIDs = displayedPendingIDs
         isAtLiveEdge = false
     }
 
@@ -289,7 +317,6 @@ final class FeedStore: ObservableObject {
     /// hold it out of the rendered list and count it as unseen.
     func holdOwnEntry(id: UUID) {
         heldPendingIds.insert(id)
-        unseenCount += 1
     }
 
     /// The outbox promoted a pending entry into a server row. Follows this
@@ -303,17 +330,13 @@ final class FeedStore: ObservableObject {
                                               parentId: entry.collection_parent_id, parentName: entry.collection_parent_name))
             return
         }
-        if heldPendingIds.contains(entry.id) {
-            // Still unseen: buffer it; count was already incremented on hold.
-            heldPendingIds.remove(entry.id)
-            pendingArrivals.insert(entry, at: 0)
-        } else if isAtLiveEdge {
+        heldPendingIds.remove(entry.id)
+        if isAtLiveEdge {
             entries.insert(entry, at: 0)
             loadedIds.insert(entry.id)
             saveCache()
         } else {
             pendingArrivals.insert(entry, at: 0)
-            unseenCount = pendingArrivals.count
         }
     }
 
@@ -342,7 +365,6 @@ final class FeedStore: ObservableObject {
         entries.removeAll { $0.id == id }
         if pendingArrivals.contains(where: { $0.id == id }) {
             pendingArrivals.removeAll { $0.id == id }
-            unseenCount = pendingArrivals.count
         }
         loadedIds.remove(id)
         saveCache()
@@ -374,7 +396,6 @@ final class FeedStore: ObservableObject {
         if let idx = pendingArrivals.firstIndex(where: { $0.id == id }) {
             let snapshot = RemovalSnapshot(entry: pendingArrivals[idx], index: idx, wasBuffered: true)
             pendingArrivals.remove(at: idx)
-            unseenCount = pendingArrivals.count
             return snapshot
         }
         return nil
@@ -386,7 +407,6 @@ final class FeedStore: ObservableObject {
         if snapshot.wasBuffered {
             guard !pendingArrivals.contains(where: { $0.id == snapshot.entry.id }) else { return }
             pendingArrivals.insert(snapshot.entry, at: min(snapshot.index, pendingArrivals.count))
-            unseenCount = pendingArrivals.count
         } else {
             guard !loadedIds.contains(snapshot.entry.id) else { return }
             entries.insert(snapshot.entry, at: min(snapshot.index, entries.count))
