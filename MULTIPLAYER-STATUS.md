@@ -29,6 +29,44 @@ The written brief and Kebab's own entry reference supplied visual direction.
 The Threads images were unavailable to this workspace. This release has
 no backend changes.
 
+### Client 105 verification
+
+All 287 Debug and 286 Release tests passed across 21 suites in each
+configuration. Simulator checks covered root and direct replies, focus
+through five levels, Back and scroll restoration, photo and initials
+avatars, checklist updates, and a reply that survived offline relaunch
+and appeared once after reconnect. The iPhone SE at Accessibility Large
+covered the scheduled reminder date, long text, and media with the focus
+and Replies heading visible together. A cold-cache avatar run verified
+initials on a failed photo load and the same focus position when the
+photos loaded.
+
+Light and dark captures show the same background beside and behind the
+focused row, with the composer and media surfaces preserved. Pixel
+samples confirmed the avatar-edge gap on both screen scales. The rail
+kept its lane through variable-height history and ended above the
+reply separator.
+
+### Client 105 release artifact
+
+Xcode archived and signed Release source
+`bc49f22263e510dc574a240961c923adf67520cc`. The distribution export is
+`com.sean.kebab`, version `1.0 (105)`, signed by Apple Distribution team
+`CPAS7LJ7Q5`, with hosted multiplayer and beta reports enabled. The
+signed IPA SHA-256 is
+`d34655001312e2e78ccfec9a783b800a8b156e7efab15c36fc5fbf8d5e6d404f`.
+Apple accepted the upload at 23:37:23 UTC on December 28, 2026.
+App Store Connect marks the upload **Complete** and shows
+[build 1.0 (105)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/012de571-d320-4637-95c1-86ed2f4a4e6a)
+as **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received it automatically. The external group received it through
+TestFlight Beta App Review with the What to Test notes saved.
+
+The archive, test results, visual captures, and App Store Connect screenshots are in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-105-Evidence.4aYZth`.
+The native verification used simulators. Physical installation through
+TestFlight remains unverified.
+
 ## Client 104
 
 Branch `codex/multiplayer-104` starts at
