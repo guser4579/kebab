@@ -67,7 +67,7 @@ tombstones and retired sharing records by design.
 ### Client 102 iOS verification
 
 The full suites passed with 283 Debug and 282 Release tests across 20
-suites each. The Release build excludes the Debug-only launch-flag test.
+suites each. Release excludes the Debug-only synthetic sign-in test.
 On iPhone 17, the checklist changed before a deliberately delayed server
 reply. The comment count and row position remained stable, with zero
 entry reads during the toggle. Native tests covered a resurface queued
@@ -76,6 +76,33 @@ page, and a collaborator’s offline checklist retry after relaunch. Light
 and dark captures covered the legacy uploaded photo, absent and failed
 photos, sharer attribution, a long name, nested thread anchors, Activity
 Center, and the scheduled reminder date on its secondary line.
+The iPhone SE at Accessibility Large kept the truncated byline and age
+on one line, with the reminder below it. Captures of a private media
+entry and its reply show the spine dots centered on both avatars.
+
+### Client 102 release artifact
+
+Xcode archived Release source `ae3cdaf745af381cf8e66c8d0fb3bd9fd4191b16`
+and signed the standard TestFlight export with Apple Distribution team
+`CPAS7LJ7Q5`. The signed IPA SHA-256 is
+`3ecfbee83d987f4849a87a1951d5ff0a14075bc363652a1e202e78dc34a5316a`.
+The exported bundle is `com.sean.kebab`, version `1.0 (102)`, with
+hosted multiplayer enabled, beta reports enabled, and Release
+entitlements. Native scenarios used the simulator build of the same
+application source. The TestFlight IPA has yet to be installed on a
+physical device in this pass.
+Apple accepted the upload at 22:01:35 UTC on December 28, 2026.
+App Store Connect shows
+[build 1.0 (102)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/60a5aedb-586a-4840-8a73-3a7dbfc2b3c0)
+as **Testing** in the internal `kebab-beta` group and the external
+`kebab-beta-ext` group. Internal assignment was automatic. External
+assignment used TestFlight Beta App Review with the What to Test notes
+saved and automatic tester notification enabled.
+
+The local release evidence is in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-102-Evidence.RIEbJ2`.
+Apple Associated Domains, post-install invitation handoff, and scheduled
+orphan cleanup remain follow-ups.
 
 ## Client 101
 

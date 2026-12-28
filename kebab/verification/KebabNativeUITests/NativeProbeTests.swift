@@ -554,18 +554,27 @@ final class NativeProbeTests: XCTestCase {
         let media = app.staticTexts["Build 102 media context"].firstMatch
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.72))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.49))
-        for _ in 0..<8 {
-            if media.isHittable { break }
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        func scrollToBody(_ element: XCUIElement) {
+            // Feed body text delegates taps to the enclosing row. Use its
+            // frame to find the visible body even when it isn't a hit target.
+            let window = app.frame
+            let visibleArea = CGRect(x: window.minX, y: window.minY + 140,
+                                     width: window.width, height: window.height - 215)
+            for _ in 0..<8 {
+                if element.exists {
+                    let frame = element.frame
+                    if visibleArea.contains(CGPoint(x: frame.midX, y: frame.midY)) { return }
+                }
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTFail("Body is outside the visible feed or thread: \(element)")
         }
-        XCTAssertTrue(media.isHittable)
+        scrollToBody(media)
         tap(media)
         let child = app.staticTexts["A reply to the private photo"]
-        XCTAssertTrue(child.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
         capture("102-accessibility-media-context")
-        if !child.isHittable {
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
+        scrollToBody(child)
         capture("102-accessibility-media-reply")
     }
 
