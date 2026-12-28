@@ -9,6 +9,7 @@ import SwiftUI
 /// sunset when the chip bar became the primary way to navigate collections.
 struct StickyHeaderView: View {
 
+    var showsControls = true
     var onSettingsTapped: (() -> Void)?
     var onSearchTapped: (() -> Void)?
     /// The feed screen hides this hairline: the collection nav bar directly
@@ -43,29 +44,31 @@ struct StickyHeaderView: View {
                 .font(Style.Typography.headerTitle())
                 .foregroundColor(Style.Color.primaryText)
 
-            HStack {
-                Button {
-                    onSettingsTapped?()
-                } label: {
-                    // Hamburger: settings lives on the left side of the app.
-                    Icon("menu")
-                        .foregroundColor(Style.Color.primaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+            if showsControls {
+                HStack {
+                    Button {
+                        onSettingsTapped?()
+                    } label: {
+                        // Hamburger: settings lives on the left side of the app.
+                        Icon("menu")
+                            .foregroundColor(Style.Color.primaryText)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Settings")
+                    Spacer(minLength: 0)
+                    Button {
+                        onSearchTapped?()
+                    } label: {
+                        Icon("search")
+                            .foregroundColor(Style.Color.primaryText)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Search")
                 }
-                .accessibilityLabel("Settings")
-                Spacer(minLength: 0)
-                Button {
-                    onSearchTapped?()
-                } label: {
-                    Icon("search")
-                        .foregroundColor(Style.Color.primaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Search")
+                .padding(.horizontal, Style.Spacing.x4)
             }
-            .padding(.horizontal, Style.Spacing.x4)
         }
         .frame(height: 24)
     }

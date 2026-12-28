@@ -219,6 +219,8 @@ struct ComposerView: View {
     var placeholder: String = "Make an entry"
     /// Enables the "+" attach menu (main feed composer only — root entries).
     var allowsAttachments: Bool = false
+    /// Settings removes the controls from the accessibility tree while the composer keeps its draft and dictation session.
+    let showsControls: Bool
     @ObservedObject var photoDraft: ComposerPhotoDraft
     /// Link staged for the next send as a compact chip (pasted URL). Owned by
     /// the host — part of the same single draft as text and images.
@@ -248,6 +250,7 @@ struct ComposerView: View {
         maxHeight: CGFloat,
         placeholder: String = "Make an entry",
         allowsAttachments: Bool = false,
+        showsControls: Bool = true,
         photoDraft: ComposerPhotoDraft? = nil,
         attachedLink: Binding<URL?> = .constant(nil),
         requestFocus: Binding<Bool> = .constant(false),
@@ -263,6 +266,7 @@ struct ComposerView: View {
         self.maxHeight = maxHeight
         self.placeholder = placeholder
         self.allowsAttachments = allowsAttachments
+        self.showsControls = showsControls
         self.photoDraft = photoDraft ?? .idle
         self._attachedLink = attachedLink
         self._requestFocus = requestFocus
@@ -346,49 +350,51 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if attachedLink != nil || photoDraft.restoreFailed || !photoDraft.slots.isEmpty || hasFiles {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let url = attachedLink {
-                        ComposerLinkChip(url: url) {
-                            // Removing the link never touches written context.
-                            attachedLink = nil
+            if showsControls {
+                if attachedLink != nil || photoDraft.restoreFailed || !photoDraft.slots.isEmpty || hasFiles {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let url = attachedLink {
+                            ComposerLinkChip(url: url) {
+                                // Removing the link never touches written context.
+                                attachedLink = nil
+                            }
+                        }
+                        if photoDraft.restoreFailed || !photoDraft.slots.isEmpty {
+                            ComposerThumbnailStrip(draft: photoDraft)
+                        }
+                        if let fileStager, hasFiles {
+                            ComposerFileStrip(stager: fileStager)
                         }
                     }
-                    if photoDraft.restoreFailed || !photoDraft.slots.isEmpty {
-                        ComposerThumbnailStrip(draft: photoDraft)
-                    }
-                    if let fileStager, hasFiles {
-                        ComposerFileStrip(stager: fileStager)
-                    }
+                    .padding(.top, 10)
+                    .padding(.horizontal, 12)
                 }
-                .padding(.top, 10)
-                .padding(.horizontal, 12)
-            }
 
-            // The text view keeps this exact structural slot in every state —
-            // only the controls around it move — so UIKit never rebuilds it
-            // and focus/cursor survive layout transitions.
-            HStack(alignment: .bottom, spacing: 0) {
-                if !isExpandedLayout && allowsAttachments {
-                    attachMenuSlot
-                        .padding(.bottom, buttonInset)
-                }
-                textArea
-                if !isExpandedLayout {
-                    if showsPasteAffordance {
-                        pasteChip
-                            .padding(.bottom, buttonInset + 4)
+                // The text view keeps this exact structural slot in every state —
+                // only the controls around it move — so UIKit never rebuilds it
+                // and focus/cursor survive layout transitions.
+                HStack(alignment: .bottom, spacing: 0) {
+                    if !isExpandedLayout && allowsAttachments {
+                        attachMenuSlot
+                            .padding(.bottom, buttonInset)
                     }
-                    micButton
-                        .padding(.bottom, buttonInset)
-                    sendButtonColumn
-                        .padding(.leading, 4)
-                        .padding(.trailing, buttonInset)
+                    textArea
+                    if !isExpandedLayout {
+                        if showsPasteAffordance {
+                            pasteChip
+                                .padding(.bottom, buttonInset + 4)
+                        }
+                        micButton
+                            .padding(.bottom, buttonInset)
+                        sendButtonColumn
+                            .padding(.leading, 4)
+                            .padding(.trailing, buttonInset)
+                    }
                 }
-            }
 
-            if isExpandedLayout {
-                actionRow
+                if isExpandedLayout {
+                    actionRow
+                }
             }
         }
         // While a send is settling, strip EVERY animation reaching this
@@ -434,7 +440,7 @@ struct ComposerView: View {
         // that whole shape into its popover, and the shape comes back on the
         // wrong tint for about a second after the menu closes.
         .overlay(alignment: .bottomLeading) {
-            if allowsAttachments {
+            if showsControls && allowsAttachments {
                 attachMenu
                     .padding(.leading, 4)
                     .padding(.bottom, buttonInset)

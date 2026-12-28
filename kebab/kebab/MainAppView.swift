@@ -563,6 +563,7 @@ struct MainAppView: View {
 
                 VStack(spacing: 0) {
                     StickyHeaderView(
+                        showsControls: !isSettingsOpen,
                         onSettingsTapped: {
                             openSettings()
                         },
@@ -908,6 +909,7 @@ struct MainAppView: View {
                             maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                             placeholder: composerPlaceholder,
                             allowsAttachments: true,
+                            showsControls: !isSettingsOpen,
                             photoDraft: composerPhotos,
                             attachedLink: $composerLink,
                             restsCollapsed: $composerPresentation.restsCollapsed,
