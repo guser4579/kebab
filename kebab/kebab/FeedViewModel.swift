@@ -103,6 +103,10 @@ final class FeedViewModel: ObservableObject {
 
     func configure(userId: UUID) {
         guard currentUserId != userId else { return }
+        if currentUserId != nil {
+            resetOutboxRetry()
+            kickFlush()
+        }
         currentUserId = userId
         sendingReplyIDs.removeAll()
         pendingReplies = outbox.loadReplies(owner: userId)
@@ -206,6 +210,8 @@ final class FeedViewModel: ObservableObject {
     private let outbox = OutboxStore()
     private let pathMonitor = NWPathMonitor()
     private var isFlushing = false
+    private var outboxRetry: Task<Void, Never>?
+    private var retryDelay: Double = 1
     private var isDrainingEnrichments = false
 
     init(supabase: SupabaseClient) {
@@ -277,21 +283,21 @@ final class FeedViewModel: ObservableObject {
         Task { await flushOutbox() }
     }
 
-    /// Drains the outbox oldest-first. Transport errors (offline) stop the
-    /// pass — the path monitor retries later. Server rejections count against
-    /// the entry; after repeated rejections it's marked failed and surfaces
-    /// the warning state instead of silently retrying forever.
+    /// Read the next item from the live queue after each awaitable upload.
+    /// A single delayed wake owns retries while the connection is available.
+    /// When offline, the path monitor wakes the drain on reconnect.
     ///
     /// Reconciliation is promote-in-place: on successful persistence the
     /// pending entry becomes a regular entry in the same state update, so the
     /// rendered row keeps its identity and position — the user never sees the
     /// local entry disappear and the database entry reappear.
     func flushOutbox() async {
-        guard !isFlushing, pendingEntries.contains(where: { !$0.failed }) else { return }
+        guard !isFlushing, outboxRetry == nil else { return }
         isFlushing = true
         defer { isFlushing = false }
 
-        for pending in pendingEntries.filter({ !$0.failed }) {
+        while pathMonitor.currentPath.status == .satisfied,
+              let pending = pendingEntries.first(where: { !$0.failed }) {
             do {
                 var attachments: [EntryAttachment] = []
                 let session = try await supabase.auth.session
@@ -443,26 +449,68 @@ final class FeedViewModel: ObservableObject {
                 adoptUploadedFiles(of: pending, attachments: fileAttachments)
                 pendingEntries.removeAll { $0.id == pending.id }
                 outbox.remove(pending)
+                retryDelay = 1
                 onEntryPromoted?(promoted)
-            } catch let error as URLError {
-                // Offline / transport failure: stop the whole pass quietly.
-                _ = error
-                break
             } catch {
-                // No signed-in session (e.g. `auth.session` threw because a
-                // sign-out raced this flush): stop the pass and do NOT write
-                // the item back. Re-persisting here would resurrect a purged
-                // entry, which could then flush into the next account. The
-                // item, if genuinely the current user's, is already on disk.
-                if supabase.auth.currentSession == nil { break }
-                var updated = pending
-                updated.attempts += 1
-                if error is OutboxPhotoError || updated.attempts >= 3 {
-                    updated.failed = true
+                guard let owner = supabase.auth.currentSession?.user.id,
+                      pending.authorUserId == nil || pending.authorUserId == owner,
+                      !Task.isCancelled, !(error is CancellationError),
+                      (error as? URLError)?.code != .cancelled else { return }
+                // A discard can finish while the request is in flight.
+                guard pendingEntries.contains(where: { $0.id == pending.id }) else { continue }
+                if !Self.isTransientOutboxError(error) {
+                    var updated = pending
+                    updated.attempts += 1
+                    updated.failed = error is OutboxPhotoError || updated.attempts >= 3
+                    outbox.update(updated)
+                    pendingEntries = pendingEntries.map { $0.id == updated.id ? updated : $0 }
+                    if updated.failed {
+                        retryDelay = 1
+                        continue
+                    }
                 }
-                outbox.update(updated)
-                pendingEntries = pendingEntries.map { $0.id == updated.id ? updated : $0 }
+                scheduleOutboxRetry(owner: owner)
+                return
             }
+        }
+    }
+
+    private static func isTransientOutboxError(_ error: Error) -> Bool {
+        if let network = error as? URLError {
+            switch network.code {
+            case .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+                 .networkConnectionLost, .notConnectedToInternet, .dataNotAllowed:
+                return true
+            default:
+                return false
+            }
+        }
+        if let http = error as? HTTPError {
+            return EntryRepository.isRetryableStatus(http.response.statusCode)
+        }
+        if let storage = error as? StorageError, let status = Int(storage.statusCode ?? "") {
+            return EntryRepository.isRetryableStatus(status)
+        }
+        let fileUpload = error as NSError
+        return fileUpload.domain == "AttachmentStorage" && EntryRepository.isRetryableStatus(fileUpload.code)
+    }
+
+    private func resetOutboxRetry() {
+        outboxRetry?.cancel()
+        outboxRetry = nil
+        retryDelay = 1
+    }
+
+    private func scheduleOutboxRetry(owner: UUID) {
+        guard pathMonitor.currentPath.status == .satisfied else { return }
+        let delay = retryDelay * Double.random(in: 0.8...1)
+        retryDelay = min(30, retryDelay * 2)
+        outboxRetry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.outboxRetry = nil
+            guard self.supabase.auth.currentSession?.user.id == owner else { return }
+            await self.flushOutbox()
         }
     }
 
@@ -492,6 +540,7 @@ final class FeedViewModel: ObservableObject {
         pending.failed = false
         outbox.update(pending)
         pendingEntries = pendingEntries.map { $0.id == id ? pending : $0 }
+        resetOutboxRetry()
         kickFlush()
     }
 
