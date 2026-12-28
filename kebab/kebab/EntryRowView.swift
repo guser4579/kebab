@@ -208,6 +208,7 @@ struct EntryRowView: View {
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(Style.Color.destructive)
                     }
+                    .accessibilityLabel("Review sync issue")
                     .buttonStyle(.plain)
                     .padding(8)
                     .contentShape(Rectangle())

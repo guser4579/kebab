@@ -38,7 +38,10 @@ struct ScopeFeedView: View {
     private var displayEntries: [Entry] {
         let pending = feedViewModel.pendingDisplayEntries
             .filter { store.scope.matches($0) && !store.heldPendingIds.contains($0.id) }
-        return pending + store.entries
+        guard !pending.isEmpty else { return store.entries }
+        // A saved root can arrive from the server while filing still needs attention.
+        let pendingIDs = Set(pending.map(\.id))
+        return pending + store.entries.filter { !pendingIDs.contains($0.id) }
     }
 
     var body: some View {

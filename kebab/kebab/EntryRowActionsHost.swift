@@ -49,27 +49,24 @@ extension View {
 
     /// Retry / Discard for a pending entry the server permanently rejected.
     func entryPendingWarningAlert(id: Binding<UUID?>, feedViewModel: FeedViewModel) -> some View {
-        alert("Entry couldn\u{2019}t sync", isPresented: Binding(
-            get: { id.wrappedValue != nil },
+        let pending = feedViewModel.pendingEntries.first { $0.id == id.wrappedValue }
+        let saved = pending?.savedAttachments != nil
+        return alert(saved ? "Entry saved" : "Entry couldn’t sync", isPresented: Binding(
+            get: { id.wrappedValue != nil && pending != nil },
             set: { if !$0 { id.wrappedValue = nil } }
-        )) {
-            Button("Try again") {
-                if let pending = id.wrappedValue {
-                    feedViewModel.retryPending(id: pending)
-                }
-                id.wrappedValue = nil
+        ), presenting: pending) { item in
+            Button(saved ? "Retry" : "Try again") {
+                feedViewModel.retryPending(id: item.id)
             }
-            Button("Discard entry", role: .destructive) {
-                if let pending = id.wrappedValue {
-                    feedViewModel.discardPending(id: pending)
-                }
-                id.wrappedValue = nil
+            if saved {
+                Button("Keep in All") { feedViewModel.keepPendingInAll(id: item.id) }
+            } else {
+                Button("Discard entry", role: .destructive) { feedViewModel.discardPending(id: item.id) }
             }
-            Button("Cancel", role: .cancel) {
-                id.wrappedValue = nil
-            }
-        } message: {
-            Text("This entry is saved on your phone. Check that its attachments are available and try again, or discard the entry.")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(saved ? "Couldn’t add it to this collection." :
+                    "This entry is saved on your phone. Check that its attachments are available and try again, or discard the entry.")
         }
     }
 }

@@ -66,7 +66,7 @@ final class CollectionRepository {
     }
 
     func addEntryToCollection(entryId: UUID, collectionId: UUID) async throws {
-        try await supabase
+        try await supabase.outboxWriteClient
             .rpc("add_entry_to_collection", params: [
                 "p_entry_id": entryId.uuidString,
                 "p_collection_id": collectionId.uuidString

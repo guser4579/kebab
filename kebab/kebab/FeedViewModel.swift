@@ -297,9 +297,8 @@ final class FeedViewModel: ObservableObject {
         defer { isFlushing = false }
 
         while pathMonitor.currentPath.status == .satisfied,
-              let pending = pendingEntries.first(where: { !$0.failed }) {
+              var pending = pendingEntries.first(where: { !$0.failed }) {
             do {
-                var attachments: [EntryAttachment] = []
                 let session = try await supabase.auth.session
                 // Account-boundary guard: never upload one account's queued
                 // entry into another. If the signed-in user differs from the
@@ -312,145 +311,32 @@ final class FeedViewModel: ObservableObject {
                     outbox.remove(pending)
                     continue
                 }
-                let imagePayloads = try outbox.loadImageDatas(for: pending)
-                if !imagePayloads.isEmpty {
-                    // Staged bytes ARE the upload payload — no second
-                    // decode/encode generation at flush time.
-                    let uploaded = try await attachmentStorage.uploadImageData(imagePayloads, entryId: pending.id, userId: session.user.id)
-                    // Seed the shared image cache so the promoted row renders
-                    // the uploaded object keys straight from memory.
-                    // Decode happens off-main; the swap waits for it.
-                    for (payload, attachment) in zip(imagePayloads, uploaded) {
-                        if let object = attachmentStorage.imageObject(attachment.url) {
-                            let decoded = await Task.detached(priority: .userInitiated) {
-                                ImageDecode.downsampled(payload)
-                            }.value
-                            if let decoded, attachmentStorage.imageObject(attachment.url) == object {
-                                ImageCache.insert(decoded, for: object.cacheURL)
-                            }
-                        }
-                    }
-                    attachments += uploaded
-                }
-                // Paths derive from each file's id, so a retry after any later
-                // failure lands on the same objects.
-                var fileAttachments: [EntryAttachment] = []
-                for file in pending.files ?? [] {
-                    let fileURL = outbox.fileURL(for: file.localFilename)
-                    guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                        // Not a connectivity problem, so it counts against the
-                        // entry rather than stalling the whole outbox.
-                        throw CocoaError(.fileNoSuchFile)
-                    }
-                    fileAttachments.append(try await attachmentStorage.uploadFile(
-                        file,
-                        fileURL: fileURL,
-                        thumbnailURL: file.thumbnailFilename.map { outbox.fileURL(for: $0) },
-                        userId: session.user.id
-                    ))
-                }
-                attachments += fileAttachments
-                // An explicitly staged link (composer chip) takes precedence
-                // and leaves the text untouched; otherwise fall back to
-                // detecting a typed URL in the text, as before.
-                let cleanedContent: String
-                let link: EntryAttachment?
-                if let stagedURL = pending.linkURL {
-                    cleanedContent = pending.content
-                    link = EntryAttachment(
-                        type: "link",
-                        url: stagedURL,
-                        title: nil,
-                        favicon_url: nil,
-                        image_url: nil
-                    )
+                let attachments: [EntryAttachment]
+                if let saved = pending.savedAttachments {
+                    attachments = saved
                 } else {
-                    (cleanedContent, link) = Self.extractFirstLink(from: pending.content)
+                    attachments = try await saveRoot(pending, owner: session.user.id)
                 }
-                if let link {
-                    attachments.append(link)
-                }
+                guard supabase.auth.currentSession?.user.id == session.user.id,
+                      pendingEntries.contains(where: { $0.id == pending.id }) else { continue }
 
-                do {
-                    try await repository.insertEntry(
-                        id: pending.id,
-                        content: cleanedContent,
-                        attachments: attachments.isEmpty ? nil : attachments
-                    )
-                } catch where Self.isDuplicateKey(error) {
-                    // A previous attempt landed before we could confirm it —
-                    // the client-generated id makes this safely idempotent.
-                }
-
-                var filedCollectionId: UUID?
-                if let collectionId = pending.collectionId {
-                    if (try? await collectionRepository.addEntryToCollection(
-                        entryId: pending.id,
-                        collectionId: collectionId
-                    )) != nil {
-                        filedCollectionId = collectionId
+                if let target = pending.collectionId {
+                    if pending.savedAttachments == nil {
+                        pending.savedAttachments = attachments
+                        pending.authorUserId = session.user.id
+                        pending.attempts = 0
+                        try outbox.persist(pending)
+                        pendingEntries = pendingEntries.map { $0.id == pending.id ? pending : $0 }
+                    }
+                    do {
+                        try await collectionRepository.addEntryToCollection(entryId: pending.id, collectionId: target)
+                    } catch where Self.isDuplicateKey(error) {
+                        // An earlier filing may have succeeded before its reply was lost.
+                        guard try await collectionRepository.getCollectionIdForEntry(entryId: pending.id) == target else { throw error }
                     }
                 }
-
-                // Source enrichment is background work owned by creation, never
-                // by rendering. It starts after the row is already persisted
-                // and never blocks promotion below.
-                if let link {
-                    let allAttachments = attachments
-                    let entryId = pending.id
-                    let authorId = session.user.id
-                    if let xRef = SourceClassifier.xPostRef(from: link.url) {
-                        // A recognized rich source resolves natively instead of
-                        // being scraped as a generic page.
-                        Task {
-                            await self.enrichXPost(
-                                entryId: entryId,
-                                ref: xRef,
-                                attachment: link,
-                                existingAttachments: allAttachments,
-                                userId: authorId
-                            )
-                        }
-                    } else if link.title == nil {
-                        Task {
-                            await self.enrichLinkMetadata(
-                                entryId: entryId,
-                                attachment: link,
-                                existingAttachments: allAttachments
-                            )
-                        }
-                    }
-                }
-
-                // Promote atomically: hand the persisted form to the warm
-                // scopes and drop the pending form in the same run-loop tick.
-                // Same id ⇒ SwiftUI keeps the row's identity ⇒ no blink, no
-                // scroll shift.
-                let info = filedCollectionId.flatMap { collectionInfoResolver?($0) }
-                let promoted = Entry(
-                    id: pending.id,
-                    user_id: session.user.id,
-                    parent_id: nil,
-                    root_id: nil,
-                    depth: 0,
-                    content: cleanedContent,
-                    created_at: pending.createdAt,
-                    pinned_at: nil,
-                    isContentHidden: false,
-                    comment_count: nil,
-                    resurface_count: 0,
-                    fire_count: 0,
-                    attachments: attachments.isEmpty ? nil : attachments,
-                    collection_id: filedCollectionId,
-                    collection_name: info?.name,
-                    collection_parent_id: info?.parentId,
-                    collection_parent_name: info?.parentName
-                )
-                adoptUploadedFiles(of: pending, attachments: fileAttachments)
-                pendingEntries.removeAll { $0.id == pending.id }
-                outbox.remove(pending)
-                retryDelay = 1
-                onEntryPromoted?(promoted)
+                guard supabase.auth.currentSession?.user.id == session.user.id else { return }
+                try finishRoot(pending, owner: session.user.id, attachments: attachments, filedCollectionId: pending.collectionId)
             } catch {
                 guard let owner = supabase.auth.currentSession?.user.id,
                       pending.authorUserId == nil || pending.authorUserId == owner,
@@ -458,11 +344,17 @@ final class FeedViewModel: ObservableObject {
                       (error as? URLError)?.code != .cancelled else { return }
                 // A discard can finish while the request is in flight.
                 guard pendingEntries.contains(where: { $0.id == pending.id }) else { continue }
+                if pending.savedAttachments != nil && error is CocoaError {
+                    // A local checkpoint or cleanup failed. Keep its durable intent.
+                    errorMessage = error.localizedDescription
+                    scheduleOutboxRetry(owner: owner)
+                    return
+                }
                 if !Self.isTransientOutboxError(error) {
                     var updated = pending
                     updated.attempts += 1
-                    updated.failed = error is OutboxPhotoError || updated.attempts >= 3
-                    outbox.update(updated)
+                    updated.failed = updated.savedAttachments != nil || error is OutboxPhotoError || updated.attempts >= 3
+                    do { try outbox.persist(updated) } catch { errorMessage = error.localizedDescription }
                     pendingEntries = pendingEntries.map { $0.id == updated.id ? updated : $0 }
                     if updated.failed {
                         retryDelay = 1
@@ -473,6 +365,150 @@ final class FeedViewModel: ObservableObject {
                 return
             }
         }
+    }
+
+    private static func rootContent(_ pending: PendingEntry) -> (String, EntryAttachment?) {
+        // An explicitly staged link (composer chip) takes precedence
+        // and leaves the text untouched; otherwise fall back to
+        // detecting a typed URL in the text, as before.
+        let cleanedContent: String
+        let link: EntryAttachment?
+        if let stagedURL = pending.linkURL {
+            cleanedContent = pending.content
+            link = EntryAttachment(
+                type: "link",
+                url: stagedURL,
+                title: nil,
+                favicon_url: nil,
+                image_url: nil
+            )
+        } else {
+            (cleanedContent, link) = Self.extractFirstLink(from: pending.content)
+        }
+        return (cleanedContent, link)
+    }
+
+    private func saveRoot(_ pending: PendingEntry, owner: UUID) async throws -> [EntryAttachment] {
+        let (content, link) = Self.rootContent(pending)
+        var attachments: [EntryAttachment] = []
+        let imagePayloads = try outbox.loadImageDatas(for: pending)
+        if !imagePayloads.isEmpty {
+            // Staged bytes ARE the upload payload — no second
+            // decode/encode generation at flush time.
+            let uploaded = try await attachmentStorage.uploadImageData(imagePayloads, entryId: pending.id, userId: owner)
+            // Seed the shared image cache so the promoted row renders
+            // the uploaded object keys straight from memory.
+            // Decode happens off-main; the swap waits for it.
+            for (payload, attachment) in zip(imagePayloads, uploaded) {
+                if let object = attachmentStorage.imageObject(attachment.url) {
+                    let decoded = await Task.detached(priority: .userInitiated) {
+                        ImageDecode.downsampled(payload)
+                    }.value
+                    if let decoded, attachmentStorage.imageObject(attachment.url) == object {
+                        ImageCache.insert(decoded, for: object.cacheURL)
+                    }
+                }
+            }
+            attachments += uploaded
+        }
+        // Paths derive from each file's id, so a retry after any later
+        // failure lands on the same objects.
+        var fileAttachments: [EntryAttachment] = []
+        for file in pending.files ?? [] {
+            let fileURL = outbox.fileURL(for: file.localFilename)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                // Not a connectivity problem, so it counts against the
+                // entry rather than stalling the whole outbox.
+                throw CocoaError(.fileNoSuchFile)
+            }
+            fileAttachments.append(try await attachmentStorage.uploadFile(
+                file,
+                fileURL: fileURL,
+                thumbnailURL: file.thumbnailFilename.map { outbox.fileURL(for: $0) },
+                userId: owner
+            ))
+        }
+        attachments += fileAttachments
+        if let link {
+            attachments.append(link)
+        }
+
+        do {
+            try await repository.insertEntry(
+                id: pending.id,
+                content: content,
+                attachments: attachments.isEmpty ? nil : attachments
+            )
+        } catch where Self.isDuplicateKey(error) {
+            // A previous attempt landed before we could confirm it —
+            // the client-generated id makes this safely idempotent.
+        }
+
+        return attachments
+    }
+
+    private func finishRoot(_ pending: PendingEntry, owner: UUID, attachments: [EntryAttachment], filedCollectionId: UUID?) throws {
+        try outbox.removeRecord(pending)
+        let (content, link) = Self.rootContent(pending)
+        // Source enrichment is background work owned by creation, never
+        // by rendering. It starts after the row is already persisted
+        // and never blocks promotion below.
+        if let link {
+            let allAttachments = attachments
+            let entryId = pending.id
+            let authorId = owner
+            if let xRef = SourceClassifier.xPostRef(from: link.url) {
+                // A recognized rich source resolves natively instead of
+                // being scraped as a generic page.
+                Task {
+                    await self.enrichXPost(
+                        entryId: entryId,
+                        ref: xRef,
+                        attachment: link,
+                        existingAttachments: allAttachments,
+                        userId: authorId
+                    )
+                }
+            } else if link.title == nil {
+                Task {
+                    await self.enrichLinkMetadata(
+                        entryId: entryId,
+                        attachment: link,
+                        existingAttachments: allAttachments
+                    )
+                }
+            }
+        }
+
+        // Promote atomically: hand the persisted form to the warm
+        // scopes and drop the pending form in the same run-loop tick.
+        // Same id ⇒ SwiftUI keeps the row's identity ⇒ no blink, no
+        // scroll shift.
+        let info = filedCollectionId.flatMap { collectionInfoResolver?($0) }
+        let promoted = Entry(
+            id: pending.id,
+            user_id: owner,
+            parent_id: nil,
+            root_id: nil,
+            depth: 0,
+            content: content,
+            created_at: pending.createdAt,
+            pinned_at: nil,
+            isContentHidden: false,
+            comment_count: nil,
+            resurface_count: 0,
+            fire_count: 0,
+            attachments: attachments.isEmpty ? nil : attachments,
+            collection_id: filedCollectionId,
+            collection_name: info?.name,
+            collection_parent_id: info?.parentId,
+            collection_parent_name: info?.parentName
+        )
+        adoptUploadedFiles(of: pending, attachments: promoted.fileAttachments)
+        outbox.removePayloads(pending)
+        pendingEntries.removeAll { $0.id == pending.id }
+        retryDelay = 1
+        onEntryPromoted?(promoted)
     }
 
     private static func isTransientOutboxError(_ error: Error) -> Bool {
@@ -538,15 +574,31 @@ final class FeedViewModel: ObservableObject {
         guard var pending = pendingEntries.first(where: { $0.id == id }) else { return }
         pending.attempts = 0
         pending.failed = false
-        outbox.update(pending)
+        do {
+            try outbox.persist(pending)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         pendingEntries = pendingEntries.map { $0.id == id ? pending : $0 }
         resetOutboxRetry()
         kickFlush()
     }
 
+    func keepPendingInAll(id: UUID) {
+        guard let pending = pendingEntries.first(where: { $0.id == id && $0.failed }),
+              let saved = pending.savedAttachments, let owner = pending.authorUserId,
+              owner == supabase.auth.currentSession?.user.id else { return }
+        do {
+            try finishRoot(pending, owner: owner, attachments: saved, filedCollectionId: nil)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Removes a queued entry entirely (user tapped "Discard").
     func discardPending(id: UUID) {
-        guard let pending = pendingEntries.first(where: { $0.id == id }) else { return }
+        guard let pending = pendingEntries.first(where: { $0.id == id }), pending.savedAttachments == nil else { return }
         outbox.remove(pending)
         pendingEntries.removeAll { $0.id == id }
     }

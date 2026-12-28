@@ -295,7 +295,14 @@ final class FeedStore: ObservableObject {
     /// The outbox promoted a pending entry into a server row. Follows this
     /// scope's own live-edge rule (each scope has independent unseen state).
     func adoptPromoted(_ entry: Entry) {
-        guard !loadedIds.contains(entry.id) else { return }
+        if let existing = self.entry(id: entry.id) {
+            // A page may already contain the saved root while its filing retries.
+            // Keep newer server content and update just the confirmed membership.
+            heldPendingIds.remove(entry.id)
+            reconcile(existing.withCollection(id: entry.collection_id, name: entry.collection_name,
+                                              parentId: entry.collection_parent_id, parentName: entry.collection_parent_name))
+            return
+        }
         if heldPendingIds.contains(entry.id) {
             // Still unseen: buffer it; count was already incremented on hold.
             heldPendingIds.remove(entry.id)

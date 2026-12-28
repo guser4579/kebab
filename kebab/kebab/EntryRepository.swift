@@ -48,22 +48,6 @@ final class EntryRepository {
         status == 408 || status == 429 || (500...599).contains(status)
     }
 
-    // A JSON PostgREST error normally loses its HTTP status in the SDK.
-    // Keep transient statuses for the outbox. Other responses use the SDK's
-    // normal decoding, including the duplicate-key acknowledgement.
-    private var rootInsertClient: PostgrestClient {
-        var config = supabase.schema("public").configuration
-        let fetch = config.fetch
-        config.fetch = { request in
-            let (data, response) = try await fetch(request)
-            if let http = response as? HTTPURLResponse, Self.isRetryableStatus(http.statusCode) {
-                throw HTTPError(data: data, response: http)
-            }
-            return (data, response)
-        }
-        return PostgrestClient(configuration: config)
-    }
-
     /// `id` lets the outbox supply a client-generated entry id so retries are
     /// idempotent — a duplicate-key rejection means a prior attempt landed.
     @discardableResult
@@ -81,7 +65,7 @@ final class EntryRepository {
                 attachments: attachments
             )
 
-            let inserted: InsertedRow = try await rootInsertClient
+            let inserted: InsertedRow = try await supabase.outboxWriteClient
                 .from("entries")
                 .insert(payload)
                 .select("id")
@@ -248,4 +232,22 @@ final class EntryRepository {
         let content: String
     }
 
+}
+
+extension SupabaseClient {
+    // A JSON PostgREST error normally loses its HTTP status in the SDK.
+    // Keep transient statuses for the outbox. Other responses use the SDK's
+    // normal decoding, including the duplicate-key acknowledgement.
+    var outboxWriteClient: PostgrestClient {
+        var config = schema("public").configuration
+        let fetch = config.fetch
+        config.fetch = { request in
+            let (data, response) = try await fetch(request)
+            if let http = response as? HTTPURLResponse, EntryRepository.isRetryableStatus(http.statusCode) {
+                throw HTTPError(data: data, response: http)
+            }
+            return (data, response)
+        }
+        return PostgrestClient(configuration: config)
+    }
 }

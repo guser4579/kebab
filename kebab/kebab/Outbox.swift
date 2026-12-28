@@ -38,6 +38,9 @@ struct PendingEntry: Codable, Identifiable, Equatable {
     /// Optional so entries queued by older builds still decode.
     var files: [PendingFile]? = nil
     let createdAt: Date
+    /// Present once a collection-targeted root is acknowledged. An empty
+    /// array is a saved text-only root; nil also decodes older queue records.
+    var savedAttachments: [EntryAttachment]? = nil
     var attempts: Int = 0
     /// True after repeated server rejections (not mere connectivity loss);
     /// surfaces the tappable warning state in the feed.
@@ -178,12 +181,16 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         }
     }
 
-    func update(_ pending: PendingEntry) {
-        try? persist(pending)
+    func remove(_ pending: PendingEntry) {
+        try? removeRecord(pending)
+        removePayloads(pending)
     }
 
-    func remove(_ pending: PendingEntry) {
-        try? FileManager.default.removeItem(at: jsonURL(for: pending.id))
+    func removeRecord(_ pending: PendingEntry) throws {
+        try FileManager.default.removeItem(at: jsonURL(for: pending.id))
+    }
+
+    func removePayloads(_ pending: PendingEntry) {
         for filename in pending.imageFilenames {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(filename))
         }
@@ -307,7 +314,7 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         }
     }
 
-    private func persist(_ pending: PendingEntry) throws {
+    func persist(_ pending: PendingEntry) throws {
         let data = try encoder.encode(pending)
         try writeAtomically(data, jsonURL(for: pending.id))
     }
