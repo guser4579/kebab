@@ -79,6 +79,26 @@ Apple Associated Domains and automatic post-install handoff remain
 follow-ups. Recipients reopen the invitation after installing the beta.
 Scheduled orphan cleanup remains a separate follow-up.
 
+### Client 101 TestFlight distribution
+
+The Release archive source is `59f74f18cfba7d8cb7595e4d8242d092eea13526`.
+Xcode signed the standard TestFlight export with the existing Apple
+Distribution identity for team `CPAS7LJ7Q5`. The signed local IPA SHA-256
+is `011a1ff0c0513f45c4f6c3b2b339653bf11824c448defbfe925952e101423ddb`.
+Apple accepted build `1.0 (101)` at 21:02:01 UTC on December 28, 2026.
+App Store Connect shows the upload as Complete and
+[build 101](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/bbf5b584-df7d-4318-a14b-b1f18a00c599)
+as Testing in both groups.
+
+- `kebab-beta` automatically received build 101. Build 100 still shows
+  Testing in this group.
+- `kebab-beta-ext` received build 101 through TestFlight Beta App Review
+  with What to Test notes saved and automatic tester notification enabled.
+  The submission was limited to TestFlight.
+
+The native tests used the simulator build of the archive source. This
+release pass did not install the distributed IPA on a physical device.
+
 ## Client 100
 
 Branch `codex/multiplayer-100` starts at status commit
@@ -458,9 +478,11 @@ fixtures require the explicit disposable opt-in settings in each SQL file.
 
 ## Recovery
 
-Pause new shares and onboarding claims by revoking authenticated execution
-of `multiplayer_share_with_email(uuid,text,text,uuid)` and
-`multiplayer_claim_onboarding(text,uuid)`. Pause new media access by
+To pause new shares, revoke authenticated execution of
+`multiplayer_share_with_email(uuid,text,text,uuid)` and
+`multiplayer_prepare_email_share(uuid,text,text,uuid)`. To pause claims,
+revoke authenticated execution of `multiplayer_claim_onboarding(text,uuid)`.
+Pause new media access by
 revoking authenticated execution of
 `multiplayer_begin_media_upload(uuid,uuid,text,bigint,uuid)` and service-role
 execution of `multiplayer_authorize_media_download(uuid,uuid)`. Issued
