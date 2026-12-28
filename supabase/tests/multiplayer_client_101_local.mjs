@@ -34,37 +34,44 @@ async function seedVisual(build = 101) {
   );
   const avatar = `${author.id}/avatar-${randomUUID()}.jpg`;
   const oldURL = "https://bjhyaqjimicxtgulvnrl.supabase.co/storage/v1/object/public/entry-images/" + avatar;
-  await profile(author, build === 102 ? "Avery Calderón Montgomery Rivera" : "Avery Fox", build === 102 ? oldURL : avatar);
+  await profile(author, build >= 102 ? "Avery Calderón Montgomery Rivera" : "Avery Fox", build >= 102 ? oldURL : avatar);
   await profile(recipient, "Blake Woods");
   const older = Array.from({ length: 84 }, (_, index) => ({
     user_id: author.id, content: `Build ${build} history item ${String(index + 1).padStart(2,"0")}`
   }));
   await call("/rest/v1/entries", { jwt: author.jwt, method: "POST", body: older });
-  if (build === 102) {
-    const media = await createEntry(call, author, "Build 102 media context");
+  if (build >= 102) {
+    const media = await createEntry(call, author, `Build ${build} media context`);
     await call(`/rest/v1/entries?id=eq.${media}`, { method: "PATCH", jwt: author.jwt,
       body: { attachments: [{ type: "image", url: avatar }] } });
     await createEntry(call, author, "A reply to the private photo", media);
   }
-  const title = build === 102 ? "Build 102 shared checklist" : "Weekend checklist";
+  const title = build >= 102 ? `Build ${build} shared checklist` : "Weekend checklist";
   const root = await createEntry(call, author, title + "\n- [ ] Water\n- [x] Map");
   const { context_id } = await rpc(author, "share_with_email", {
     p_entry_id: root, p_email: recipient.email, p_opaque_token: randomBytes(32).toString("base64url"),
     p_mutation_id: randomUUID()
   });
-  const comment = randomUUID();
-  await rpc(recipient, "append_reply", {
-    p_context_id: context_id, p_entry_id: comment, p_parent_id: root,
-    p_content: build === 102 ? "Blake’s long comment\nAn equipment list should keep its replies attached, even when the body wraps over several lines at larger text sizes." : "Blake’s comment",
-    p_mutation_id: comment
-  });
-  const reply = randomUUID();
-  await rpc(author, "append_reply", {
-    p_context_id: context_id, p_entry_id: reply, p_parent_id: comment,
-    p_content: "Avery’s nested reply", p_mutation_id: reply
-  });
+  async function append(user, parent, content) {
+    const id = randomUUID();
+    await rpc(user, "append_reply", {
+      p_context_id: context_id, p_entry_id: id, p_parent_id: parent, p_content: content, p_mutation_id: id
+    });
+    return id;
+  }
+  const comment = await append(recipient, root, build >= 102
+    ? "Blake’s long comment\nAn equipment list should keep its replies attached, even when the body wraps over several lines at larger text sizes."
+    : "Blake’s comment");
+  const reply = await append(author, comment, "Avery’s nested reply");
+  if (build === 103) {
+    const deep = await append(recipient, reply, "Blake’s third level reply");
+    const deeper = await append(author, deep, "Avery’s fourth level reply");
+    await append(recipient, deeper, "Blake’s fifth level reply");
+    await append(recipient, comment, "Blake’s nested sibling");
+    await append(author, root, "Avery’s top-level sibling");
+  }
   const personal = await createEntry(call, author, `Build ${build} personal post`);
-  if (build === 102) {
+  if (build >= 102) {
     await call("/rest/v1/entry_reminders", { method: "POST", jwt: author.jwt, body: {
       entry_id: personal, user_id: author.id, mode: "scheduled",
       fire_at: new Date(Date.now() + 86_400_000).toISOString()
@@ -215,7 +222,8 @@ async function contract() {
 
 const mode = process.argv[2];
 if (mode === "--seed-visual") {
-  await seedVisual(process.argv.includes("--client-102") ? 102 : 101);
+  const build = process.argv[3]?.match(/^--client-(10[1-3])$/)?.[1];
+  await seedVisual(build ? Number(build) : 101);
 } else if (mode === "--serve") {
   const avatar = await readFile(process.argv[3]);
   buildGateway(avatar).listen(proxyPort, "127.0.0.1", () => console.log(`Multiplayer UI verification gateway at port ${proxyPort}`));

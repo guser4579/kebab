@@ -61,6 +61,29 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed)
     }
 
+    private func commentAction(_ label: String? = nil, value: String? = nil) -> XCUIElement {
+        var actions = app.descendants(matching: .any).matching(identifier: "entry-comment-action")
+        if let label { actions = actions.matching(NSPredicate(format: "label == %@", label)) }
+        if let value { actions = actions.matching(NSPredicate(format: "value == %@", value)) }
+        return actions.firstMatch
+    }
+
+    private func scrollToBody(_ element: XCUIElement, timeout: TimeInterval = 8) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.73))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.46))
+        let bounds = app.frame
+        let visible = CGRect(x: bounds.minX, y: bounds.minY + 100, width: bounds.width, height: bounds.height - 185)
+        XCTAssertTrue(element.waitForExistence(timeout: timeout))
+        for _ in 0..<10 {
+            if element.exists {
+                let frame = element.frame
+                if visible.contains(CGPoint(x: frame.midX, y: frame.midY)) { return }
+            }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTFail("Body is outside the visible feed or thread: \(element)")
+    }
+
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -184,7 +207,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Kebab reference"].exists)
         XCTAssertTrue(app.buttons["Request access"].exists)
         capture("recipient-thread")
-        let reply = app.staticTexts["1 comment"].firstMatch
+        let reply = commentAction("Open comment", value: "1 comment")
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         tap(reply)
         XCTAssertTrue(app.staticTexts["Avery replies"].waitForExistence(timeout: 5))
@@ -413,7 +436,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Blake’s comment"].waitForExistence(timeout: 10))
         XCTAssertTrue(identity("By Blake Woods").exists)
         capture("101-thread-dark")
-        tap(app.staticTexts["1 comment"].firstMatch)
+        tap(commentAction("Open comment", value: "1 comment"))
         XCTAssertTrue(app.staticTexts["Avery’s nested reply"].waitForExistence(timeout: 8))
         XCTAssertTrue(identity("By Avery Fox").exists)
         capture("101-nested-dark")
@@ -440,7 +463,7 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "avery", gateway: 55554, fixture: "visual-102", appearance: "light")
         let shared = app.staticTexts["Build 102 shared checklist"].firstMatch
         let water = app.buttons["Water"].firstMatch
-        let count = app.staticTexts["2 comments"].firstMatch
+        let count = commentAction("Open entry", value: "2 comments")
         XCTAssertTrue(shared.waitForExistence(timeout: 8))
         XCTAssertTrue(count.waitForExistence(timeout: 8))
         XCTAssertTrue(water.waitForExistence(timeout: 8))
@@ -523,7 +546,7 @@ final class NativeProbeTests: XCTestCase {
         try configure102("network/down")
         tap(map)
         waitFor(map, value: desired)
-        XCTAssertTrue(app.staticTexts["2 comments"].exists)
+        XCTAssertTrue(commentAction("Open entry", value: "2 comments").exists)
         app.terminate()
         app.launch()
         XCTAssertTrue(personal.waitForExistence(timeout: 12))
@@ -539,7 +562,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(comment.waitForExistence(timeout: 10))
         XCTAssertTrue(identity("By Blake Woods").exists)
         capture("102-root-thread-dark")
-        tap(app.staticTexts["1 comment"].firstMatch)
+        tap(commentAction("Open comment", value: "1 comment"))
         XCTAssertTrue(app.staticTexts["Avery’s nested reply"].waitForExistence(timeout: 8))
         XCTAssertTrue(identity("By Avery Calderón Montgomery Rivera").exists)
         capture("102-nested-thread-dark")
@@ -585,6 +608,9 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
         if reminder.label.contains("Reminders off") {
             tap(reminder)
+            let edit = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Edit current reminder")).firstMatch
+            XCTAssertTrue(edit.waitForExistence(timeout: 5))
+            tap(edit)
             let next = app.buttons["Next"]
             XCTAssertTrue(next.waitForExistence(timeout: 5))
             tap(next)
@@ -606,6 +632,242 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["An entry was shared with you"].waitForExistence(timeout: 8))
         capture("102-activity-avatar-dark")
+    }
+
+    func testClient103InlineCountsReminderAndRapidScroll() throws {
+        try launch(as: "avery", gateway: 55556, fixture: "visual-103", appearance: "light")
+        let openEntries = app.descendants(matching: .any).matching(identifier: "entry-comment-action")
+            .matching(NSPredicate(format: "label == %@", "Open entry"))
+        let zero = openEntries.element(boundBy: 0)
+        let count = openEntries.element(boundBy: 1)
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        XCTAssertEqual(zero.value as? String ?? "", "")
+        let countValue = try XCTUnwrap(count.value as? String)
+        XCTAssertTrue(countValue.hasSuffix(" comments"))
+        XCTAssertGreaterThan(count.frame.width, zero.frame.width)
+        XCTAssertFalse(app.staticTexts[countValue].exists)
+        let resurfaces = app.buttons.matching(identifier: "Resurface entry").allElementsBoundByIndex
+        let pairedResurface = try XCTUnwrap(resurfaces.first { abs($0.frame.midY - count.frame.midY) < 1 })
+        XCTAssertGreaterThan(pairedResurface.frame.minX, count.frame.minX)
+        capture("103-inline-counts-light")
+
+        let reminder = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Reminder,")).firstMatch
+        let author = identity("By Avery Calderón Montgomery Rivera")
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertEqual(reminder.frame.minX, author.frame.minX, accuracy: 2)
+        XCTAssertGreaterThan(reminder.frame.midY, author.frame.midY)
+        let needsAuthorization = reminder.label.contains("Reminders off")
+        func assertNoSheetBack() {
+            let title = app.staticTexts["Reminder"].firstMatch
+            XCTAssertTrue(title.exists)
+            let start = title.frame.minY - 44
+            let back = app.buttons.matching(NSPredicate(format: "label == %@", "Back"))
+            XCTAssertFalse(back.allElementsBoundByIndex.contains { $0.frame.minY >= start && !$0.frame.isEmpty })
+        }
+        tap(reminder)
+        let edit = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Edit current reminder")).firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        assertNoSheetBack()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 8))
+        tap(reminder)
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        tap(edit)
+        let next = app.buttons["Next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        assertNoSheetBack()
+        tap(next)
+        let set = app.buttons["Set reminder"]
+        XCTAssertTrue(set.waitForExistence(timeout: 6))
+        assertNoSheetBack()
+        capture("103-reminder-sheet-note")
+        if needsAuthorization {
+            tap(set)
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+            if allow.waitForExistence(timeout: 5) { allow.tap() }
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        }
+        XCTAssertTrue(set.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertTrue(reminder.label.contains("Tomorrow"))
+        capture("103-reminder-text-light")
+
+        tap(reminder)
+        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        tap(edit)
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        let title = app.staticTexts["Reminder"].firstMatch
+        XCTAssertTrue(title.exists)
+        let grab = title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        let below = grab.withOffset(CGVector(dx: 0, dy: 140))
+        grab.press(forDuration: 0.05, thenDragTo: below, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(next.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(reminder.exists)
+
+        let pages = try visual103(port: 55556)["historyPages"] ?? 0
+        for _ in 0..<24 {
+            if try (visual103(port: 55556)["historyPages"] ?? 0) > pages { break }
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertGreaterThan(try visual103(port: 55556)["historyPages"] ?? 0, pages)
+        XCTAssertEqual(try visual103(port: 55556)["rowIdentityRequests"], 0)
+        capture("103-rapid-scroll")
+    }
+
+    func testClient103DarkAvatarNodesAndDeepReplies() throws {
+        try setVisual103("avatars/fail", port: 55558)
+        defer { try? setVisual103("avatars/normal", port: 55558) }
+        try launch(as: "blake", gateway: 55558, fixture: "visual-103")
+        let shared = commentAction("Open entry", value: "7 comments")
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        tap(shared)
+        let root = identity("By Avery Calderón Montgomery Rivera, shared by")
+        let child = identity("By Blake Woods")
+        XCTAssertTrue(root.waitForExistence(timeout: 8))
+        XCTAssertTrue(child.waitForExistence(timeout: 8))
+        XCTAssertEqual(root.frame.minX, child.frame.minX, accuracy: 1)
+        let rootFrame = root.frame
+        let childFrame = child.frame
+        XCTAssertTrue(commentAction("Add comment", value: "7 comments").exists)
+        capture("103-thread-dark-initials")
+
+        try setVisual103("avatars/normal", port: 55558)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(shared.waitForExistence(timeout: 12))
+        tap(shared)
+        let nestedLink = commentAction("Open comment", value: "5 comments")
+        XCTAssertTrue(nestedLink.waitForExistence(timeout: 8))
+        XCTAssertEqual(root.frame.minY, rootFrame.minY, accuracy: 1)
+        XCTAssertEqual(child.frame.minY, childFrame.minY, accuracy: 1)
+        capture("103-thread-dark-mixed-avatars")
+        scrollToBody(app.staticTexts["Avery’s top-level sibling"])
+        capture("103-top-level-sibling")
+        app.swipeDown()
+        scrollToBody(nestedLink)
+        tap(nestedLink)
+
+        let second = app.staticTexts["Avery’s nested reply"]
+        let first = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Blake’s long comment")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(second.frame.minX, first.frame.minX + 10)
+        scrollToBody(second)
+        capture("103-nested-rail")
+        let nestedSibling = app.staticTexts["Blake’s nested sibling"]
+        scrollToBody(nestedSibling)
+        XCTAssertEqual(nestedSibling.frame.minX, second.frame.minX, accuracy: 1)
+        capture("103-nested-sibling")
+        app.swipeDown()
+
+        for (count, title) in [
+            ("3 comments", "Blake’s third level reply"),
+            ("2 comments", "Avery’s fourth level reply"),
+            ("1 comment", "Blake’s fifth level reply")
+        ] {
+            let action = commentAction("Open comment", value: count)
+            scrollToBody(action)
+            tap(action)
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 8))
+        }
+        let fourth = app.staticTexts["Avery’s fourth level reply"]
+        let fifth = app.staticTexts["Blake’s fifth level reply"]
+        scrollToBody(fifth)
+        XCTAssertEqual(fifth.frame.minX, fourth.frame.minX, accuracy: 1)
+        capture("103-deep-rail")
+    }
+
+    func testClient103SharedCommentOfflineRelaunch() throws {
+        defer {
+            try? setVisual103("network/up", port: 55558)
+            try? setVisual103("checklists/normal", port: 55558)
+        }
+        try launch(as: "blake", gateway: 55558, fixture: "visual-103")
+        let shared = app.staticTexts["Build 103 shared checklist"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        tap(shared)
+        let composer = commentAction("Add comment")
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+
+        let water = app.buttons["Water"].firstMatch
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
+        let child = identity("By Blake Woods")
+        XCTAssertTrue(child.waitForExistence(timeout: 8))
+        let before = try visual103(port: 55558)
+        let oldY = child.frame.midY
+        let oldCount = composer.value as? String
+        let newCheck = (water.value as? String) == "Checked" ? "Unchecked" : "Checked"
+        try setVisual103("checklists/delay", port: 55558)
+        tap(water)
+        waitFor(water, value: newCheck)
+        XCTAssertEqual(try visual103(port: 55558)["checklistReceipts"], before["checklistReceipts"])
+        XCTAssertEqual(composer.value as? String, oldCount)
+        XCTAssertEqual(child.frame.midY, oldY, accuracy: 1)
+        let receipt = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? self.visual103(port: 55558)["checklistReceipts"]) != before["checklistReceipts"]
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 10), .completed)
+        XCTAssertEqual(try visual103(port: 55558)["entryReads"], before["entryReads"])
+        XCTAssertEqual(child.frame.midY, oldY, accuracy: 1)
+        try setVisual103("checklists/normal", port: 55558)
+        capture("103-checklist-with-stable-rail")
+
+        try setVisual103("network/down", port: 55558)
+        tap(composer)
+        let editor = app.textViews.firstMatch
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        let content = "A saved comment " + UUID().uuidString.prefix(6)
+        editor.typeText(String(content))
+        tap(app.buttons["Send comment"])
+
+        let draft = app.staticTexts[String(content)]
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.31))
+            let finish = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.89))
+            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        }
+        scrollToBody(draft)
+        XCTAssertTrue(app.staticTexts["Saved on this device"].waitForExistence(timeout: 12))
+        let leading = draft.frame.minX
+        capture("103-offline-comment-node")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Build 103 initials post"].waitForExistence(timeout: 12))
+        XCTAssertFalse(shared.exists)
+        try setVisual103("network/up", port: 55558)
+        XCTAssertTrue(shared.waitForExistence(timeout: 25))
+        tap(shared)
+        scrollToBody(draft, timeout: 18)
+        XCTAssertEqual(draft.frame.minX, leading, accuracy: 1)
+        XCTAssertTrue(app.staticTexts["Saved on this device"].waitForNonExistence(timeout: 12))
+        XCTAssertEqual(app.staticTexts.matching(identifier: String(content)).count, 1)
+        capture("103-confirmed-comment-node")
+    }
+
+    func testClient103NarrowMediaAndReminder() throws {
+        try launch(as: "avery", gateway: 55556, fixture: "visual-103", appearance: "light")
+        XCTAssertTrue(identity("By Avery Calderón Montgomery Rivera").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Reminder,")).firstMatch.waitForExistence(timeout: 8))
+        capture("103-narrow-large-reminder")
+        let media = app.staticTexts["Build 103 media context"]
+        scrollToBody(media)
+        tap(media)
+        XCTAssertTrue(commentAction("Add comment", value: "1 comment").waitForExistence(timeout: 8))
+        capture("103-narrow-large-media")
+        scrollToBody(app.staticTexts["A reply to the private photo"])
+        capture("103-narrow-large-child")
+    }
+
+    private func setVisual103(_ action: String, port: Int) throws {
+        let url = URL(string: "http://127.0.0.1:\(port)/__test/\(action)")!
+        XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "OK")
+    }
+
+    private func visual103(port: Int) throws -> [String: Int] {
+        let url = URL(string: "http://127.0.0.1:\(port)/__test/stats")!
+        return try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: url))
     }
 
     private func configure102(_ action: String) throws {
@@ -680,7 +942,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(identity("By Blake").waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Request access"].waitForExistence(timeout: 5))
         capture("100-comment-identity")
-        tap(app.staticTexts["1 comment"].firstMatch)
+        tap(commentAction("Open comment", value: "1 comment"))
         XCTAssertTrue(app.staticTexts["Avery’s nested reply"].waitForExistence(timeout: 8))
         XCTAssertTrue(identity("By Avery").waitForExistence(timeout: 5))
         capture("100-nested-identity")

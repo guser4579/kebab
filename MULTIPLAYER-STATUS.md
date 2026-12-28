@@ -9,6 +9,31 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 103
+
+Branch `codex/multiplayer-103` starts at
+`0a1f28374ae8a12270ee82a2bbb5effcda24e810`.
+
+- Comment actions use the same inline glyph and number layout as Resurface,
+  with neutral text and a spoken comment count. Zero still displays the
+  bubble alone. Feed and reply links open their thread, and the focal
+  comment action focuses the existing composer.
+- The scheduled reminder is a blue text action aligned beneath the author
+  and relative age. The editor dismisses through the existing sheet
+  gestures. The opening choices let users edit the saved timing and note,
+  choose a new preset, or remove the reminder.
+- The scroll content measures the actual author avatar for each visible
+  entry and reply. One connector layer draws between their edges, using
+  the same rail for siblings and rounding the turns between depths.
+  Indentation stops after three nested steps to preserve reading width.
+  The outbox uses the same reply row and avatar anchor before and after
+  confirmation, including after relaunch.
+
+The reference screenshots and the named Product Vault were unavailable
+in this workspace. The written brief and Kebab's checked-in design
+guides supplied the layout direction. This pass required no backend
+migrations or hosted changes.
+
 ## Client 102
 
 Branch `codex/multiplayer-102` starts at

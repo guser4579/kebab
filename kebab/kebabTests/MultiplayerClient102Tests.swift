@@ -76,15 +76,4 @@ struct MultiplayerClient102Tests {
         #expect(relaunched.loadResurfaces(owner: owner) == [move])
     }
 
-    @Test("The spine follows the avatar midpoint across row shapes", arguments: [
-        CGRect(x: 16, y: 16, width: 40, height: 40),
-        CGRect(x: 40, y: 66, width: 40, height: 40),
-        CGRect(x: 40, y: 80, width: 52, height: 52)
-    ])
-    func spineAnchors(avatar: CGRect) {
-        let node = ThreadRailGeometry.node(for: avatar)
-        #expect(node.y == avatar.midY)
-        #expect(node.x < avatar.minX)
-        #expect(ThreadRail.focus(receives: true, continues: true) == .link)
-    }
 }

@@ -26,6 +26,7 @@ struct CommentDetailView: View {
     @State private var didRecordOpen = false
     @State private var displayedComment: Entry
     @State private var composerText: String = ""
+    @State private var composerFocusRequest = false
     @State private var activeEntryMenuEntry: Entry?
     @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
@@ -96,6 +97,19 @@ struct CommentDetailView: View {
         return children.filter { !savedIDs.contains($0.id) }
     }
 
+    private var replies: [Entry] { directChildren + savedReplies }
+
+    private var conversationNodes: [UUID] {
+        [spineRoot?.id].compactMap { $0 } + spineAncestors.map(\.id) + [displayedComment.id] + replies.map(\.id)
+    }
+
+    private func showCommentMenu(_ comment: Entry) {
+        activeEntryMenuEntry = comment
+        withAnimation(.easeOut(duration: 0.25)) {
+            isEntryActionSheetVisible = true
+        }
+    }
+
     private var rootCommentDisplayContent: String {
         if displayedComment.isTombstone { return "Comment deleted" }
         if displayedComment.isContentHidden {
@@ -124,45 +138,16 @@ struct CommentDetailView: View {
                             commentContentSection
                                 .id(displayedComment.id)
 
-                            if !directChildren.isEmpty {
-                                // Replies are subordinate to the focal comment:
-                                // they sit inset in the same gutter column the
-                                // context above uses, and own their own spine —
-                                // opening on the first node, closing on the
-                                // last — rather than continuing through the
-                                // focal row. Sibling separators begin at the
-                                // rail's right edge so they meet the spine with
-                                // no gap; drawn as overlays so the rail stays
-                                // unbroken.
-                                VStack(spacing: 0) {
-                                    ForEach(Array(directChildren.enumerated()), id: \.element.id) { index, child in
-                                        CommentRowView(
-                                            comment: child,
-                                            feedViewModel: feedViewModel,
-                                            rootId: rootId,
-                                            subtreeCount: threadData?.subtreeCount(for: child.id) ?? 0,
-                                            threadRail: .forChild(index: index, of: directChildren.count),
-                                            onMoreTapped: {
-                                                activeEntryMenuEntry = child
-                                                withAnimation(.easeOut(duration: 0.25)) {
-                                                    isEntryActionSheetVisible = true
-                                                }
-                                            }
-                                        )
-                                        .overlay(alignment: .top) {
-                                            if index > 0 {
-                                                Rectangle()
-                                                    .fill(Style.Color.separator)
-                                                    .frame(height: 1)
-                                                    .padding(.leading, ThreadRailGeometry.dividerLeading)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            PendingReplyRows(replies: savedReplies, sending: feedViewModel.sendingReplyIDs,
-                                             retry: feedViewModel.retryReply)
+                            ThreadReplyList(
+                                replies: replies,
+                                pendingIDs: Set(savedReplies.map(\.id)),
+                                data: threadData,
+                                feedViewModel: feedViewModel,
+                                rootID: rootId,
+                                onMoreTapped: showCommentMenu
+                            )
                         }
+                        .threadConnectors(nodes: conversationNodes)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .frame(maxWidth: .infinity)
@@ -196,6 +181,7 @@ struct CommentDetailView: View {
                     text: $composerText,
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
+                    requestFocus: $composerFocusRequest,
                     sendLabel: "Send comment",
                     onSent: { _ in
                         let saved = feedViewModel.queueReply(content: composerText, parentId: displayedComment.id,
@@ -565,16 +551,8 @@ struct CommentDetailView: View {
 
     // MARK: - Thread spine (root Entry + ancestors above the anchor)
 
-    /// The root Entry heading the thread. It always continues (the anchor
-    /// is beneath it), so it carries the origin node and the spine flows
-    /// from there — no divider, no closing spacer; the first child's own
-    /// top inset is the whole transition. Display variant: no ellipsis, no
-    /// action row; checklist toggles stay live.
-    ///
-    /// The root is a real navigation target: the same background-link idiom
-    /// as feed and comment rows pushes its normal detail screen onto the
-    /// current stack (Search provenance intact), while interactive pieces —
-    /// checklist toggles, link cards — absorb their own taps above it.
+    /// Contextual root with its own author avatar, live checklist, and a
+    /// link back to the full entry.
     private func spineRootSection(_ root: Entry) -> some View {
         ZStack(alignment: .leading) {
             NavigationLink(destination: EntryDetailView(
@@ -592,9 +570,8 @@ struct CommentDetailView: View {
                 EntryContentView(
                     entry: root,
                     commentCount: threadData?.totalCount ?? root.comment_count ?? 0,
-                    isThreaded: true,
                     showsEllipsis: false,
-                    showsActionRow: false,
+                    showsEntryActions: false,
                     sharingViewModel: feedViewModel,
                     onToggleChecklistItem: root.share_context_id != nil && root.user_id != feedViewModel.currentUserId ? nil : { snapshot, lineIndex in
                         feedViewModel.toggleChecklistItem(entry: snapshot, lineIndex: lineIndex)
@@ -605,43 +582,22 @@ struct CommentDetailView: View {
                     .frame(height: 16)
             }
         }
-        .threadSpine(.origin)
     }
 
-    /// Ancestors between the root and the anchor. Every one continues into
-    /// the row beneath it, so each is a node on the spine — no separators
-    /// between directly connected ancestry; the rail is the relationship.
-    /// Context rows: no reply affordance or navigation, full ellipsis menu.
-    @ViewBuilder
+    /// The ancestor path is already open here; show its content and menu.
     private var conversationLeadIn: some View {
-        ForEach(Array(spineAncestors.enumerated()), id: \.element.id) { index, ancestor in
+        ForEach(spineAncestors) { ancestor in
             CommentRowView(
                 comment: ancestor,
                 feedViewModel: feedViewModel,
                 showsReplyAffordance: false,
-                threadRail: (index == 0 && spineRoot == nil) ? .origin : .link,
-                onMoreTapped: {
-                    activeEntryMenuEntry = ancestor
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        isEntryActionSheetVisible = true
-                    }
-                }
+                onMoreTapped: { showCommentMenu(ancestor) }
             )
         }
     }
 
-    // MARK: - Content
+    // MARK: - Focal comment
 
-    private var anchorHasSpineAbove: Bool {
-        spineRoot != nil || !spineAncestors.isEmpty
-    }
-
-    /// The anchored comment — the focal object of this screen, and therefore
-    /// always the full-width plane. Its avatar anchors the incoming and
-    /// outgoing rails without changing its indentation when replies resolve.
-    /// The Search-arrival tint wraps it: same token and weight as the
-    /// result-row reacquisition tint, zero except during the one-time arrival
-    /// animation.
     private var commentContentSection: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
@@ -656,20 +612,11 @@ struct CommentDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Style.Color.composerBackground.opacity(anchorHighlightOpacity))
 
-            bottomSeparator
         }
-        .threadSpine(.focus(receives: anchorHasSpineAbove, continues: !directChildren.isEmpty))
-    }
-
-    private var bottomSeparator: some View {
-        Rectangle()
-            .fill(Style.Color.separator)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
     }
 
     private var commentContent: some View {
-        EntryProfileRail(entry: displayedComment) {
+        EntryProfileRail(entry: displayedComment, inThread: true) {
             VStack(alignment: .leading, spacing: 0) {
                 headerRow
 
@@ -688,27 +635,23 @@ struct CommentDetailView: View {
                         .frame(height: 12)
                 }
 
-                commentReplyCounter
+                let count = threadData?.subtreeCount(for: displayedComment.id) ?? 0
+                Button {
+                    composerFocusRequest = true
+                } label: {
+                    EntryActionGlyph(icon: "message-circle", count: count)
+                }
+                .commentAction(count: count, label: "Add comment")
+                .disabled(displayedComment.isTombstone)
             }
         }
-        .padding(.leading, Style.Layout.entryContentPadding)
+        .padding(.leading, ThreadRailGeometry.leading(depth: displayedComment.depth))
         .padding(.trailing, Style.Layout.entryContentPadding)
-    }
-
-    @ViewBuilder
-    private var commentReplyCounter: some View {
-        let count = threadData?.subtreeCount(for: displayedComment.id) ?? 0
-        if count > 0 {
-            Text(count == 1 ? "1 comment" : "\(count) comments")
-                .font(Style.Typography.face(16))
-                .foregroundColor(Style.Color.secondary)
-                .frame(height: 24, alignment: .leading)
-        }
     }
 
     private var headerRow: some View {
         HStack(alignment: .top, spacing: Style.Spacing.x2) {
-            EntryIdentityHeader(entry: displayedComment)
+            EntryIdentityHeader(entry: displayedComment, relativeTime: true)
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

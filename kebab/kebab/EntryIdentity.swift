@@ -92,10 +92,12 @@ private struct ResolvedEntryIdentity: DynamicProperty {
 
 struct EntryProfileRail<Content: View>: View {
     private let identity: ResolvedEntryIdentity
+    private let threadNode: UUID?
     @ViewBuilder let content: () -> Content
 
-    init(entry: Entry, @ViewBuilder content: @escaping () -> Content) {
+    init(entry: Entry, inThread: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         identity = ResolvedEntryIdentity(entry: entry)
+        threadNode = inThread ? entry.id : nil
         self.content = content
     }
 
@@ -112,7 +114,7 @@ struct EntryProfileRail<Content: View>: View {
                 .accessibilityHidden(true)
             }
 
-            ProfileRail(person: people?.author, anchorsThread: true, content: content)
+            ProfileRail(person: people?.author, threadNode: threadNode, content: content)
         }
     }
 }
@@ -120,13 +122,16 @@ struct EntryProfileRail<Content: View>: View {
 struct ProfileRail<Content: View>: View {
     let person: EntryIdentity.Person?
     var alignment: VerticalAlignment = .top
-    var anchorsThread = false
+    var threadNode: UUID? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: alignment, spacing: Style.Spacing.x3) {
             IdentityAvatar(person: person)
-                .anchorPreference(key: ThreadAvatarAnchor.self, value: .bounds) { anchorsThread ? $0 : nil }
+                .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
+                    guard let threadNode else { return [:] }
+                    return [threadNode: anchor]
+                }
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -171,10 +171,15 @@ struct EntryRowView: View {
                     actionRow
                         .allowsHitTesting(!entry.isPending)
 
-                    Color.clear
-                        .frame(height: 8)
-
-                    bottomMetaRow
+                    if showsCollectionProvenance, let provenance = entry.collection_name {
+                        Text(provenance.collectionDisplayName)
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.secondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .trailing)
+                            .padding(.top, 8)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
         }
@@ -406,42 +411,11 @@ struct EntryRowView: View {
         }
     }
 
-    /// Bottom metadata line: comment count leading (unchanged), and — in the
-    /// All scope only — the entry's direct collection home trailing, in the
-    /// same quiet language Search uses for collection metadata.
-    @ViewBuilder
-    private var bottomMetaRow: some View {
-        let count = entry.comment_count ?? 0
-        let provenance = showsCollectionProvenance ? entry.collection_name : nil
-        if count > 0 || provenance != nil {
-            HStack(alignment: .center, spacing: Style.Spacing.x2) {
-                if count > 0 {
-                    Text(count == 1 ? "1 comment" : "\(count) comments")
-                        .font(Style.Typography.face(16))
-                        .foregroundColor(Style.Color.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                if let provenance {
-                    Text(provenance.collectionDisplayName)
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(height: 24)
-            // Metadata is never a tap target — the row's open behavior owns
-            // this area.
-            .allowsHitTesting(false)
-        }
-    }
-
     private var actionRow: some View {
         EntryRootActionRow(
             entry: entry,
             feedViewModel: feedViewModel,
-            includeChat: true,
+            commentCount: entry.comment_count ?? 0,
             showResurface: showResurface,
             onResultActivated: onResultActivated,
             onResurfaceTapped: onResurfaceTapped

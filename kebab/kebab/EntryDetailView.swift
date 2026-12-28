@@ -97,6 +97,15 @@ struct EntryDetailView: View {
         return children.filter { !savedIDs.contains($0.id) }
     }
 
+    private var replies: [Entry] { directChildren + savedReplies }
+
+    private func showCommentMenu(_ comment: Entry) {
+        activeEntryMenuEntry = comment
+        withAnimation(.easeOut(duration: 0.25)) {
+            isEntryActionSheetVisible = true
+        }
+    }
+
     var body: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
@@ -122,38 +131,15 @@ struct EntryDetailView: View {
                             }
                         }
 
-                        if !directChildren.isEmpty {
-                            // Comments are subordinate to the focal entry: they
-                            // sit inset in the gutter column and own their own
-                            // spine, opening on the first node and closing on
-                            // the last. Sibling separators begin at the rail's
-                            // right edge so they meet the spine with no gap —
-                            // drawn as overlays so the rail stays unbroken.
-                            VStack(spacing: 0) {
-                                ForEach(Array(directChildren.enumerated()), id: \.element.id) { index, comment in
-                                    CommentRowView(
-                                        comment: comment,
-                                        feedViewModel: feedViewModel,
-                                        rootId: displayedRootEntry.id,
-                                        subtreeCount: threadData?.subtreeCount(for: comment.id) ?? 0,
-                                        threadRail: .forChild(index: index, of: directChildren.count),
-                                        onMoreTapped: {
-                                            activeEntryMenuEntry = comment
-                                            withAnimation(.easeOut(duration: 0.25)) {
-                                                isEntryActionSheetVisible = true
-                                            }
-                                        }
-                                    )
-                                    .overlay(alignment: .top) {
-                                        if index > 0 {
-                                            Rectangle()
-                                                .fill(Style.Color.separator)
-                                                .frame(height: 1)
-                                                .padding(.leading, ThreadRailGeometry.dividerLeading)
-                                        }
-                                    }
-                                }
-                            }
+                        if !replies.isEmpty {
+                            ThreadReplyList(
+                                replies: replies,
+                                pendingIDs: Set(savedReplies.map(\.id)),
+                                data: threadData,
+                                feedViewModel: feedViewModel,
+                                rootID: displayedRootEntry.id,
+                                onMoreTapped: showCommentMenu
+                            )
                         } else if threadData != nil && savedReplies.isEmpty {
                             // Gated on a resolved thread so the line never
                             // flashes while comments are still loading.
@@ -165,9 +151,8 @@ struct EntryDetailView: View {
                                         - Style.Layout.feedBottomReserve
                                 ))
                         }
-                        PendingReplyRows(replies: savedReplies, sending: feedViewModel.sendingReplyIDs,
-                                         retry: feedViewModel.retryReply)
                     }
+                    .threadConnectors(nodes: [displayedRootEntry.id] + replies.map(\.id))
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxWidth: .infinity)
@@ -663,11 +648,8 @@ struct EntryDetailView: View {
             // as the comment anchor's. Zero except during the one-time run.
             .background(Style.Color.composerBackground.opacity(arrivalHighlightOpacity))
 
-            // Keep the focal entry's boundary while connecting its avatar
-            // to visible replies.
-            bottomSeparator
+            bottomSeparator.opacity(replies.isEmpty ? 1 : 0)
         }
-        .threadSpine(directChildren.isEmpty ? nil : .origin)
     }
 
     private var bottomSeparator: some View {
@@ -684,9 +666,6 @@ struct EntryDetailView: View {
         EntryContentView(
             entry: displayedRootEntry,
             commentCount: threadData.map(\.totalCount) ?? displayedRootEntry.comment_count ?? 0,
-            // Never threaded: the entry the user opened is the focal object
-            // and keeps the full-width plane whether or not it has comments.
-            isThreaded: false,
             showResurface: onRemoveFromCollection == nil,
             reminder: reminderStore.reminder(for: displayedRootEntry.id),
             remindersCanDeliver: reminderStore.authorization.canDeliver,
@@ -702,6 +681,7 @@ struct EntryDetailView: View {
                 recentActivityStore.record(rootId: current.id, contextEntryId: current.id, kind: .resurfaced)
                 feedViewModel.resurfaceEntry(entry: current)
             },
+            onCommentTapped: { composerFocusRequest = true },
             sharingViewModel: feedViewModel,
             onToggleChecklistItem: displayedRootEntry.share_context_id != nil &&
                 displayedRootEntry.user_id != feedViewModel.currentUserId ? nil : { entry, lineIndex in

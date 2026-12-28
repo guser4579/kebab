@@ -5,34 +5,28 @@
 
 import SwiftUI
 
-/// The root Entry's content block — meta row (absolute timestamp, resurface/
-/// fire counters, optional ellipsis), checklist-aware body, image strip, link
-/// card, optional root action row, and the thread comment counter.
+/// The root entry's byline, checklist-aware body, media, and inline actions.
 ///
 /// One presentation, two hosts: `EntryDetailView` (fully interactive) and the
-/// thread spine in `CommentDetailView` (contextual display — no ellipsis, no
-/// action row, checklist toggles still live). Purely presentational: every
+/// thread spine in `CommentDetailView` (context with a link to the full
+/// entry and interactive checklists). Purely presentational: every
 /// mutation is a closure the host owns.
 struct EntryContentView: View {
 
     let entry: Entry
     /// Total thread comment count; hidden when zero.
     let commentCount: Int
-    /// True when the entry is rendered as *context* beside the thread gutter
-    /// (the root shown above a focal comment): content sits in the shared
-    /// gutter column. False renders the full-width plane — the normal entry,
-    /// and the focal entry on its own detail screen.
-    var isThreaded: Bool = false
     var showsEllipsis: Bool = true
-    var showsActionRow: Bool = true
+    var showsEntryActions: Bool = true
     var showResurface: Bool = true
     /// The entry's reminder, when it has a scheduled one. Rendered as quiet
-    /// meta beside the timestamp; nil renders exactly as before.
+    /// metadata below the author line.
     var reminder: EntryReminder? = nil
     var remindersCanDeliver: Bool = true
     var onReminderTapped: (() -> Void)? = nil
     var onMoreTapped: (() -> Void)? = nil
     var onResurfaceTapped: (() -> Void)? = nil
+    var onCommentTapped: (() -> Void)? = nil
     var sharingViewModel: FeedViewModel? = nil
     /// Called with the pre-toggle entry snapshot and the tapped checklist
     /// line index; the host owns the optimistic patch and rollback.
@@ -53,7 +47,7 @@ struct EntryContentView: View {
     }
 
     var body: some View {
-        EntryProfileRail(entry: entry) {
+        EntryProfileRail(entry: entry, inThread: true) {
             VStack(alignment: .leading, spacing: 0) {
                 headerRow
 
@@ -101,41 +95,24 @@ struct EntryContentView: View {
                         .frame(height: 12)
                 }
 
-                if showsActionRow {
-                    EntryRootActionRow(
-                        entry: entry,
-                        feedViewModel: sharingViewModel,
-                        includeChat: false,
-                        showResurface: showResurface,
-                        onResurfaceTapped: onResurfaceTapped
-                    )
-
-                    Color.clear
-                        .frame(height: 8)
-                }
-
-                commentCounter
+                EntryRootActionRow(
+                    entry: entry,
+                    feedViewModel: sharingViewModel,
+                    commentCount: commentCount,
+                    showResurface: showsEntryActions && showResurface,
+                    showShare: showsEntryActions,
+                    onResurfaceTapped: showsEntryActions ? onResurfaceTapped : nil,
+                    onCommentTapped: onCommentTapped
+                )
             }
         }
-        .padding(.leading, isThreaded ? ThreadRailGeometry.contentLeading : Style.Layout.entryContentPadding)
-        .padding(.trailing, Style.Layout.entryContentPadding)
-    }
-
-    @ViewBuilder
-    private var commentCounter: some View {
-        if commentCount > 0 {
-            Text(commentCount == 1 ? "1 comment" : "\(commentCount) comments")
-                .font(Style.Typography.face(16))
-                .foregroundColor(Style.Color.secondary)
-                .frame(height: 24, alignment: .leading)
-                .allowsHitTesting(false)
-        }
+        .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     private var headerRow: some View {
         HStack(alignment: .top, spacing: Style.Spacing.x2) {
             VStack(alignment: .leading, spacing: 2) {
-                EntryIdentityHeader(entry: entry)
+                EntryIdentityHeader(entry: entry, relativeTime: true)
                     .allowsHitTesting(false)
                 EntryReminderMetadata(reminder: reminder, canDeliver: remindersCanDeliver, onTap: onReminderTapped)
             }

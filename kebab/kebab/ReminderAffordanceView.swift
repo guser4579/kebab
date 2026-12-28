@@ -5,10 +5,8 @@
 
 import SwiftUI
 
-/// The quiet active-reminder mark: a clock and a human-readable time, or
-/// simply "Random" when Kebab is keeping the time to itself. Metadata, not a
-/// badge — same secondary voice as the timestamp beside it. Tapping reopens
-/// the reminder editor.
+/// The active reminder's time, or "Random" while the time is private.
+/// Tapping the text reopens the reminder editor.
 struct ReminderAffordanceView: View {
 
     let reminder: EntryReminder
@@ -16,27 +14,20 @@ struct ReminderAffordanceView: View {
     var onTap: (() -> Void)?
 
     var body: some View {
+        let title = ReminderDisplay.affordanceLabel(for: reminder, canDeliver: canDeliver)
         Button {
             onTap?()
         } label: {
-            // Same grammar as the resurface/fire counters beside it: a
-            // small glyph in the standard icon grid, then meta text.
-            HStack(spacing: 0) {
-                Icon("clock-01", glyphSize: Style.Icon.glyphSmall)
-                    .foregroundColor(Style.Color.secondary)
-
-                Text(ReminderDisplay.affordanceLabel(for: reminder, canDeliver: canDeliver))
-                    .font(Style.Typography.meta())
-                    .foregroundColor(Style.Color.secondary)
-                    .lineLimit(1)
-            }
-            .contentShape(Rectangle())
+            Text(title)
+                .font(Style.Typography.meta())
+                .foregroundStyle(Style.Color.linkAccent)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: Style.Icon.grid, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(onTap == nil)
-        .accessibilityLabel(
-            "Reminder, \(ReminderDisplay.affordanceLabel(for: reminder, canDeliver: canDeliver))"
-        )
+        .accessibilityLabel("Reminder, \(title)")
     }
 }
 

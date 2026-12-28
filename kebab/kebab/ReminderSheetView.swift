@@ -7,10 +7,8 @@ import SwiftUI
 
 /// The reminder flow: one decision per sheet.
 ///
-/// Choose when → confirm the timing (or read Random's promise) → optionally
-/// say why. Each step shows only its own decision, a primary CTA, and a
-/// quiet Back beneath it; the preset choices live on the first step alone,
-/// so the later steps read as a sequence rather than a control panel.
+/// Choose when, confirm the timing, then optionally add a note.
+/// The first step also offers the saved reminder when editing.
 ///
 /// Chrome matches the entry action sheet exactly — grabber, centered title,
 /// action rows, drag-to-dismiss — and every step terminates the same way:
@@ -19,8 +17,7 @@ import SwiftUI
 struct ReminderSheetView: View {
 
     let entry: Entry
-    /// The reminder being edited, if any. Present means the flow opens at
-    /// the step that reflects what Kebab already knows, and gains Remove.
+    /// The saved reminder can be edited in place or replaced with a preset.
     let existing: EntryReminder?
     let authorization: ReminderAuthorization
     /// Persist. Returns the outcome so a permission refusal can be shown
@@ -34,7 +31,7 @@ struct ReminderSheetView: View {
         case time
     }
 
-    @State private var step: ReminderFlowStep
+    @State private var step: ReminderFlowStep = .choosing
     @State private var mode: ReminderMode
     @State private var fireAt: Date
     /// A Random reminder's instant, carried untouched through the flow.
@@ -71,7 +68,6 @@ struct ReminderSheetView: View {
         self.onSet = onSet
         self.onRemove = onRemove
         self.onDismiss = onDismiss
-        _step = State(initialValue: ReminderFlowStep.entryStep(editing: existing?.mode))
         _mode = State(initialValue: existing?.mode ?? .scheduled)
         _fireAt = State(initialValue: existing?.fireAt ?? ReminderSchedule.tomorrowMorning(from: Date()))
         _randomFireAt = State(initialValue: existing?.mode == .random ? existing?.fireAt : nil)
@@ -115,9 +111,24 @@ struct ReminderSheetView: View {
             // decision about which rows exist agree with each other.
             let now = Date()
 
+            if let existing {
+                EntryPartialSheetRow(title: "Edit current reminder", action: {
+                    advance(to: .confirmation(for: existing.mode))
+                }) {
+                    Icon(existing.mode == .random ? "dices" : "calendar-04")
+                } trailing: {
+                    Text(ReminderDisplay.affordanceLabel(for: existing, canDeliver: true, now: now))
+                        .font(Style.Typography.meta())
+                        .foregroundStyle(Style.Color.secondary)
+                        .lineLimit(1)
+                }
+            }
+
             ForEach(ReminderPreset.available(at: now)) { preset in
                 choiceRow(preset, now: now)
             }
+
+            if isEditingExisting { removeReminder }
         }
         .padding(.top, 12)
         .padding(.bottom, sheetBottomInset)
@@ -163,12 +174,10 @@ struct ReminderSheetView: View {
             // new instant. Navigating the flow never does.
             randomFireAt = ReminderSchedule.randomFireDate(from: Date())
             expanded = nil
-            advance(to: .randomConfirmation)
         case .pickADate:
             mode = .scheduled
             fireAt = ReminderSchedule.pickADateDefault(from: Date())
             expanded = .date
-            advance(to: .timing)
         case .laterToday, .tomorrow, .inAWeek:
             // A row that has no prefill is never rendered, so nil here can
             // only mean the clock crossed the cutoff between draw and tap:
@@ -178,8 +187,8 @@ struct ReminderSheetView: View {
             mode = .scheduled
             fireAt = prefill
             expanded = nil
-            advance(to: .timing)
         }
+        advance(to: .confirmation(for: mode))
     }
 
     // MARK: - Step 2 · Confirm the timing
@@ -239,8 +248,7 @@ struct ReminderSheetView: View {
 
             actions(
                 primaryTitle: "Next",
-                primaryAction: advanceFromTiming,
-                backAction: goBack
+                primaryAction: advanceFromTiming
             )
         }
         .padding(.top, Style.Spacing.x2)
@@ -330,8 +338,7 @@ struct ReminderSheetView: View {
 
             actions(
                 primaryTitle: "Next",
-                primaryAction: { advance(to: .note) },
-                backAction: goBack
+                primaryAction: { advance(to: .note) }
             )
         }
         .padding(.top, Style.Spacing.x4)
@@ -379,7 +386,6 @@ struct ReminderSheetView: View {
                 primaryTitle: "Set reminder",
                 primaryAction: commit,
                 primaryDisabled: isSaving || remindersUnavailable,
-                backAction: goBack,
                 // The optional-note line sits closer to its field than the
                 // other steps' content does, so this step earns a wider
                 // gap before the CTA.
@@ -389,45 +395,36 @@ struct ReminderSheetView: View {
         .padding(.top, Style.Spacing.x4)
     }
 
-    // MARK: - Actions (primary CTA, quiet Back, Remove)
+    // MARK: - Actions
 
-    /// Every step after the selector ends the same way: the primary action,
-    /// a deliberately lighter Back beneath it, and — while editing — the
-    /// low-emphasis Remove. Then the sheet's standard bottom inset.
     private func actions(
         primaryTitle: String,
         primaryAction: @escaping () -> Void,
         primaryDisabled: Bool = false,
-        backAction: @escaping () -> Void,
         ctaTopSpacing: CGFloat = Style.Spacing.x4
     ) -> some View {
         VStack(spacing: 0) {
             EntryPartialSheetPrimary(title: primaryTitle, disabled: primaryDisabled, action: primaryAction)
             .padding(.top, ctaTopSpacing)
 
-            // Text, not a second pill: Back never competes with the CTA.
-            EntryPartialSheetBack {
-                isNoteFocused = false
-                backAction()
-            }
-            .padding(.top, Style.Spacing.base)
-
-            if isEditingExisting {
-                Button {
-                    onRemove()
-                    onDismiss()
-                } label: {
-                    Text("Remove reminder")
-                        .font(Style.Typography.face(14, .medium))
-                        .foregroundColor(Style.Color.destructive)
-                        .frame(height: 36)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
+            if isEditingExisting { removeReminder.padding(.top, Style.Spacing.x2) }
         }
         .padding(.bottom, sheetBottomInset)
+    }
+
+    private var removeReminder: some View {
+        Button {
+            onRemove()
+            onDismiss()
+        } label: {
+            Text("Remove reminder")
+                .font(Style.Typography.face(14, .medium))
+                .foregroundStyle(Style.Color.destructive)
+                .frame(minHeight: 44)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Permission
@@ -481,19 +478,11 @@ struct ReminderSheetView: View {
 
     // MARK: - Navigation
 
-    /// Step changes are the only new motion: a quiet crossfade between
-    /// decisions. Every entered value lives in this view's state, so moving
-    /// either direction preserves it.
+    /// A quiet crossfade between decisions inside the same sheet.
     private func advance(to next: ReminderFlowStep) {
         withAnimation(.easeOut(duration: 0.2)) {
             step = next
         }
-    }
-
-    private func goBack() {
-        guard let previous = step.back(mode: mode) else { return }
-        pastTimeWarning = false
-        advance(to: previous)
     }
 
     private func commit() {

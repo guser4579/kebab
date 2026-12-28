@@ -5,6 +5,11 @@
 
 import SwiftUI
 
+enum ReplyDelivery {
+    case sending
+    case saved(retry: () -> Void)
+}
+
 struct CommentRowView: View {
 
     let comment: Entry
@@ -15,10 +20,7 @@ struct CommentRowView: View {
     /// already on screen, so the row carries no reply affordance, no
     /// counter, and no navigation — content and the ellipsis menu only.
     var showsReplyAffordance: Bool = true
-    /// Present when the row sits in the thread gutter system: draws the
-    /// node/rail overlay and shifts content to the shared thread column.
-    /// nil renders the row's legacy standalone geometry.
-    var threadRail: ThreadRail? = nil
+    var delivery: ReplyDelivery? = nil
     var onMoreTapped: (() -> Void)?
 
     private var displayContent: String {
@@ -38,7 +40,7 @@ struct CommentRowView: View {
                 .frame(height: 16)
 
             ZStack(alignment: .leading) {
-                if let feedViewModel = feedViewModel, let rootId = rootId {
+                if delivery == nil, let feedViewModel, let rootId {
                     NavigationLink(destination: CommentDetailView(
                         comment: comment,
                         rootId: rootId,
@@ -49,7 +51,7 @@ struct CommentRowView: View {
                     }
                 }
 
-                EntryProfileRail(entry: comment) {
+                EntryProfileRail(entry: comment, inThread: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         headerRow
 
@@ -63,25 +65,17 @@ struct CommentRowView: View {
                                 .frame(height: 12)
 
                             actionRow
-
-                            if subtreeCount > 0 {
-                                Color.clear
-                                    .frame(height: 8)
-
-                                replyCounter
-                            }
                         }
                     }
                 }
             }
-            .padding(.leading, threadRail == nil ? 33 : ThreadRailGeometry.contentLeading)
-            .padding(.trailing, 16)
+            .padding(.leading, ThreadRailGeometry.leading(depth: comment.depth))
+            .padding(.trailing, Style.Layout.entryContentPadding)
 
             Color.clear
                 .frame(height: 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .threadSpine(threadRail)
     }
 
     private var headerRow: some View {
@@ -90,7 +84,7 @@ struct CommentRowView: View {
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !comment.isTombstone &&
+            if delivery == nil, !comment.isTombstone &&
                 (comment.share_context_id == nil || comment.user_id == feedViewModel?.currentUserId) {
                 Button {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -115,33 +109,33 @@ struct CommentRowView: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: Style.Spacing.replyBelowBody) {
-            if let feedViewModel = feedViewModel, let rootId = rootId {
-                NavigationLink(destination: CommentDetailView(
-                    comment: comment,
-                    rootId: rootId,
-                    feedViewModel: feedViewModel
-                )) {
-                    Icon("message-circle")
-                        .foregroundColor(Style.Color.secondary)
+        Group {
+            switch delivery {
+            case .sending:
+                Text("Sending…")
+            case let .saved(retry):
+                HStack(spacing: Style.Spacing.x2) {
+                    Text("Saved on this device")
+                    Button("Retry", action: retry)
+                        .foregroundStyle(Style.Color.linkAccent)
+                        .accessibilityHint("Send this saved reply")
                 }
-            } else {
-                Button {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                } label: {
-                    Icon("message-circle")
-                        .foregroundColor(Style.Color.secondary)
-                }
+            case nil:
+                commentActionLink
             }
         }
+        .font(Style.Typography.meta())
+        .foregroundStyle(Style.Color.secondary)
         .frame(minHeight: 24, alignment: .leading)
     }
 
     @ViewBuilder
-    private var replyCounter: some View {
-        Text(subtreeCount == 1 ? "1 comment" : "\(subtreeCount) comments")
-            .font(Style.Typography.face(16))
-            .foregroundColor(Style.Color.secondary)
-            .frame(height: 24, alignment: .leading)
+    private var commentActionLink: some View {
+        if let feedViewModel, let rootId {
+            NavigationLink(destination: CommentDetailView(comment: comment, rootId: rootId, feedViewModel: feedViewModel)) {
+                EntryActionGlyph(icon: "message-circle", count: subtreeCount)
+            }
+            .commentAction(count: subtreeCount, label: "Open comment")
+        }
     }
 }

@@ -341,37 +341,15 @@ nonisolated enum ReminderSchedule {
     }
 }
 
-/// The reminder sheet's steps, modelled outside the view so the sequence
-/// (and where an edit enters it) can be pinned by tests.
-///
-/// Creation runs choices → timing → note. Editing skips the choices: Kebab
-/// already knows the answer, so it opens on the step that shows it, with
-/// Back still available for changing the decision itself.
+/// Both creation and editing start with the choices in the reminder sheet.
 nonisolated enum ReminderFlowStep: Equatable, Sendable {
     case choosing
     case timing
     case randomConfirmation
     case note
 
-    static func entryStep(editing mode: ReminderMode?) -> ReminderFlowStep {
-        switch mode {
-        case .none: return .choosing
-        case .some(.scheduled): return .timing
-        case .some(.random): return .randomConfirmation
-        }
-    }
-
-    /// The step Back returns to; nil on the selector, which has nothing
-    /// behind it.
-    func back(mode: ReminderMode) -> ReminderFlowStep? {
-        switch self {
-        case .choosing:
-            return nil
-        case .timing, .randomConfirmation:
-            return .choosing
-        case .note:
-            return mode == .random ? .randomConfirmation : .timing
-        }
+    static func confirmation(for mode: ReminderMode) -> ReminderFlowStep {
+        mode == .random ? .randomConfirmation : .timing
     }
 }
 

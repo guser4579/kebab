@@ -518,27 +518,10 @@ struct ReminderTests {
 
     // MARK: - Sheet flow
 
-    @Test
-    func creationStartsAtTheChoicesAndRunsForward() {
-        #expect(ReminderFlowStep.entryStep(editing: nil) == .choosing)
-        #expect(ReminderFlowStep.choosing.back(mode: .scheduled) == nil)
-        #expect(ReminderFlowStep.timing.back(mode: .scheduled) == .choosing)
-        #expect(ReminderFlowStep.note.back(mode: .scheduled) == .timing)
-    }
-
-    @Test
-    func editingOpensOnWhatKebabAlreadyKnows() {
-        // No re-answering the preset question: a scheduled reminder opens on
-        // its timing, a Random one on its promise.
-        #expect(ReminderFlowStep.entryStep(editing: .scheduled) == .timing)
-        #expect(ReminderFlowStep.entryStep(editing: .random) == .randomConfirmation)
-    }
-
-    @Test
-    func randomWalksTheSameRhythmWithoutTheTimingStep() {
-        #expect(ReminderFlowStep.randomConfirmation.back(mode: .random) == .choosing)
-        // Back from the note returns to the promise, never to date/time.
-        #expect(ReminderFlowStep.note.back(mode: .random) == .randomConfirmation)
+    @Test("The saved reminder and a new preset both confirm their selected mode")
+    func confirmationMatchesMode() {
+        #expect(ReminderFlowStep.confirmation(for: .scheduled) == .timing)
+        #expect(ReminderFlowStep.confirmation(for: .random) == .randomConfirmation)
     }
 
     // MARK: - Creating
