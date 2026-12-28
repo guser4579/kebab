@@ -17,6 +17,8 @@ const [mode, target, reviewedHash] = process.argv.slice(2);
 const revisionPatch = mode?.startsWith("--patch-");
 const client99 = mode?.startsWith("--client-99-");
 const client100 = mode?.startsWith("--client-100-");
+const client101 = mode?.startsWith("--client-101-");
+const shareEmail = mode?.endsWith("-share-email");
 
 function token() {
   return process.env.SUPABASE_ACCESS_TOKEN ?? execFileSync(
@@ -41,6 +43,10 @@ async function migrationPlan() {
   if (revisionPatch) selected = ["20261231110000_multiplayer_v1_http_conflicts.sql"];
   if (client99) selected = ["20261231120000_multiplayer_client_99.sql"];
   if (client100) selected = ["20261231130000_multiplayer_client_100.sql"];
+  if (client101) selected = [
+    "20261231140000_multiplayer_client_101_identity.sql",
+    "20261231141500_multiplayer_client_101_email.sql"
+  ];
   for (const name of selected) {
     const source = await readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8");
     const transaction = /^\s*begin;\s*([\s\S]*?)\s*commit;\s*$/i.exec(source);
@@ -56,6 +62,7 @@ async function migrationPlan() {
   if (revisionPatch) prefix = "kebab_multiplayer_v1_http_conflicts";
   if (client99) prefix = "kebab_multiplayer_client_99";
   if (client100) prefix = "kebab_multiplayer_client_100";
+  if (client101) prefix = "kebab_multiplayer_client_101";
   return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
 }
 
@@ -65,12 +72,13 @@ async function verifyApplied(auth, name) {
 }
 
 async function edgeSource() {
+  const functionName = shareEmail ? "multiplayer-share-email" : edge;
   const names = ["index.ts", "handler.mjs"];
   const sources = await Promise.all(names.map((name) => readFile(
-    new URL(`../functions/${edge}/${name}`, import.meta.url), "utf8"
+    new URL(`../functions/${functionName}/${name}`, import.meta.url), "utf8"
   )));
   const files = names.map((name, index) => ({ name, source: sources[index] }));
-  return { files, sha256: sha256(JSON.stringify(files)) };
+  return { functionName, files, sha256: sha256(JSON.stringify(files)) };
 }
 
 if (mode === "--maintenance") {
@@ -85,28 +93,28 @@ if (mode === "--maintenance") {
   if (!response.ok) throw new Error(`Multiplayer maintenance returned HTTP ${response.status}.`);
   const { leased, removed } = await response.json();
   console.log(JSON.stringify({ leased, removed }));
-} else if (mode === "--edge-plan") {
-  const { files, sha256 } = await edgeSource();
-  console.log(JSON.stringify({ name: edge, files: files.map((file) => file.name), sha256 }, null, 2));
-} else if (mode === "--deploy-edge" || mode === "--bundle-edge") {
-  const { files, sha256 } = await edgeSource();
+} else if (mode === "--edge-plan" || mode === "--plan-share-email") {
+  const { functionName, files, sha256 } = await edgeSource();
+  console.log(JSON.stringify({ name: functionName, files: files.map((file) => file.name), sha256 }, null, 2));
+} else if (["--deploy-edge", "--bundle-edge", "--deploy-share-email", "--bundle-share-email"].includes(mode)) {
+  const { functionName, files, sha256 } = await edgeSource();
   if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed Edge hash must match.");
   const auth = token();
-  const metadata = { name: edge, entrypoint_path: "index.ts", verify_jwt: true };
+  const metadata = { name: functionName, entrypoint_path: "index.ts", verify_jwt: true };
   const body = new FormData();
   body.append("metadata", JSON.stringify(metadata));
   for (const { name, source } of files) body.append("file", new Blob([source]), name);
-  const options = new URLSearchParams({ slug: edge });
-  if (mode === "--bundle-edge") options.set("bundleOnly", "1");
+  const options = new URLSearchParams({ slug: functionName });
+  if (mode.startsWith("--bundle-")) options.set("bundleOnly", "1");
   const result = await api(auth, `/functions/deploy?${options}`, { method: "POST", body });
-  console.log(JSON.stringify({ name: edge, status: result.status, version: result.version, sha256 }));
+  console.log(JSON.stringify({ name: functionName, status: result.status, version: result.version, sha256 }));
 } else {
   const { query, name, sha256, components } = await migrationPlan();
-  if (mode === "--sql" || mode === "--patch-sql" || mode === "--client-99-sql" || mode === "--client-100-sql") {
+  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql"].includes(mode)) {
     process.stdout.write(query);
-  } else if (mode === "--plan" || mode === "--patch-plan" || mode === "--client-99-plan" || mode === "--client-100-plan") {
+  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan"].includes(mode)) {
     console.log(JSON.stringify({ name, sha256, components }, null, 2));
-  } else if (mode === "--apply" || mode === "--patch-apply" || mode === "--client-99-apply" || mode === "--client-100-apply") {
+  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply"].includes(mode)) {
     if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
     const auth = token();
     if (!await verifyApplied(auth, name)) {

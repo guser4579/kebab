@@ -175,6 +175,19 @@ final class AttachmentStorage {
                                   owner: owner.uuidString.lowercased())
     }
 
+    // Other accounts' paths are supplied only by the authorized identity
+    // projections. Keep this path parser separate from entry attachments.
+    func profileAvatarObject(_ reference: String) -> JournalImageObject? {
+        guard supabase.auth.currentSession != nil else { return nil }
+        if let own = imageObject(reference) { return own }
+        let parts = reference.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let owner = UUID(uuidString: String(parts[0])),
+              parts[1].hasPrefix("avatar-"), parts[1].hasSuffix(".jpg"),
+              UUID(uuidString: String(parts[1].dropFirst(7).dropLast(4))) != nil else { return nil }
+        return JournalImageObject(reference: reference, storageURL: supabase.storage.configuration.url,
+                                  owner: owner.uuidString.lowercased())
+    }
+
     static func objectPaths(for attachments: [EntryAttachment], storageURL: URL, owner: String) -> (images: [String], files: [String]) {
         var images: [String] = []
         var files: [String] = []

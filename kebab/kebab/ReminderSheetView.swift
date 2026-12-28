@@ -13,7 +13,7 @@ import SwiftUI
 /// so the later steps read as a sequence rather than a control panel.
 ///
 /// Chrome matches the entry action sheet exactly — grabber, centered title,
-/// hairline rows, drag-to-dismiss — and every step terminates the same way:
+/// action rows, drag-to-dismiss — and every step terminates the same way:
 /// last interactive element, then the sheet's bottom inset. The sheet hugs
 /// its content; there is no fixed height anywhere.
 struct ReminderSheetView: View {
@@ -115,8 +115,7 @@ struct ReminderSheetView: View {
             // decision about which rows exist agree with each other.
             let now = Date()
 
-            ForEach(Array(ReminderPreset.available(at: now).enumerated()), id: \.element.id) { index, preset in
-                if index > 0 { hairline }
+            ForEach(ReminderPreset.available(at: now)) { preset in
                 choiceRow(preset, now: now)
             }
         }
@@ -208,7 +207,6 @@ struct ReminderSheetView: View {
                 .padding(.horizontal, Style.Spacing.x2)
             }
 
-            hairline
 
             valueRow(
                 title: "Time",
@@ -538,9 +536,6 @@ struct ReminderSheetView: View {
         }
     }
 
-    // MARK: - Chrome
-
-    private var hairline: some View { EntryPartialSheetDivider() }
 }
 
 enum EntryPartialSheetMetrics {
@@ -579,21 +574,23 @@ struct EntryPartialSheet<SheetContent: View>: View {
 
 struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
     let title: String
+    var role: ButtonRole? = nil
     let action: () -> Void
     @ViewBuilder let icon: () -> Glyph
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
-        Button(action: action) {
+        let foreground = role == .destructive ? Style.Color.destructive : Style.Color.primaryText
+        Button(role: role, action: action) {
             HStack(spacing: Style.Spacing.x3) {
                 icon()
-                    .foregroundColor(Style.Color.primaryText)
+                    .foregroundColor(foreground)
                     .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                     .accessibilityHidden(true)
 
                 Text(title)
                     .font(Style.Typography.body())
-                    .foregroundColor(Style.Color.primaryText)
+                    .foregroundColor(foreground)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
@@ -605,17 +602,6 @@ struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-struct EntryPartialSheetDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Style.Color.separator)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Style.Layout.entryContentPadding)
-            .accessibilityHidden(true)
     }
 }
 

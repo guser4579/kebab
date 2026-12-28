@@ -10,7 +10,6 @@ struct MultiplayerShareView: View {
     @State private var onboardingLink = MultiplayerLink.make()
     @State private var mutationID = UUID()
     @State private var busy = false
-    @State private var notice: String?
     @State private var error: String?
     @State private var hasActiveLink = false
     @State private var linkOperation = 0
@@ -55,27 +54,24 @@ struct MultiplayerShareView: View {
                     } else {
                         EntryPartialSheetRow(title: "Share by email", action: {
                             enteringEmail = true
-                            notice = nil
                             error = nil
                         }) { Icon("email") } trailing: { EmptyView() }
                         .disabled(busy)
-                        EntryPartialSheetDivider()
                         EntryPartialSheetRow(title: "Copy Link", action: {
                             Task { await copyLink() }
                         }) { Icon("link-02") } trailing: { EmptyView() }
                         .disabled(busy)
                         if hasActiveLink {
-                            EntryPartialSheetDivider()
                             EntryPartialSheetRow(title: "Revoke link", action: {
                                 Task { await revokeLink() }
                             }) { Icon("close") } trailing: { EmptyView() }
                             .disabled(busy)
                         }
                     }
-                    if let message = error ?? notice {
-                        Text(message)
+                    if let error {
+                        Text(error)
                             .font(Style.Typography.meta())
-                            .foregroundStyle(error == nil ? Style.Color.secondary : Style.Color.destructive)
+                            .foregroundStyle(Style.Color.destructive)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Style.Layout.entryContentPadding)
                             .padding(.top, Style.Spacing.x2)
@@ -98,16 +94,17 @@ struct MultiplayerShareView: View {
         error = nil
         defer { busy = false }
         do {
-            let receipt = try await repository.share(entryID: entry.id, email: email, link: onboardingLink, mutationID: mutationID)
-            await feedViewModel.refreshSharedEntry(entry.id)
+            try await repository.share(entryID: entry.id, email: email, link: onboardingLink, mutationID: mutationID)
             enteringEmail = false
-            notice = receipt.outcome == .shared
-                ? "This entry is in their All feed and Activity Center."
-                : "Ask them to sign up for Kebab. They can request access from a copied link."
+            email = ""
+            toast.show("Entry shared", announce: true)
+            await feedViewModel.refreshSharedEntry(entry.id)
         } catch {
-            self.error = (error as? PostgrestError)?.code == "22023"
-                ? "Check the email. Share a visible entry with text or a Kebab reference."
-                : "Couldn’t share this entry. Try again."
+            if case FunctionsError.httpError(400, _) = error {
+                self.error = "Check the email. Share a visible entry with text or a Kebab reference."
+            } else {
+                self.error = "Couldn’t share this entry. Try again."
+            }
         }
     }
 
@@ -116,7 +113,6 @@ struct MultiplayerShareView: View {
         busy = true
         linkOperation += 1
         error = nil
-        notice = nil
         defer { busy = false }
         if let link = try? await repository.copyLink(entry.id) {
             UIPasteboard.general.url = link.url
@@ -133,7 +129,6 @@ struct MultiplayerShareView: View {
         linkOperation += 1
         hasActiveLink = false
         error = nil
-        notice = nil
         defer { busy = false }
         do {
             try await repository.revokeLink(entry.id)
@@ -248,8 +243,10 @@ struct MultiplayerActivityView: View {
                     }
                     ForEach(accessRequests) { request in
                         VStack(alignment: .leading, spacing: Style.Spacing.x3) {
-                            IdentityLine(person: .init(name: request.requester_name ?? "Member"),
-                                         metadata: Style.Timestamp.absolute(for: request.created_at), repository: repository)
+                            ProfileRail(person: .init(name: request.requester_name ?? "Member")) {
+                                IdentityMetadata(person: .init(name: request.requester_name ?? "Member"),
+                                                 metadata: Style.Timestamp.absolute(for: request.created_at))
+                            }
                             Text("Requested access to a private reference").font(Style.Typography.body())
                             Button("Open private entry") { Task { await open(request.target_entry_id) } }
                             HStack {
@@ -266,8 +263,10 @@ struct MultiplayerActivityView: View {
                     }
                     ForEach(linkRequests) { request in
                         VStack(alignment: .leading, spacing: Style.Spacing.x3) {
-                            IdentityLine(person: .init(name: request.requester_name),
-                                         metadata: Style.Timestamp.absolute(for: request.created_at), repository: repository)
+                            ProfileRail(person: .init(name: request.requester_name)) {
+                                IdentityMetadata(person: .init(name: request.requester_name),
+                                                 metadata: Style.Timestamp.absolute(for: request.created_at))
+                            }
                             Text("Requested access to a shared link").font(Style.Typography.body())
                             Button("Open entry") { Task { await open(request.entry_id) } }
                             HStack {
@@ -294,14 +293,16 @@ struct MultiplayerActivityView: View {
                             HStack(spacing: 12) {
                                 Circle().fill(row.read_at == nil ? Style.Color.linkAccent : .clear)
                                     .frame(width: 7, height: 7)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    if let actor = row.actor {
-                                        IdentityLine(person: actor, metadata: Style.Timestamp.absolute(for: row.created_at), repository: repository)
-                                    } else {
-                                        Text(Style.Timestamp.absolute(for: row.created_at))
-                                            .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                                ProfileRail(person: row.actor ?? .init(name: "Kebab")) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if let actor = row.actor {
+                                            IdentityMetadata(person: actor, metadata: Style.Timestamp.absolute(for: row.created_at))
+                                        } else {
+                                            Text(Style.Timestamp.absolute(for: row.created_at))
+                                                .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                                        }
+                                        Text(row.title).font(Style.Typography.body())
                                     }
-                                    Text(row.title).font(Style.Typography.body())
                                 }
                                 Spacer()
                                 if row.entry_id != nil { Image(systemName: "chevron.right") }

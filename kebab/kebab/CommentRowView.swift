@@ -49,25 +49,27 @@ struct CommentRowView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 0) {
-                    headerRow
+                EntryProfileRail(entry: comment) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        headerRow
 
-                    Color.clear
-                        .frame(height: 4)
-
-                    contentText
-
-                    if showsReplyAffordance {
                         Color.clear
-                            .frame(height: 12)
+                            .frame(height: 4)
 
-                        actionRow
+                        contentText
 
-                        if subtreeCount > 0 {
+                        if showsReplyAffordance {
                             Color.clear
-                                .frame(height: 8)
+                                .frame(height: 12)
 
-                            replyCounter
+                            actionRow
+
+                            if subtreeCount > 0 {
+                                Color.clear
+                                    .frame(height: 8)
+
+                                replyCounter
+                            }
                         }
                     }
                 }
@@ -88,7 +90,7 @@ struct CommentRowView: View {
 
     private var headerRow: some View {
         HStack {
-            EntryIdentityHeader(entry: comment, repository: feedViewModel?.multiplayer, relativeTime: true)
+            EntryIdentityHeader(entry: comment, relativeTime: true)
                 .allowsHitTesting(false)
 
             Spacer(minLength: 0)

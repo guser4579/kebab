@@ -81,6 +81,8 @@ create table public.profiles(
 );
 alter table public.profiles enable row level security;
 create policy "Users can view own profile" on public.profiles for select to authenticated using (id = auth.uid());
+create policy "Users can update own profile" on public.profiles for update to authenticated
+  using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 create policy "Users can insert own profile" on public.profiles for insert to authenticated with check (id = auth.uid());
 grant select, insert, update on public.profiles to authenticated;
 commit;

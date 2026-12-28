@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { deepLinkForInviteToken, inviteTokenFromPath } from "./public/assets/invite.js";
+import { deepLinkForInviteToken, inviteTokenFromLocation, inviteTokenFromPath } from "./public/assets/invite.js";
 import { createInviteServer } from "./server.mjs";
 
 const token = "5sVgNe44dNQ8qE8Eo8uBRK8cyVfAisWMhfXeJxKjXz4";
@@ -12,6 +12,9 @@ const privateFixtures = [
 ];
 
 assert.equal(inviteTokenFromPath(`/invite/${token}`), token);
+assert.equal(inviteTokenFromLocation(new URL(`https://guser4579.github.io/kebab/#${token}`)), token);
+assert.equal(inviteTokenFromLocation(new URL(`https://guser4579.github.io/kebab/?entry=private#${token}`)), null);
+assert.equal(inviteTokenFromLocation(new URL(`https://guser4579.github.io/kebab/#${token}/extra`)), null);
 for (const invalidPath of [
   "/",
   "/invite",

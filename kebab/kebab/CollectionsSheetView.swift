@@ -35,7 +35,7 @@ enum CollectionsSheetContext {
 /// Contextual action launcher behind the pinned + while a collection or
 /// sub-collection is selected (from All the + goes straight to full-screen
 /// collection creation instead). Titled with the managed collection's name;
-/// flat hairline rows route to the shared full-screen naming surface — the
+/// flat rows route to the shared full-screen naming surface — the
 /// sheet itself never becomes an editing surface. Deletion is a separated,
 /// restrained destructive section: a small pill plus one line saying what
 /// happens to the entries.
@@ -63,7 +63,6 @@ struct CollectionsSheetView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if case .parent = context {
                     newSubRow
-                    hairline
                 }
 
                 renameRow
@@ -132,17 +131,6 @@ struct CollectionsSheetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // Symmetric 16pt insets: separators between rows never touch the screen
-    // edges (feed-post dividers stay full-bleed — they separate blocks,
-    // not rows).
-    private var hairline: some View {
-        Rectangle()
-            .fill(Style.Color.separator)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     // MARK: - Destructive section

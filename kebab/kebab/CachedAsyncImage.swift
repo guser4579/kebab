@@ -138,8 +138,12 @@ enum ImageLoadFailures {
 
     static func record(_ url: URL, status: Int) {
         guard status == 404 || status == 410 else { return }
+        recordMiss(url, for: 60)
+    }
+
+    static func recordMiss(_ url: URL, for duration: TimeInterval) {
         if misses.count >= 1024 { misses.removeAll() }
-        misses[url] = Date().addingTimeInterval(60)
+        misses[url] = Date().addingTimeInterval(duration)
     }
 }
 

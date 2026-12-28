@@ -34,12 +34,13 @@ export function createInviteServer() {
   return createServer(async (req, res) => {
     try {
       const requestURL = new URL(req.url ?? "/", "http://local.invalid");
-      if (req.method !== "GET" || requestURL.search || !inviteTokenFromPath(requestURL.pathname)) {
-        if (req.method === "GET" && !requestURL.search && requestURL.pathname === "/assets/invite.js") {
+      if (req.method !== "GET" || requestURL.search ||
+          (requestURL.pathname !== "/" && !inviteTokenFromPath(requestURL.pathname))) {
+        if (req.method === "GET" && !requestURL.search && ["/assets/invite.js", "/invite/assets/invite.js"].includes(requestURL.pathname)) {
           streamAsset(res, join(publicRoot, "assets", "invite.js"), "text/javascript; charset=utf-8");
           return;
         }
-        if (req.method === "GET" && !requestURL.search && requestURL.pathname === "/assets/invite.css") {
+        if (req.method === "GET" && !requestURL.search && ["/assets/invite.css", "/invite/assets/invite.css"].includes(requestURL.pathname)) {
           streamAsset(res, join(publicRoot, "assets", "invite.css"), "text/css; charset=utf-8");
           return;
         }

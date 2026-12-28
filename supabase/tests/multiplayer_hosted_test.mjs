@@ -5,6 +5,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { readFile } from "node:fs/promises";
 import { join as joinPath } from "node:path";
 import { createEntry, runMultiplayerContract } from "./multiplayer_live_test.mjs";
+import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
 import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
 
@@ -14,7 +15,8 @@ const fixtureTag = randomUUID();
 const accounts = [];
 const sockets = new Set();
 const checkRealtime = !process.argv.includes("--skip-realtime");
-const checkClient100 = process.argv.includes("--client-100");
+const checkClient101 = process.argv.includes("--client-101");
+const checkClient100 = checkClient101 || process.argv.includes("--client-100");
 const checkClient99 = checkClient100 || process.argv.includes("--client-99");
 
 if (process.argv[2] !== project || process.argv[3] !== "--create-and-clean-up-fixtures") {
@@ -312,6 +314,19 @@ try {
     const verifyAvatar = jpeg ? async ({ author, recipient, avatar }) => {
       assert((await storageObject(author, "entry-images", avatar, { method: "POST", bytes: jpeg, type: "image/jpeg" })).ok);
       await exactBytes(await storageObject(recipient, "entry-images", avatar), jpeg);
+      if (checkClient101) {
+        const path = `/storage/v1/object/sign/entry-images/${avatar}`;
+        const signed = await request(path, { jwt: recipient.jwt, method: "POST", body: { expiresIn: 60 } });
+        assert(signed.signedURL.startsWith("/object/sign/entry-images/"));
+        await exactBytes(await fetch(origin + "/storage/v1" + signed.signedURL, { redirect: "error" }), jpeg);
+        const unauthorized = await fetch(origin + path, {
+          method: "POST", headers: {
+            apikey: keys.publishable, Authorization: `Bearer ${outsider.jwt}`, "Content-Type": "application/json"
+          }, body: JSON.stringify({ expiresIn: 60 }), redirect: "error"
+        });
+        assert(!unauthorized.ok, "An unrelated viewer received a signed avatar URL");
+        console.log("The app's signed avatar transport served the authorized viewer and rejected the outsider.");
+      }
       // The existing image bucket serves public objects by key. The identity
       // RPC tests enforce disclosure of the avatar reference itself.
       console.log("Authorized identity avatar downloaded with exact JPEG bytes from the legacy image bucket.");
@@ -334,6 +349,15 @@ try {
       stage = "client 100 private image and video retry";
       await verifyPrivateMixedPost({ writer: author, outsider, jpeg, video });
     }
+  }
+
+  if (checkClient101) {
+    stage = "client 101 identity pages and invite delivery";
+    await runClient101Contract({
+      request, owner: author, collaborator: recipient, outsider, createRecipient: signIn,
+      email: `delivered+kebab-${fixtureTag}@resend.dev`
+    });
+    console.log("Client 101 verified authorized identity pages and a provider-accepted invite with recipient-only claim.");
   }
 
   stage = "legacy private entry create, feed, edit and delete";
@@ -400,7 +424,7 @@ try {
   }
   const oldSignedURL = await fetch(signed.url, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   assert(!oldSignedURL.ok, "queued media bytes survived the cleanup worker");
-  console.log(`Hosted contract passed with four isolated accounts, including ${checkRealtime ? "Realtime and " : ""}private media.`);
+  console.log(`Hosted contract passed with ${accounts.length} isolated accounts, including ${checkRealtime ? "Realtime and " : ""}private media.`);
   console.log("Legacy private entry CRUD and collaborator preservation during account retirement passed.");
   passed = true;
 } catch (error) {

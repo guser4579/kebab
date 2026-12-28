@@ -112,68 +112,70 @@ struct EntryRowView: View {
                 .simultaneousGesture(TapGesture().onEnded { onResultActivated?() })
             }
 
-            VStack(alignment: .leading, spacing: 0) {
-                headerRow
-                    // zIndex(1) ensures the header's extended tap area sits above the card
-                    // in hit-testing order when a link-only entry has no text buffer below it.
-                    .zIndex(1)
-
-                Color.clear
-                    .frame(height: 4)
-
-                let hasImages = !entry.imageAttachments.isEmpty && !entry.isContentHidden
-                let files = entry.visibleFileAttachments
-                let hasFiles = !files.isEmpty
-
-                if entry.isTombstone {
-                    MultiplayerTombstoneLabel(entry: entry, repository: feedViewModel?.multiplayer, title: "Entry deleted")
-                        .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
-                    Color.clear.frame(height: 12)
-                } else if !entry.content.isEmpty {
-                    contentText
-
-                    bodyToggle
+            EntryProfileRail(entry: entry) {
+                VStack(alignment: .leading, spacing: 0) {
+                    headerRow
+                        // zIndex(1) ensures the header's extended tap area sits above the card
+                        // in hit-testing order when a link-only entry has no text buffer below it.
+                        .zIndex(1)
 
                     Color.clear
-                        .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
-                }
+                        .frame(height: 4)
 
-                if hasImages {
-                    EntryImageStripView(attachments: entry.imageAttachments)
+                    let hasImages = !entry.imageAttachments.isEmpty && !entry.isContentHidden
+                    let files = entry.visibleFileAttachments
+                    let hasFiles = !files.isEmpty
+
+                    if entry.isTombstone {
+                        MultiplayerTombstoneLabel(entry: entry, repository: feedViewModel?.multiplayer, title: "Entry deleted")
+                            .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                        Color.clear.frame(height: 12)
+                    } else if !entry.content.isEmpty {
+                        contentText
+
+                        bodyToggle
+
+                        Color.clear
+                            .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
+                    }
+
+                    if hasImages {
+                        EntryImageStripView(attachments: entry.imageAttachments)
+
+                        Color.clear
+                            .frame(height: 12)
+                    }
+
+                    if hasFiles {
+                        EntryFilesView(attachments: files)
+
+                        Color.clear
+                            .frame(height: 12)
+                    }
+
+                    if let link = entry.linkAttachment, !entry.isContentHidden {
+                        SourceCardView(attachment: link, footerOnlyOpensLink: true)
+
+                        Color.clear
+                            .frame(height: 12)
+                    }
+
+                    if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
+                        Color.clear
+                            .frame(height: 12)
+                    }
+
+                    // Rendered identically from the moment of posting so promotion
+                    // never changes the row's height (the post-submit jiggle).
+                    // Only interactivity waits for the server row to exist.
+                    actionRow
+                        .allowsHitTesting(!entry.isPending)
 
                     Color.clear
-                        .frame(height: 12)
+                        .frame(height: 8)
+
+                    bottomMetaRow
                 }
-
-                if hasFiles {
-                    EntryFilesView(attachments: files)
-
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                if let link = entry.linkAttachment, !entry.isContentHidden {
-                    SourceCardView(attachment: link, footerOnlyOpensLink: true)
-
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                // Rendered identically from the moment of posting so promotion
-                // never changes the row's height (the post-submit jiggle).
-                // Only interactivity waits for the server row to exist.
-                actionRow
-                    .allowsHitTesting(!entry.isPending)
-
-                Color.clear
-                    .frame(height: 8)
-
-                bottomMetaRow
             }
         }
         .padding(.horizontal, Style.Layout.entryContentPadding)
@@ -193,7 +195,7 @@ struct EntryRowView: View {
                     .padding(.trailing, 2)
             }
 
-            EntryIdentityHeader(entry: entry, repository: feedViewModel?.multiplayer, relativeTime: true)
+            EntryIdentityHeader(entry: entry, relativeTime: true)
                 .allowsHitTesting(false)
 
             // Pending mark: clock while waiting to sync; tappable warning if

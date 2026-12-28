@@ -1,12 +1,6 @@
 import Foundation
 import Supabase
 
-nonisolated struct MultiplayerShareReceipt: Decodable {
-    enum Outcome: String, Decodable { case shared, onboarding }
-    let outcome: Outcome
-    let context_id: UUID
-}
-
 nonisolated struct MultiplayerActivity: Decodable, Identifiable {
     let id: UUID
     let kind: String
@@ -139,10 +133,10 @@ nonisolated enum NotificationBell {
 struct MultiplayerRepository {
     let supabase: SupabaseClient
 
-    func share(entryID: UUID, email: String, link: MultiplayerLink, mutationID: UUID) async throws -> MultiplayerShareReceipt {
-        try await supabase.rpc("multiplayer_share_with_email", params: Share(
+    func share(entryID: UUID, email: String, link: MultiplayerLink, mutationID: UUID) async throws {
+        try await supabase.functions.invoke("multiplayer-share-email", options: .init(body: Share(
             p_entry_id: entryID, p_email: email, p_opaque_token: link.token, p_mutation_id: mutationID
-        )).execute().value
+        )))
     }
 
     func claim(_ link: MultiplayerLink, mutationID: UUID) async throws -> UUID {
@@ -223,14 +217,6 @@ struct MultiplayerRepository {
 
     func attribution(_ id: UUID) async throws -> SharedEntryAttribution? {
         try await supabase.rpc("multiplayer_entry_attribution", params: ["p_entry_id": id]).execute().value
-    }
-
-    func entryIdentity(_ id: UUID) async throws -> EntryIdentity? {
-        try await supabase.rpc("multiplayer_entry_identity", params: ["p_entry_id": id]).execute().value
-    }
-
-    func avatarBytes(path: String) async throws -> Data {
-        try await supabase.storage.from(AttachmentStorage.imagesBucket).download(path: path)
     }
 
     func checklist(_ id: UUID) async throws -> SharedChecklistState? {

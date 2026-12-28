@@ -121,6 +121,7 @@ final class FeedStore: ObservableObject {
         guard let owner else { return }
         let legacy = LocalStore.load([Entry].self, from: scope.cacheKey)
         if let cached = LocalStore.load([Entry].self, from: cacheKey) ?? legacy,
+           !cached.isEmpty || scope != .all || !multiplayerEnabled,
            cached.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) {
             entries = cached
             loadedIds = Set(cached.map(\.id))
@@ -137,11 +138,11 @@ final class FeedStore: ObservableObject {
         let protect = entryWrites?.protectPage()
         let rows: [FeedPageRow]
         if multiplayerEnabled && scope == .all {
-            rows = try await supabase.rpc("multiplayer_get_feed_page", params: MultiplayerPageParams(
+            rows = try await supabase.rpc("multiplayer_feed_page_with_identity", params: MultiplayerPageParams(
                 p_limit: limit, p_before_order_at: before?.raw, p_before_id: before?.id
             )).execute().value
         } else {
-            let name = multiplayerEnabled ? "multiplayer_get_scoped_feed_page" : "get_feed_page"
+            let name = multiplayerEnabled ? "multiplayer_scoped_page_with_identity" : "get_feed_page"
             rows = try await supabase.rpc(name, params: FeedPageParams(
                 p_collection_id: scope.collectionId,
                 p_include_subs: scope.includeSubs,
@@ -212,11 +213,15 @@ final class FeedStore: ObservableObject {
             guard revision == localRevision, belongsToSession, !Task.isCancelled else { return }
             let batch = Array(ids[offset..<min(offset + 75, ids.count)])
             if multiplayerEnabled && scope == .all {
-                guard let rows: [Visibility] = try? await supabase.rpc("multiplayer_feed_visibility", params: [
+                guard let rows: [Visibility] = try? await supabase.rpc("multiplayer_feed_visibility_with_identity", params: [
                     "p_entry_ids": batch
                 ]).execute().value, revision == localRevision, belongsToSession, !Task.isCancelled else { return }
                 let visible = Set(rows.filter(\.visible).map(\.id))
                 removeMissing(Set(batch).subtracting(visible))
+                let identities = Dictionary(uniqueKeysWithValues: rows.compactMap { row in
+                    row.identity.map { (row.id, $0) }
+                })
+                refreshIdentities(identities)
                 continue
             }
             guard let response: PostgrestResponse<[MembershipCheck]> = try? await supabase.from("entries")
@@ -235,7 +240,24 @@ final class FeedStore: ObservableObject {
         }
     }
 
-    private struct Visibility: Decodable { let id: UUID; let visible: Bool }
+    private struct Visibility: Decodable {
+        let id: UUID
+        let visible: Bool
+        let identity: EntryIdentity?
+    }
+
+    private func refreshIdentities(_ identities: [UUID: EntryIdentity]) {
+        for index in entries.indices {
+            if let current = identities[entries[index].id], entries[index].identity != current {
+                entries[index].identity = current
+            }
+        }
+        for index in pendingArrivals.indices {
+            if let current = identities[pendingArrivals[index].id], pendingArrivals[index].identity != current {
+                pendingArrivals[index].identity = current
+            }
+        }
+    }
 
     private func removeMissing(_ ids: Set<UUID>) {
         let gone = ids.filter { membershipIsPending?($0) != true }

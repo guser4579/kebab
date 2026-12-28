@@ -9,6 +9,76 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 101
+
+Branch `codex/multiplayer-101` starts at
+`a15cb1c924117b659dd94b7b4c7ce253c175bf87`.
+
+- The leading profile rail uses a 36-point shared circle at the default
+  text size. An uploaded avatar, loading placeholder and initials share
+  its footprint. Separate sharer and author rows preserve their roles.
+  Posts, details, comments, nested replies and Activity Center use the
+  same avatar sizing and Kebab type styles.
+- The server returns scoped attribution with the feed page, thread and
+  entry detail. The history visibility check refreshes already loaded
+  authors without reordering their entries. Profile media uses the shared
+  signed-image cache and in-flight coalescing, with initials on failure.
+  Only owned private entries are cached across cold launch. The app
+  reauthorizes shared content on reconnect.
+- The Share, Reminder, entry, collection and profile-photo menus use
+  continuous action rows. Sheet boundaries and destructive roles remain
+  in place. Sharing by email plays the same announced, transient
+  “Entry shared” confirmation for both delivery paths.
+- Existing accounts receive immediate access. The new Edge Function
+  sends a recipient-bound invitation for an unregistered address using
+  Resend and records the provider acceptance. A replay keeps the same
+  provider idempotency key. Delivery failures show a retryable share error.
+  The email and landing show generic entry context. Supabase verifies the
+  matching recipient before exposing the entry.
+
+### Client 101 hosted delivery and verification
+
+Hosted migration ledger `20261228204157` applied
+`20261231140000_multiplayer_client_101_identity.sql` and
+`20261231141500_multiplayer_client_101_email.sql` under
+`kebab_multiplayer_client_101_e2c6a911e37d`. The additive bundle SHA-256 is
+`e2c6a911e37d7d44f1d96e29216adbc4a6b8faa8ad0d0d8ad5ea1810b7866ed0`.
+Both migrations replayed locally. The immediate live inventory matched
+11 active accounts, 1,689 entries, 98 collections and 68 Storage objects.
+The build 100 feed signature and anonymous grant count stayed the same.
+
+Edge Function `multiplayer-share-email` v1 is active with SHA-256
+`6bc67d81c442ec6a08239396f6bbfd4386b39c25a9c8a60c2fd70a0e273cf6d5`.
+It uses a dedicated sending-only key restricted to Kebab’s verified
+`auth.kebabapp.xyz` domain. The checked-in
+[invite landing](https://guser4579.github.io/kebab/) is deployed from
+`multiplayer-invite-pages` at commit `3e87d72`. Its fragment carries the
+opaque token outside the static host’s request URL. The existing external
+TestFlight public invitation is the beta install destination.
+
+Five disposable hosted accounts exercised identity projection and refresh,
+signed photo access, direct sharing, provider-accepted email, replay and
+recipient-only claim. The prior checklist, Realtime, stale-write, private
+reference, signed-media, retirement and mixed-attachment tests passed.
+All five accounts and their test storage were cleaned up. Local Mailpit
+also delivered exactly one invite across retries, and the Node tests
+verified the landing and sender-neutral response.
+
+### Client 101 iOS verification
+
+279 Debug and 278 Release tests passed across 19 suites per configuration.
+Six focused iPhone 17 simulator scenarios covered the photo rail and
+initials fallback, pagination without per-row identity requests, failed
+avatar recovery, offline checklist relaunch, replies, email sharing
+and transient confirmation, Copy Link and revoke, the action menus,
+composer keyboard states, Reduce Motion, and Activity Center at an
+accessibility text size. Light and dark captures are in the local
+`Kebab-TestFlight-101-Evidence.3B9oQi` directory.
+
+Apple Associated Domains and automatic post-install handoff remain
+follow-ups. Recipients reopen the invitation after installing the beta.
+Scheduled orphan cleanup remains a separate follow-up.
+
 ## Client 100
 
 Branch `codex/multiplayer-100` starts at status commit

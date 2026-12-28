@@ -53,67 +53,69 @@ struct EntryContentView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            headerRow
-
-            Color.clear
-                .frame(height: 4)
-
-            let hasImages = !entry.imageAttachments.isEmpty
-                && !entry.isContentHidden
-            let files = entry.visibleFileAttachments
-            let hasFiles = !files.isEmpty
-
-            if entry.isTombstone {
-                MultiplayerTombstoneLabel(entry: entry, repository: sharingViewModel?.multiplayer, title: "Entry deleted")
-                    .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
-            } else if !entry.content.isEmpty {
-                contentText
+        EntryProfileRail(entry: entry) {
+            VStack(alignment: .leading, spacing: 0) {
+                headerRow
 
                 Color.clear
-                    .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
+                    .frame(height: 4)
+
+                let hasImages = !entry.imageAttachments.isEmpty
+                    && !entry.isContentHidden
+                let files = entry.visibleFileAttachments
+                let hasFiles = !files.isEmpty
+
+                if entry.isTombstone {
+                    MultiplayerTombstoneLabel(entry: entry, repository: sharingViewModel?.multiplayer, title: "Entry deleted")
+                        .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                } else if !entry.content.isEmpty {
+                    contentText
+
+                    Color.clear
+                        .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
+                }
+
+                if hasImages {
+                    EntryImageStripView(attachments: entry.imageAttachments)
+
+                    Color.clear
+                        .frame(height: 12)
+                }
+
+                if hasFiles {
+                    EntryFilesView(attachments: files)
+
+                    Color.clear
+                        .frame(height: 12)
+                }
+
+                if let link = entry.linkAttachment, !entry.isContentHidden {
+                    SourceCardView(attachment: link)
+
+                    Color.clear
+                        .frame(height: 12)
+                }
+
+                if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
+                    Color.clear
+                        .frame(height: 12)
+                }
+
+                if showsActionRow {
+                    EntryRootActionRow(
+                        entry: entry,
+                        feedViewModel: sharingViewModel,
+                        includeChat: false,
+                        showResurface: showResurface,
+                        onResurfaceTapped: onResurfaceTapped
+                    )
+
+                    Color.clear
+                        .frame(height: 8)
+                }
+
+                commentCounter
             }
-
-            if hasImages {
-                EntryImageStripView(attachments: entry.imageAttachments)
-
-                Color.clear
-                    .frame(height: 12)
-            }
-
-            if hasFiles {
-                EntryFilesView(attachments: files)
-
-                Color.clear
-                    .frame(height: 12)
-            }
-
-            if let link = entry.linkAttachment, !entry.isContentHidden {
-                SourceCardView(attachment: link)
-
-                Color.clear
-                    .frame(height: 12)
-            }
-
-            if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
-                Color.clear
-                    .frame(height: 12)
-            }
-
-            if showsActionRow {
-                EntryRootActionRow(
-                    entry: entry,
-                    feedViewModel: sharingViewModel,
-                    includeChat: false,
-                    showResurface: showResurface,
-                    onResurfaceTapped: onResurfaceTapped
-                )
-
-                Color.clear
-                    .frame(height: 8)
-            }
-
-            commentCounter
         }
         .padding(.leading, isThreaded ? ThreadRailOverlay.contentLeading : Style.Layout.entryContentPadding)
         .padding(.trailing, Style.Layout.entryContentPadding)
@@ -135,7 +137,7 @@ struct EntryContentView: View {
             // Passive meta is non-interactive, so a host that backs this view
             // with a NavigationLink (the thread spine's root) receives the
             // taps; the reminder affordance and ellipsis stay live targets.
-            EntryIdentityHeader(entry: entry, repository: sharingViewModel?.multiplayer)
+            EntryIdentityHeader(entry: entry)
                 .allowsHitTesting(false)
 
             if entry.resurface_count > 0 {

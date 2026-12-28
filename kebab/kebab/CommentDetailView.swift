@@ -662,25 +662,27 @@ struct CommentDetailView: View {
     }
 
     private var commentContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            headerRow
-
-            Color.clear
-                .frame(height: 4)
-
-            if !displayedComment.content.isEmpty || displayedComment.isTombstone {
-                contentText
+        EntryProfileRail(entry: displayedComment) {
+            VStack(alignment: .leading, spacing: 0) {
+                headerRow
 
                 Color.clear
-                    .frame(height: 12)
-            }
+                    .frame(height: 4)
 
-            if displayedComment.content.isEmpty && !displayedComment.isTombstone {
-                Color.clear
-                    .frame(height: 12)
-            }
+                if !displayedComment.content.isEmpty || displayedComment.isTombstone {
+                    contentText
 
-            commentReplyCounter
+                    Color.clear
+                        .frame(height: 12)
+                }
+
+                if displayedComment.content.isEmpty && !displayedComment.isTombstone {
+                    Color.clear
+                        .frame(height: 12)
+                }
+
+                commentReplyCounter
+            }
         }
         .padding(.leading, Style.Layout.entryContentPadding)
         .padding(.trailing, Style.Layout.entryContentPadding)
@@ -699,7 +701,7 @@ struct CommentDetailView: View {
 
     private var headerRow: some View {
         HStack {
-            EntryIdentityHeader(entry: displayedComment, repository: feedViewModel.multiplayer)
+            EntryIdentityHeader(entry: displayedComment)
                 .allowsHitTesting(false)
 
             Spacer(minLength: 0)

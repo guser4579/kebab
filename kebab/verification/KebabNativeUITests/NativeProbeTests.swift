@@ -3,10 +3,10 @@ import XCTest
 final class NativeProbeTests: XCTestCase {
     private var app: XCUIApplication!
 
-    private func launch(as name: String, gateway: Int = 55540, fixture: String = "visual") throws {
+    private func launch(as name: String, gateway: Int = 55540, fixture: String = "visual", appearance: String = "dark") throws {
         continueAfterFailure = false
         app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
-        app.launchArguments = ["-multiplayer_v1", "YES", "-kebab.appearance", "dark"]
+        app.launchArguments = ["-multiplayer_v1", "YES", "-kebab.appearance", appearance]
         app.launchEnvironment = ["KEBAB_MULTIPLAYER_SUPABASE_URL": "http://127.0.0.1:\(gateway)"]
         // The loopback gateway accepts the public anon role when there is no session.
         app.launchEnvironment["KEBAB_MULTIPLAYER_SUPABASE_KEY"] = "local-simulator"
@@ -23,7 +23,8 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Enter your code"].waitForExistence(timeout: 10))
             let messages = try mail()
             let row = try XCTUnwrap(messages.first { row in
-                (row["To"] as? [[String: String]])?.contains(where: { $0["Address"] == email }) == true
+                (row["Subject"] as? String)?.contains("shared with you") != true &&
+                    (row["To"] as? [[String: String]])?.contains(where: { $0["Address"] == email }) == true
             })
             let id = try XCTUnwrap(row["ID"] as? String)
             let message = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(string: "http://127.0.0.1:55543/api/v1/message/\(id)")!)) as? [String: Any]
@@ -269,6 +270,176 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         checkMenu("100-composer-keyboard")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
+    func testClient101PhotoRailShareToastAndPagination() throws {
+        try configure101("avatars/delay")
+        defer { try? configure101("avatars/normal") }
+        try launch(as: "avery", gateway: 55552, fixture: "visual-101", appearance: "light")
+        let post = app.staticTexts["Build 101 personal post"]
+        let author = identity("By Avery Fox")
+        XCTAssertTrue(post.waitForExistence(timeout: 8))
+        XCTAssertTrue(author.waitForExistence(timeout: 5))
+        let leading = post.frame.minX
+        XCTAssertGreaterThanOrEqual(leading, 58)
+        XCTAssertEqual(leading, author.frame.minX, accuracy: 2)
+        capture("101-author-light")
+
+        tap(app.buttons["Share entry"].firstMatch)
+        let copy = app.buttons["Copy Link"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Revoke link"].exists)
+        capture("101-share-list")
+        tap(app.buttons["Share by email"])
+        let address = app.textFields["Recipient’s email"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        let email = "unregistered-\(UUID().uuidString.prefix(8).lowercased())@kebab.example"
+        tap(address)
+        address.typeText(email)
+        tap(app.buttons["Share"])
+        let sent = app.staticTexts["Entry shared"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 7))
+        capture("101-email-success")
+        XCTAssertTrue(sent.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(copy.exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "sign up")).firstMatch.exists)
+        let messages = try mail().filter { row in
+            (row["To"] as? [[String: String]])?.contains(where: { $0["Address"] == email }) == true
+        }
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages.first?["Subject"] as? String, "An entry was shared with you in Kebab")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24)).tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+
+        let privateMenu = app.buttons.matching(identifier: "ellipsis").element(boundBy: 2)
+        XCTAssertTrue(privateMenu.waitForExistence(timeout: 5))
+        tap(privateMenu)
+        XCTAssertTrue(app.buttons["Remind me"].waitForExistence(timeout: 5))
+        capture("101-entry-actions")
+        tap(app.buttons["Remind me"])
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch.waitForExistence(timeout: 5))
+        capture("101-reminder-options")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24)).tap()
+
+        let requests = try stats101()["historyPages"] ?? 0
+        for _ in 0..<24 {
+            if try (stats101()["historyPages"] ?? 0) > requests { break }
+            app.swipeUp(velocity: .fast)
+        }
+        XCTAssertGreaterThan(try stats101()["historyPages"] ?? 0, requests)
+        XCTAssertEqual(try stats101()["rowIdentityRequests"], 0)
+        XCTAssertGreaterThan(try stats101()["avatarSignatures"] ?? 0, 0)
+        capture("101-feed-history")
+    }
+
+    func testClient101ProfilePhotoActions() throws {
+        try launch(as: "avery", gateway: 55552, fixture: "visual-101", appearance: "light")
+        tap(app.buttons["Settings"])
+        let profile = app.buttons["Edit profile"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        tap(profile)
+        let photo = app.buttons["Edit photo"]
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        tap(photo)
+        let replace = app.buttons["Replace photo"]
+        let remove = app.buttons["Remove photo"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(replace.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(remove.frame.height, 44)
+        capture("101-profile-photo-actions")
+        tap(app.buttons["Cancel"])
+        XCTAssertTrue(replace.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(photo.exists)
+    }
+
+    func testClient101CopyRevokeAndComposerKeyboard() throws {
+        try launch(as: "avery", gateway: 55552, fixture: "visual-101", appearance: "light")
+        tap(app.buttons["Share entry"].firstMatch)
+        let copy = app.buttons["Copy Link"]
+        let revoke = app.buttons["Revoke link"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertFalse(revoke.exists)
+        tap(copy)
+        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 5))
+        XCTAssertTrue(revoke.exists)
+        tap(revoke)
+        XCTAssertTrue(app.staticTexts["Link revoked"].waitForExistence(timeout: 5))
+        XCTAssertTrue(revoke.waitForNonExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24)).tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5))
+
+        checkMenu("101-composer-keyboard-hidden")
+        tap(app.textViews.firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        checkMenu("101-composer-keyboard-visible")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
+    func testClient101InitialsSharedEntryAndOfflineRelaunch() throws {
+        try configure101("network/up")
+        try configure101("avatars/fail")
+        defer {
+            try? configure101("network/up")
+            try? configure101("avatars/normal")
+        }
+        try launch(as: "blake", gateway: 55552, fixture: "visual-101")
+        let personal = app.staticTexts["Build 101 initials post"]
+        let shared = app.staticTexts["Weekend checklist"]
+        XCTAssertTrue(personal.waitForExistence(timeout: 8))
+        XCTAssertTrue(shared.waitForExistence(timeout: 8))
+        XCTAssertTrue(identity("By Blake Woods").exists)
+        XCTAssertTrue(identity("By Avery Fox, shared by Avery Fox").exists)
+        XCTAssertEqual(personal.frame.minX, shared.frame.minX, accuracy: 2)
+        capture("101-shared-dark-avatar-fallback")
+
+        let map = app.buttons["Map"].firstMatch
+        waitFor(map, value: "Checked")
+        try configure101("network/down")
+        tap(map)
+        waitFor(map, value: "Unchecked")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        XCTAssertTrue(identity("By Blake Woods").exists)
+        XCTAssertFalse(shared.exists)
+        capture("101-offline-relaunch")
+        try configure101("network/up")
+        try configure101("avatars/normal")
+        XCTAssertTrue(shared.waitForExistence(timeout: 25))
+        waitFor(map, value: "Unchecked", timeout: 15)
+        capture("101-recovered-shared-photo")
+
+        tap(shared)
+        XCTAssertTrue(app.staticTexts["Blake’s comment"].waitForExistence(timeout: 10))
+        XCTAssertTrue(identity("By Blake Woods").exists)
+        capture("101-thread-dark")
+        tap(app.staticTexts["1 comment"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Avery’s nested reply"].waitForExistence(timeout: 8))
+        XCTAssertTrue(identity("By Avery Fox").exists)
+        capture("101-nested-dark")
+    }
+
+    func testClient101AccessibilitySize() throws {
+        try launch(as: "blake", gateway: 55552, fixture: "visual-101", appearance: "light")
+        XCTAssertTrue(identity("By Blake Woods").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Build 101 initials post"].exists)
+        let bell = app.buttons["notifications-bell"]
+        XCTAssertTrue(bell.exists)
+        capture("101-accessibility-size")
+        tap(bell)
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["An entry was shared with you"].waitForExistence(timeout: 8))
+        capture("101-activity-accessibility-size")
+    }
+
+    private func configure101(_ action: String) throws {
+        let url = URL(string: "http://127.0.0.1:55552/__test/\(action)")!
+        XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "OK")
+    }
+
+    private func stats101() throws -> [String: Int] {
+        let data = try Data(contentsOf: URL(string: "http://127.0.0.1:55552/__test/stats")!)
+        return try JSONDecoder().decode([String: Int].self, from: data)
     }
 
     func testClient100RecipientChecklistOfflineAndReplies() throws {

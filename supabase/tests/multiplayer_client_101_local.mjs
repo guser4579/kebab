@@ -1,0 +1,195 @@
+// Loopback QA: Supabase reads and share RPCs use the real local contracts.
+// Mail goes to Mailpit and the supplied JPEG stands in for hosted Storage.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer, request as proxyRequest } from "node:http";
+import { buildShareEmailHandler, inviteEmail } from "../functions/multiplayer-share-email/handler.mjs";
+import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
+import { call, createEntry, login } from "./multiplayer_live_test.mjs";
+
+const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
+const loopback = `http://127.0.0.1:${gateway}`;
+const proxyPort = gateway + 12;
+const mail = `http://127.0.0.1:${gateway + 3}`;
+const psql = (sql) => execFileSync("psql", ["-XAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+  "-p", String(gateway - 2), "-U", "postgres", "-d", "postgres", "-c", sql], { encoding: "utf8" }).trim();
+
+function rpc(user, name, body) {
+  return call(`/rest/v1/rpc/multiplayer_${name}`, { method: "POST", jwt: user.jwt, body });
+}
+
+async function profile(user, displayName, avatar = null) {
+  await call("/rest/v1/profiles", {
+    method: "POST", jwt: user.jwt,
+    body: { id: user.id, email: user.email, display_name: displayName, avatar_url: avatar }
+  });
+}
+
+async function seedVisual() {
+  const suffix = randomUUID().slice(0, 8);
+  const [author, recipient] = await Promise.all(
+    ["avery", "blake"].map(name => login(`${name}-visual-101-${suffix}@kebab.example`))
+  );
+  await profile(author, "Avery Fox", `${author.id}/avatar-${randomUUID()}.jpg`);
+  await profile(recipient, "Blake Woods");
+  const older = Array.from({ length: 84 }, (_, index) => ({
+    user_id: author.id, content: `Build 101 history item ${String(index + 1).padStart(2,"0")}`
+  }));
+  await call("/rest/v1/entries", { jwt: author.jwt, method: "POST", body: older });
+  const root = await createEntry(call, author, "Weekend checklist\n- [ ] Water\n- [x] Map");
+  const { context_id } = await rpc(author, "share_with_email", {
+    p_entry_id: root, p_email: recipient.email, p_opaque_token: randomBytes(32).toString("base64url"),
+    p_mutation_id: randomUUID()
+  });
+  const comment = randomUUID();
+  await rpc(recipient, "append_reply", {
+    p_context_id: context_id, p_entry_id: comment, p_parent_id: root,
+    p_content: "Blake’s comment", p_mutation_id: comment
+  });
+  const reply = randomUUID();
+  await rpc(author, "append_reply", {
+    p_context_id: context_id, p_entry_id: reply, p_parent_id: comment,
+    p_content: "Avery’s nested reply", p_mutation_id: reply
+  });
+  await createEntry(call, author, "Build 101 personal post");
+  await createEntry(call, recipient, "Build 101 initials post");
+  console.log(JSON.stringify({ author: author.email, recipient: recipient.email, root }));
+}
+
+function buildGateway(avatar) {
+  const sent = new Set();
+  const imageTickets = new Set();
+  const stats = { historyPages: 0, avatarSignatures: 0, rowIdentityRequests: 0 };
+  let offline = false;
+  let avatarMode = "normal";
+  const emailShare = buildShareEmailHandler({
+    async prepare(authorization, body) {
+      const response = await fetch(loopback + "/rest/v1/rpc/multiplayer_prepare_email_share", {
+        method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json();
+      return response.ok ? { id: data } : { error: data.code };
+    },
+    async deliver({ id, email, opaqueToken }) {
+      if (sent.has(id)) return;
+      const message = inviteEmail({
+        from: "local@kebab.example", email, opaqueToken, inviteURL: "https://guser4579.github.io/kebab/"
+      });
+      execFileSync("mailpit", ["sendmail", "-S", `127.0.0.1:${gateway + 4}`, "-f", message.from, email], {
+        input: `From: ${message.from}\r\nTo: ${email}\r\nSubject: ${message.subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${message.text}`
+      });
+      sent.add(id);
+    },
+    async record(id) {
+      assert.match(id, /^[a-f\d-]{36}$/i);
+      assert.equal(psql(`select public.multiplayer_record_email_share_sent('${id}'::uuid)`), "t");
+    }
+  });
+
+  return createServer(async (req, res) => {
+    const path = new URL(req.url, loopback).pathname;
+    if (path === "/__test/stats") return res.end(JSON.stringify(stats));
+    if (path === "/__test/network/up" || path === "/__test/network/down") {
+      offline = path.endsWith("/down");
+      return res.end("OK");
+    }
+    if (["/normal", "/delay", "/fail"].some(mode => path === "/__test/avatars" + mode)) {
+      avatarMode = path.split("/").at(-1);
+      return res.end("OK");
+    }
+    if (offline) return req.socket.destroy();
+    if (path.endsWith("/rpc/multiplayer_feed_page_with_identity")) {
+      let cursorRequest = "";
+      req.on("data", chunk => { cursorRequest += chunk; });
+      req.on("end", () => {
+        if (cursorRequest.includes('"p_before_order_at"')) stats.historyPages++;
+      });
+    }
+    if (path.endsWith("/rpc/multiplayer_entry_identity")) stats.rowIdentityRequests++;
+    try {
+      if (path === "/functions/v1/multiplayer-share-email") {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const result = await emailShare(new Request(loopback + path, {
+          method: req.method, headers: req.headers, body: Buffer.concat(chunks)
+        }));
+        res.writeHead(result.status, Object.fromEntries(result.headers));
+        return res.end(await result.text());
+      }
+      if (path.startsWith("/storage/v1/object/sign/entry-images/") && req.method === "POST") {
+        stats.avatarSignatures++;
+        const object = path.slice("/storage/v1/object/sign/entry-images/".length);
+        const authorized = await fetch(loopback + "/rest/v1/rpc/multiplayer_can_read_avatar", {
+          method: "POST", headers: { Authorization: req.headers.authorization, "Content-Type": "application/json" },
+          body: JSON.stringify({ p_path: object })
+        });
+        if (!authorized.ok || !await authorized.json() || avatarMode === "fail") {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ message: "Object not found" }));
+        }
+        if (avatarMode === "delay") await new Promise(resolve => setTimeout(resolve, 2500));
+        const ticket = randomUUID();
+        imageTickets.add(ticket);
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify({ signedURL: `/object/sign/101/${ticket}` }));
+      }
+      if (path.startsWith("/storage/v1/object/sign/101/") && imageTickets.delete(path.split("/").at(-1))) {
+        res.writeHead(200, { "Content-Type": "image/jpeg" });
+        return res.end(avatar);
+      }
+      const upstream = proxyRequest({ hostname: "127.0.0.1", port: gateway, method: req.method, path: req.url,
+        headers: req.headers }, response => {
+        res.writeHead(response.statusCode, response.headers);
+        response.pipe(res);
+      });
+      upstream.on("error", () => { res.writeHead(502); res.end(); });
+      req.pipe(upstream);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
+  });
+}
+
+async function contract() {
+  const suffix = randomUUID().slice(0, 8);
+  const [owner, collaborator, outsider] = await Promise.all(
+    ["author", "collaborator", "outsider"].map(name => login(`${name}-101-${suffix}@kebab.example`))
+  );
+  await profile(owner, "Avery Fox");
+  const email = `newcomer-101-${suffix}@kebab.example`;
+  await runClient101Contract({
+    request: async (path, options = {}) => {
+      if (!path.startsWith("/functions/")) return call(path, options);
+      const response = await fetch(`http://127.0.0.1:${proxyPort}` + path, {
+        method: options.method, body: JSON.stringify(options.body),
+        headers: options.jwt ? { Authorization: `Bearer ${options.jwt}` } : {}
+      });
+      assert.equal(response.status, options.status);
+      return response.json();
+    },
+    owner, collaborator, outsider, email, createRecipient: login,
+    verifyReceipt: async ({ p_opaque_token }) => {
+      const { messages } = await (await fetch(mail + "/api/v1/messages")).json();
+      const [message] = messages.filter(row => row.To.some(to => to.Address === email));
+      assert.equal(messages.filter(row => row.To.some(to => to.Address === email)).length, 1);
+      const content = await (await fetch(mail + "/api/v1/message/" + message.ID)).json();
+      assert(content.Text.includes("#" + p_opaque_token));
+      assert(content.Text.includes("create a Kebab account"));
+    }
+  });
+  console.log("Client 101 loopback identity, real share RPC, SMTP delivery, one receipt and recipient-only claim passed.");
+}
+
+const mode = process.argv[2];
+if (mode === "--seed-visual") {
+  await seedVisual();
+} else if (mode === "--serve") {
+  const avatar = await readFile(process.argv[3]);
+  buildGateway(avatar).listen(proxyPort, "127.0.0.1", () => console.log(`Client 101 gateway at port ${proxyPort}`));
+} else {
+  await contract();
+}

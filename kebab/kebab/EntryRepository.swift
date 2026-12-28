@@ -11,9 +11,11 @@ final class EntryRepository {
         self.multiplayerEnabled = multiplayerEnabled
     }
 
+    private var readTable: String { multiplayerEnabled ? "multiplayer_entries_with_identity" : "entries" }
+
     private var columns: String {
         let base = "id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments"
-        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id" : base
+        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id,identity" : base
     }
 
     /// Returns entries belonging to `collectionId` ordered by when they were added to the collection.
@@ -31,7 +33,7 @@ final class EntryRepository {
     /// entry on a fresh install). RLS scopes this to the signed-in user.
     func fetchEntry(id: UUID) async throws -> Entry? {
         let entries: [Entry] = try await supabase
-            .from("entries")
+            .from(readTable)
             .select(columns)
             .eq("id", value: id)
             .limit(1)
@@ -72,7 +74,7 @@ final class EntryRepository {
         var cursor: Row?
         while true {
             try Task.checkCancellation()
-            let query = supabase.from("entries")
+            let query = supabase.from(readTable)
                 .select(columns, count: .exact)
                 .eq("root_id", value: rootId)
             if let cursor {

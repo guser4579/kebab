@@ -78,6 +78,10 @@ a {
   text-decoration: none;
 }
 
+a[hidden] {
+  display: none;
+}
+
 .primary {
   background: #f5f1ea;
   color: #171513;

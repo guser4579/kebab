@@ -21,6 +21,7 @@ final class ProfileStore: ObservableObject {
 
     @Published private(set) var displayName: String?
     @Published private(set) var avatarReference: String?
+    @Published private var hasLoadedIdentity = false
 
     private let repository: ProfileRepository
     private var userId: UUID?
@@ -39,6 +40,14 @@ final class ProfileStore: ObservableObject {
         repository = ProfileRepository(supabase: supabase)
     }
 
+    var entryProfile: OwnEntryProfile? {
+        guard hasLoadedIdentity, let userId else { return nil }
+        let fallback = "Member " + userId.uuidString.lowercased().prefix(6)
+        return OwnEntryProfile(userID: userId, person: .init(
+            name: displayName ?? fallback, avatar_path: avatarReference
+        ))
+    }
+
     func configure(userId: UUID, email: String?) {
         self.email = email
         guard self.userId != userId else { return }
@@ -47,9 +56,11 @@ final class ProfileStore: ObservableObject {
            let cached = try? JSONDecoder().decode(CachedProfile.self, from: data) {
             displayName = cached.displayName
             avatarReference = cached.avatarURL
+            hasLoadedIdentity = true
         } else {
             displayName = nil
             avatarReference = nil
+            hasLoadedIdentity = false
         }
         Task { await refresh() }
     }
@@ -58,10 +69,16 @@ final class ProfileStore: ObservableObject {
     /// copy keeps rendering, next open retries).
     func refresh() async {
         guard let userId else { return }
-        guard let profile = try? await repository.fetchProfile(userId: userId), self.userId == userId else { return }
-        displayName = profile.display_name
-        avatarReference = profile.avatar_url
-        persistCache()
+        do {
+            let profile = try await repository.fetchProfile(userId: userId)
+            guard self.userId == userId else { return }
+            displayName = profile?.display_name
+            avatarReference = profile?.avatar_url
+            hasLoadedIdentity = true
+            persistCache()
+        } catch {
+            if self.userId == userId { hasLoadedIdentity = true }
+        }
     }
 
     /// One staged avatar decision, applied together with the name on save.
@@ -106,6 +123,7 @@ final class ProfileStore: ObservableObject {
             guard self.userId == userId else { return false }
             displayName = newName
             avatarReference = newReference
+            hasLoadedIdentity = true
             persistCache()
 
             // The old object is unreferenced now (replaced or removed).

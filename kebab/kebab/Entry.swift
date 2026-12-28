@@ -108,6 +108,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
     /// Last accepted client mutation, used only for reconciliation/debugging.
     /// The authoritative idempotency receipt remains server-side.
     let last_mutation_id: UUID?
+    var identity: EntryIdentity?
     /// True for entries still in the local outbox (composed offline, not yet
     /// synced). Display-only — never encoded or sent to the server.
     var isPending: Bool = false
@@ -139,6 +140,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         deleted_at: Date? = nil,
         deleted_by: UUID? = nil,
         last_mutation_id: UUID? = nil,
+        identity: EntryIdentity? = nil,
         isPending: Bool = false,
         pendingFailed: Bool = false
     ) {
@@ -165,6 +167,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         self.deleted_at = deleted_at
         self.deleted_by = deleted_by
         self.last_mutation_id = last_mutation_id
+        self.identity = identity
         self.isPending = isPending
         self.pendingFailed = pendingFailed
     }
@@ -219,6 +222,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         case deleted_at
         case deleted_by
         case last_mutation_id = "mutation_id"
+        case identity
     }
 }
 
@@ -248,6 +252,7 @@ nonisolated extension Entry: Codable {
         deleted_at = try c.decodeIfPresent(Date.self, forKey: .deleted_at)
         deleted_by = try c.decodeIfPresent(UUID.self, forKey: .deleted_by)
         last_mutation_id = try c.decodeIfPresent(UUID.self, forKey: .last_mutation_id)
+        identity = try c.decodeIfPresent(EntryIdentity.self, forKey: .identity)
     }
 }
 
@@ -276,7 +281,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 
@@ -304,7 +310,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 
@@ -332,7 +339,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 
@@ -360,7 +368,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 
@@ -388,7 +397,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 
@@ -421,7 +431,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 
@@ -449,7 +460,8 @@ extension Entry {
             updated_at: updated_at,
             deleted_at: deleted_at,
             deleted_by: deleted_by,
-            last_mutation_id: last_mutation_id
+            last_mutation_id: last_mutation_id,
+            identity: identity
         )
     }
 }

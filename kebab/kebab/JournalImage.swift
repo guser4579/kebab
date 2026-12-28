@@ -51,22 +51,35 @@ struct JournalImageObject: Equatable {
         return URLSession(configuration: config)
     }()
 
-    func load(using client: SupabaseClient) async -> UIImage? {
-        guard AttachmentStorage(supabase: client).imageObject(path) == self else { return nil }
+    func load(using client: SupabaseClient, profileAvatar: Bool = false) async -> UIImage? {
+        guard let viewer = client.auth.currentSession?.user.id,
+              canLoad(using: client, viewer: viewer, profileAvatar: profileAvatar) else { return nil }
         if let cached = ImageCache.shared.object(forKey: cacheURL as NSURL) { return cached }
+        if profileAvatar, ImageLoadFailures.contains(cacheURL) { return nil }
         if let running = Self.loads[cacheURL] { return await running.value }
         let task = Task {
-            let image = await read(using: client)
-            if !Task.isCancelled { Self.loads[cacheURL] = nil }
+            let image = await read(using: client, viewer: viewer, profileAvatar: profileAvatar)
+            if !Task.isCancelled {
+                if profileAvatar, image == nil, canLoad(using: client, viewer: viewer, profileAvatar: true) {
+                    ImageLoadFailures.recordMiss(cacheURL, for: 15)
+                }
+                Self.loads[cacheURL] = nil
+            }
             return image
         }
         Self.loads[cacheURL] = task
         return await task.value
     }
 
-    private func read(using client: SupabaseClient) async -> UIImage? {
+    private func canLoad(using client: SupabaseClient, viewer: UUID, profileAvatar: Bool) -> Bool {
+        guard client.auth.currentSession?.user.id == viewer else { return false }
+        let storage = AttachmentStorage(supabase: client)
+        return (profileAvatar ? storage.profileAvatarObject(path) : storage.imageObject(path)) == self
+    }
+
+    private func read(using client: SupabaseClient, viewer: UUID, profileAvatar: Bool) async -> UIImage? {
         func current() -> Bool {
-            !Task.isCancelled && AttachmentStorage(supabase: client).imageObject(path) == self
+            !Task.isCancelled && canLoad(using: client, viewer: viewer, profileAvatar: profileAvatar)
         }
         let disk = await Task.detached(priority: .userInitiated) {
             (ImageDiskCache.read(for: cacheURL) ?? ImageDiskCache.read(for: legacyURL)).flatMap { ImageDecode.downsampled($0) }

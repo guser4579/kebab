@@ -1347,10 +1347,14 @@ struct MainAppView: View {
                     // Reminder truth is re-derived on every return: permission
                     // state, server records, and scheduling all reconcile.
                     Task { await reminderStore.refresh() }
+                    Task { await profileStore.refresh() }
                     // Foreground revalidation: silent; every warm scope keeps
                     // its position and applies its own arrival rule.
                     scopeCoordinator.revalidateAllWarm()
                 }
+            }
+            .onChange(of: profileStore.entryProfile) { old, new in
+                if old != nil, new != nil { scopeCoordinator.revalidateAllWarm() }
             }
             .entryPendingWarningAlert(id: $pendingWarningId, feedViewModel: feedViewModel)
             // Destructive confirmation describes what happens to the entries —
@@ -1391,6 +1395,7 @@ struct MainAppView: View {
             presentedSharedLink = sharedLink
             self.sharedLink = nil
         }
+        .environment(\.ownEntryProfile, profileStore.entryProfile)
         // Shared collections model for every screen in this stack (including
         // pushed destinations and overlays) — the Add-to-collection picker
         // renders instantly from it instead of refetching on every open.

@@ -149,6 +149,7 @@ struct AccountPageView: View {
                 Task { await profileStore.refresh() }
             } else {
                 isNameFocused = false
+                isPhotoDialogPresented = false
                 dismissToast()
             }
         }
@@ -169,14 +170,30 @@ struct AccountPageView: View {
                 nameText = name ?? ""
             }
         }
-        .confirmationDialog("", isPresented: $isPhotoDialogPresented) {
-            Button("Replace photo") {
-                isPhotosPickerPresented = true
+        .accessibilityHidden(isPhotoDialogPresented)
+        .overlay(alignment: .bottom) {
+            EntryPartialSheetOverlay(
+                presented: isPhotoDialogPresented, visible: isPhotoDialogPresented, dismiss: dismissPhotoActions
+            ) {
+                EntryPartialSheet(title: "Profile photo", onDismiss: dismissPhotoActions) {
+                    VStack(spacing: 0) {
+                        EntryPartialSheetRow(title: "Replace photo", action: {
+                            dismissPhotoActions()
+                            isPhotosPickerPresented = true
+                        }) { Icon("image-03") } trailing: { EmptyView() }
+                        EntryPartialSheetRow(title: "Remove photo", role: .destructive, action: {
+                            stageRemovePhoto()
+                            dismissPhotoActions()
+                        }) { Icon("trash-2") } trailing: { EmptyView() }
+                        EntryPartialSheetRow(title: "Cancel", role: .cancel, action: dismissPhotoActions) {
+                            Icon("close")
+                        } trailing: { EmptyView() }
+                        .padding(.top, Style.Spacing.x2)
+                    }
+                    .padding(.top, 12)
+                    .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+                }
             }
-            Button("Remove photo", role: .destructive) {
-                stageRemovePhoto()
-            }
-            Button("Cancel", role: .cancel) { }
         }
         .photosPicker(
             isPresented: $isPhotosPickerPresented,
@@ -317,10 +334,14 @@ struct AccountPageView: View {
     private func handleAvatarTap() {
         dismissToast()
         if effectiveHasPhoto {
-            isPhotoDialogPresented = true
+            withAnimation(.easeOut(duration: 0.25)) { isPhotoDialogPresented = true }
         } else {
             isPhotosPickerPresented = true
         }
+    }
+
+    private func dismissPhotoActions() {
+        withAnimation(.easeOut(duration: 0.25)) { isPhotoDialogPresented = false }
     }
 
     /// Stages the picked image locally — nothing uploads until Save.

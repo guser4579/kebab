@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Entry/comment action sheet in the app's standard contextual-sheet
 /// language (matching the Collections sheet): centered title, flat
-/// hairline-separated rows with leading icons, and the destructive action
+/// rows with leading icons, and the destructive action
 /// as a small centered pill rather than another row.
 struct EntryActionSheetView: View {
 
@@ -49,7 +49,6 @@ struct EntryActionSheetView: View {
 
                 if !isComment && entry.share_context_id == nil {
                     if let onRemindMe {
-                        hairline
                         actionRow(
                             title: "Remind me",
                             iconName: "clock-01",
@@ -58,7 +57,6 @@ struct EntryActionSheetView: View {
                     }
 
                     if let onMoveEntry {
-                        hairline
                         actionRow(
                             title: "Move entry",
                             iconName: "doub-arrows",
@@ -67,7 +65,6 @@ struct EntryActionSheetView: View {
                     }
 
                     if let onAddToCollection {
-                        hairline
                         actionRow(
                             title: "Add to collection",
                             iconName: "folder",
@@ -77,7 +74,6 @@ struct EntryActionSheetView: View {
                 }
 
                 if entry.share_context_id == nil {
-                    hairline
                     actionRow(
                         title: isComment
                             ? (entry.isContentHidden ? "Unhide comment" : "Hide comment")
@@ -96,7 +92,6 @@ struct EntryActionSheetView: View {
                     }
                 }
                 if let onLeaveShare {
-                    hairline
                     actionRow(title: "Leave shared entry", iconName: "logout-05") {
                         onLeaveShare()
                         onDismiss()
@@ -151,17 +146,6 @@ struct EntryActionSheetView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    // Symmetric 16pt insets: separators between rows never touch the screen
-    // edges (feed-post dividers stay full-bleed — they separate blocks,
-    // not rows).
-    private var hairline: some View {
-        Rectangle()
-            .fill(Style.Color.separator)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     // MARK: - Destructive section
