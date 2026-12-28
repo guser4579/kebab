@@ -1313,26 +1313,6 @@ struct MainAppView: View {
                     await scopeCoordinator.store(for: .all).revalidateNewest()
                 }
             }
-            .task(id: scenePhase == .active ? authViewModel.currentUserId : nil) {
-                guard scenePhase == .active,
-                      MultiplayerFeatureFlag.usesRealtimeInvalidation,
-                      feedViewModel.multiplayer != nil,
-                      let userID = authViewModel.currentUserId else { return }
-                await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) { signal in
-                    guard authViewModel.currentUserId == userID else { return }
-                    if case let .checklist(id) = signal {
-                        Task { await feedViewModel.sharedChecklist?.receiveSignal(for: id) }
-                        return
-                    }
-                    guard case let .general(subjectID) = signal else { return }
-                    multiplayerActivityRefreshRevision &+= 1
-                    Task {
-                        await refreshActivityBell()
-                        if let subjectID { await feedViewModel.refreshSharedEntry(subjectID, inPlace: true) }
-                    }
-                    scopeCoordinator.revalidateAllWarm()
-                }
-            }
             // Fully backing out of Search ends the session; the next open
             // starts at Recent Activity. (Entering results keeps Search
             // suspended — this fires only when Search itself pops.)
@@ -1396,6 +1376,30 @@ struct MainAppView: View {
                 }
             }
         }
+        }
+        // Keep the subscription alive while the navigation stack pushes
+        // entries, focused comments, and Activity over the feed.
+        .task(id: scenePhase == .active ? authViewModel.currentUserId : nil) {
+            guard scenePhase == .active,
+                  MultiplayerFeatureFlag.usesRealtimeInvalidation,
+                  feedViewModel.multiplayer != nil,
+                  let userID = authViewModel.currentUserId else { return }
+            await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) { signal in
+                guard authViewModel.currentUserId == userID else { return }
+                if case let .checklist(id) = signal {
+                    Task { await feedViewModel.sharedChecklist?.receiveSignal(for: id) }
+                    return
+                }
+                guard case let .general(subjectID) = signal else { return }
+                multiplayerActivityRefreshRevision &+= 1
+                Task {
+                    if let subjectID {
+                        await feedViewModel.refreshSharedEntry(subjectID, inPlace: true, fromRealtime: true)
+                    }
+                    await refreshActivityBell()
+                }
+                scopeCoordinator.revalidateAllWarm()
+            }
         }
         // Route from the stack so a copied link can present above a pushed thread.
         .sheet(item: $presentedSharedLink) { link in

@@ -18,6 +18,7 @@ struct EntryContentView: View {
     let commentCount: Int
     var showsEllipsis: Bool = true
     var showsEntryActions: Bool = true
+    var inHistory: Bool = false
     var showResurface: Bool = true
     /// The entry's reminder, when it has a scheduled one. Rendered as quiet
     /// metadata below the author line.
@@ -47,7 +48,7 @@ struct EntryContentView: View {
     }
 
     var body: some View {
-        EntryProfileRail(entry: entry, inThread: true) {
+        EntryProfileRail(entry: entry, inThread: inHistory) {
             VStack(alignment: .leading, spacing: 0) {
                 headerRow
 

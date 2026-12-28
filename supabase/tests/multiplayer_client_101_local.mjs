@@ -63,7 +63,7 @@ async function seedVisual(build = 101) {
     ? "Blake’s long comment\nAn equipment list should keep its replies attached, even when the body wraps over several lines at larger text sizes."
     : "Blake’s comment");
   const reply = await append(author, comment, "Avery’s nested reply");
-  if (build === 103) {
+  if (build >= 103) {
     const deep = await append(recipient, reply, "Blake’s third level reply");
     const deeper = await append(author, deep, "Avery’s fourth level reply");
     await append(recipient, deeper, "Blake’s fifth level reply");
@@ -222,7 +222,7 @@ async function contract() {
 
 const mode = process.argv[2];
 if (mode === "--seed-visual") {
-  const build = process.argv[3]?.match(/^--client-(10[1-3])$/)?.[1];
+  const build = process.argv[3]?.match(/^--client-(10[1-4])$/)?.[1];
   await seedVisual(build ? Number(build) : 101);
 } else if (mode === "--serve") {
   const avatar = await readFile(process.argv[3]);

@@ -15,13 +15,14 @@ struct CommentRowView: View {
     let comment: Entry
     var feedViewModel: FeedViewModel?
     var rootId: UUID?
+    var snapshot: FeedViewModel.LocalThread? = nil
     var subtreeCount: Int = 0
-    /// False for ancestor rows in the thread spine: their conversation is
-    /// already on screen, so the row carries no reply affordance, no
-    /// counter, and no navigation — content and the ellipsis menu only.
     var showsReplyAffordance: Bool = true
+    var inHistory = false
     var delivery: ReplyDelivery? = nil
     var onMoreTapped: (() -> Void)?
+    var onReplyTapped: (() -> Void)? = nil
+    var focusHighlightOpacity: Double = 0
 
     private var displayContent: String {
         if comment.isTombstone { return "Comment deleted" }
@@ -41,17 +42,13 @@ struct CommentRowView: View {
 
             ZStack(alignment: .leading) {
                 if delivery == nil, let feedViewModel, let rootId {
-                    NavigationLink(destination: CommentDetailView(
-                        comment: comment,
-                        rootId: rootId,
-                        feedViewModel: feedViewModel
-                    )) {
+                    NavigationLink(destination: detail(rootId: rootId, feedViewModel: feedViewModel)) {
                         Color.clear
                             .contentShape(Rectangle())
                     }
                 }
 
-                EntryProfileRail(entry: comment, inThread: true) {
+                EntryProfileRail(entry: comment, inThread: inHistory) {
                     VStack(alignment: .leading, spacing: 0) {
                         headerRow
 
@@ -67,10 +64,20 @@ struct CommentRowView: View {
                             actionRow
                         }
                     }
+                    .background {
+                        if onReplyTapped != nil {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(Style.Color.composerBackground)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(Style.Color.secondary.opacity(focusHighlightOpacity * 0.25))
+                                }
+                                .padding(-Style.Spacing.x2)
+                        }
+                    }
                 }
             }
-            .padding(.leading, ThreadRailGeometry.leading(depth: comment.depth))
-            .padding(.trailing, Style.Layout.entryContentPadding)
+            .padding(.horizontal, Style.Layout.entryContentPadding)
 
             Color.clear
                 .frame(height: 16)
@@ -131,11 +138,21 @@ struct CommentRowView: View {
 
     @ViewBuilder
     private var commentActionLink: some View {
-        if let feedViewModel, let rootId {
-            NavigationLink(destination: CommentDetailView(comment: comment, rootId: rootId, feedViewModel: feedViewModel)) {
+        if let onReplyTapped {
+            Button(action: onReplyTapped) {
+                EntryActionGlyph(icon: "message-circle", count: subtreeCount)
+            }
+            .commentAction(count: subtreeCount, label: "Add comment")
+            .disabled(comment.isTombstone)
+        } else if let feedViewModel, let rootId {
+            NavigationLink(destination: detail(rootId: rootId, feedViewModel: feedViewModel)) {
                 EntryActionGlyph(icon: "message-circle", count: subtreeCount)
             }
             .commentAction(count: subtreeCount, label: "Open comment")
         }
+    }
+
+    private func detail(rootId: UUID, feedViewModel: FeedViewModel) -> CommentDetailView {
+        CommentDetailView(comment: comment, rootId: rootId, feedViewModel: feedViewModel, snapshot: snapshot)
     }
 }

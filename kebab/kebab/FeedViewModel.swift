@@ -75,6 +75,7 @@ final class FeedViewModel: ObservableObject {
     struct LocalThread {
         let root: Entry?
         let comments: [Entry]
+        var data: ThreadData? = nil
         static let empty = LocalThread(root: nil, comments: [])
     }
 
@@ -1100,12 +1101,12 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
-    func refreshSharedEntry(_ id: UUID, inPlace: Bool = false) async {
+    func refreshSharedEntry(_ id: UUID, inPlace: Bool = false, fromRealtime: Bool = false) async {
         guard let row = await fetchEntry(id: id), row.share_context_id != nil else { return }
-        publishSharedEntry(row, inPlace: inPlace)
+        publishSharedEntry(row, inPlace: inPlace, fromRealtime: fromRealtime)
     }
 
-    private func publishSharedEntry(_ fetched: Entry, inPlace: Bool = true) {
+    private func publishSharedEntry(_ fetched: Entry, inPlace: Bool = true, fromRealtime: Bool = false) {
         let current = resolvedEntry(fetched)
         var row = fetched.withCommentCount(fetched.comment_count ?? current.comment_count)
         if fetched.collection_id == nil, current.collection_id != nil {
@@ -1114,6 +1115,11 @@ final class FeedViewModel: ObservableObject {
         }
         if let snapshot = sharedChecklist?.snapshot(for: row) { row = snapshot.merging(into: row) }
         guard row.revision >= (sharedRevisions[row.id] ?? 0), row.revision >= current.revision else { return }
+        if fromRealtime, sharedRevisions[row.id] != row.revision, let rootID = row.root_id, row.parent_id != nil {
+            // A fetch that started before the authorized reply patch can no
+            // longer replace it with an older snapshot.
+            threadStates[rootID, default: ThreadState()].revision += 1
+        }
         sharedRevisions[row.id] = row.revision
         if row.parent_id == nil {
             if inPlace { publishInPlacePatch(row) }
@@ -1488,9 +1494,14 @@ struct ThreadData {
     /// (the valid portion still renders), and a visited set makes a corrupt
     /// cycle terminate instead of looping.
     func ancestors(of id: UUID) -> [Entry] {
+        guard let entry = entryById[id] else { return [] }
+        return ancestors(of: entry)
+    }
+
+    func ancestors(of entry: Entry) -> [Entry] {
         var chain: [Entry] = []
-        var visited: Set<UUID> = [id]
-        var parentId = entryById[id]?.parent_id
+        var visited: Set<UUID> = [entry.id]
+        var parentId = entry.parent_id
         while let currentId = parentId,
               !visited.contains(currentId),
               let parent = entryById[currentId] {

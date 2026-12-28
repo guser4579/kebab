@@ -52,10 +52,6 @@ struct EntryDetailView: View {
     @State private var threadData: ThreadData?
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
-    /// Viewport and entry-content heights, measured so the comment empty
-    /// state can center itself in the space the comments would occupy.
-    @State private var scrollViewportHeight: CGFloat = 0
-    @State private var entryContentHeight: CGFloat = 0
     @State private var replySaveFailed = false
     /// Drives the arrival tint; nonzero only during the one-time animation.
     @State private var arrivalHighlightOpacity: Double = 0
@@ -85,19 +81,10 @@ struct EntryDetailView: View {
         _threadData = State(initialValue: seed.isEmpty ? nil : ThreadData(entries: seed))
     }
 
-    private var savedReplies: [Entry] {
-        feedViewModel.pendingReplies.filter { $0.root_id == displayedRootEntry.id && $0.parent_id == displayedRootEntry.id }
+    private var presentation: FocusedThread {
+        FocusedThread(rootID: displayedRootEntry.id, root: displayedRootEntry, focus: displayedRootEntry,
+                      data: threadData, pending: feedViewModel.pendingReplies)
     }
-
-    private var directChildren: [Entry] {
-        let children = threadData?.directChildren(of: displayedRootEntry.id) ?? []
-        guard !savedReplies.isEmpty else { return children }
-        // Until confirmation, the recovery row owns both the text and its retry action.
-        let savedIDs = Set(savedReplies.map(\.id))
-        return children.filter { !savedIDs.contains($0.id) }
-    }
-
-    private var replies: [Entry] { directChildren + savedReplies }
 
     private func showCommentMenu(_ comment: Entry) {
         activeEntryMenuEntry = comment
@@ -114,11 +101,6 @@ struct EntryDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         entryContentSection
-                            .onGeometryChange(for: CGFloat.self) {
-                                $0.size.height
-                            } action: {
-                                entryContentHeight = $0
-                            }
 
                         // The reminder's own words, kept where they are
                         // useful: below the entry, above the conversation.
@@ -131,36 +113,17 @@ struct EntryDetailView: View {
                             }
                         }
 
-                        if !replies.isEmpty {
-                            ThreadReplyList(
-                                replies: replies,
-                                pendingIDs: Set(savedReplies.map(\.id)),
-                                data: threadData,
-                                feedViewModel: feedViewModel,
-                                rootID: displayedRootEntry.id,
-                                onMoreTapped: showCommentMenu
-                            )
-                        } else if threadData != nil && savedReplies.isEmpty {
-                            // Gated on a resolved thread so the line never
-                            // flashes while comments are still loading.
-                            commentsEmptyState
-                                .frame(maxWidth: .infinity)
-                                .frame(height: max(
-                                    180,
-                                    scrollViewportHeight - entryContentHeight
-                                        - Style.Layout.feedBottomReserve
-                                ))
-                        }
+                        ThreadReplyList(
+                            presentation: presentation,
+                            snapshot: .init(root: displayedRootEntry, comments: threadEntries, data: threadData),
+                            feedViewModel: feedViewModel,
+                            rootID: displayedRootEntry.id,
+                            onMoreTapped: showCommentMenu
+                        )
                     }
-                    .threadConnectors(nodes: [displayedRootEntry.id] + replies.map(\.id))
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxWidth: .infinity)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: {
-                    scrollViewportHeight = $0
-                }
                 .onAppear {
                     // Orientation tint for Search arrivals: appears with the
                     // first frame, holds, fades once. Guarded so reappearing
@@ -467,15 +430,13 @@ struct EntryDetailView: View {
             }
         }
         .onReceive(feedViewModel.replyConfirmed) { reply in
-            guard reply.root_id == displayedRootEntry.id else { return }
-            setThread(threadEntries.filter { $0.id != reply.id } + [reply])
+            applyReply(reply)
         }
         .onReceive(feedViewModel.sharedEntryChanged) { row in
             if row.id == displayedRootEntry.id {
                 displayedRootEntry = row.withCommentCount(displayedRootEntry.comment_count)
-            }
-            else if threadEntries.contains(where: { $0.id == row.id }) {
-                setThread(threadEntries.map { $0.id == row.id ? row : $0 })
+            } else {
+                applyReply(row)
             }
         }
         .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
@@ -527,6 +488,11 @@ struct EntryDetailView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             isReminderSheetPresented = false
         }
+    }
+
+    private func applyReply(_ row: Entry) {
+        let updated = FocusedThread.mergingReply(row, into: threadEntries, rootID: displayedRootEntry.id)
+        if updated != threadEntries { setThread(updated) }
     }
 
     private func setThread(_ entries: [Entry]) {
@@ -634,29 +600,9 @@ struct EntryDetailView: View {
     // MARK: - Content
 
     private var entryContentSection: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                Color.clear
-                    .frame(height: 16)
-
-                entryContent
-
-                Color.clear
-                    .frame(height: 16)
-            }
-            // Search-arrival orientation tint: same token, weight and timing
-            // as the comment anchor's. Zero except during the one-time run.
+        entryContent
+            .padding(.vertical, Style.Spacing.x4)
             .background(Style.Color.composerBackground.opacity(arrivalHighlightOpacity))
-
-            bottomSeparator.opacity(replies.isEmpty ? 1 : 0)
-        }
-    }
-
-    private var bottomSeparator: some View {
-        Rectangle()
-            .fill(Style.Color.separator)
-            .frame(height: 1)
-            .frame(maxWidth: .infinity)
     }
 
     // Shared presentation with the thread spine in CommentDetailView; this
@@ -694,27 +640,4 @@ struct EntryDetailView: View {
         }
     }
 
-    /// Quiet functional empty state for the thread: one line in the same
-    /// voice as the collection empty state, plus two whisper glyphs from the
-    /// All field's language — atmosphere at trace level, nothing that reads
-    /// as content or control. The composer below remains the action.
-    private var commentsEmptyState: some View {
-        Text("Add comments here.")
-            .font(Style.Typography.meta())
-            .foregroundColor(Style.Color.secondary)
-            .overlay {
-                Text("·")
-                    .font(Style.Typography.mono(size: 12))
-                    .foregroundColor(Style.Color.secondary)
-                    .opacity(0.35)
-                    .offset(x: -84, y: -20)
-                Text("+")
-                    .font(Style.Typography.mono(size: 11))
-                    .foregroundColor(Style.Color.secondary)
-                    .opacity(0.3)
-                    .offset(x: 80, y: 18)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Add comments here.")
-    }
 }

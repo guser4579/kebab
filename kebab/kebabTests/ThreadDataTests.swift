@@ -64,8 +64,8 @@ struct ThreadDataTests {
     /// settable to nonsense in some tests — ancestry must never consult it.
     private static func comment(
         id: UUID,
-        parentId: UUID,
-        rootId: UUID,
+        parentId: UUID?,
+        rootId: UUID?,
         depth: Int = 0,
         minutesAgo: Double = 0
     ) -> Entry {
@@ -138,6 +138,62 @@ struct ThreadDataTests {
     }
 
     // MARK: - Ancestry
+
+    @Test("Root and successive focuses show only their direct children")
+    func focusedLevels() {
+        let (rootID, rows) = Self.chain(depth: 5)
+        let root = Self.comment(id: rootID, parentId: nil, rootId: nil)
+        let sibling = Self.comment(id: UUID(), parentId: rootID, rootId: rootID)
+        let nestedSibling = Self.comment(id: UUID(), parentId: rows[0].id, rootId: rootID)
+        let data = ThreadData(entries: rows + [sibling, nestedSibling])
+
+        let rootView = FocusedThread(rootID: rootID, root: root, focus: root, data: data, pending: [])
+        #expect(rootView.historyNodes == [rootID])
+        #expect(rootView.replies == [rows[0], sibling])
+
+        let parent = FocusedThread(rootID: rootID, root: root, focus: rows[0], data: data, pending: [])
+        #expect(parent.historyNodes == [rootID, rows[0].id])
+        #expect(parent.replies == [rows[1], nestedSibling])
+
+        let child = FocusedThread(rootID: rootID, root: root, focus: rows[1], data: data, pending: [])
+        #expect(child.historyNodes == [rootID, rows[0].id, rows[1].id])
+        #expect(child.replies == [rows[2]])
+
+        let deepest = FocusedThread(rootID: rootID, root: root, focus: rows[4], data: data, pending: [])
+        #expect(deepest.historyNodes == [rootID] + rows.map(\.id))
+        #expect(deepest.replies.isEmpty)
+    }
+
+    @Test("A route with a missing parent never draws across the gap in history")
+    func focusWithPartialCache() {
+        let (rootID, rows) = Self.chain(depth: 4)
+        let root = Self.comment(id: rootID, parentId: nil, rootId: nil)
+        let partial = ThreadData(entries: [rows[0], rows[2]])
+        let focus = FocusedThread(rootID: rootID, root: root, focus: rows[3], data: partial, pending: [])
+        #expect(focus.ancestors == [rows[2]])
+        #expect(focus.historyNodes == [rows[2].id, rows[3].id])
+    }
+
+    @Test("Realtime and outbox confirmation merge once into the applicable reply list")
+    func incomingReply() {
+        let (rootID, rows) = Self.chain(depth: 3)
+        let incoming = Self.comment(id: UUID(), parentId: rows[0].id, rootId: rootID)
+            .withContent("New reply", revision: 2)
+        let stale = incoming.withContent("Older response", revision: 1)
+        let received = FocusedThread.mergingReply(incoming, into: rows, rootID: rootID)
+        #expect(received == rows + [incoming])
+        #expect(FocusedThread.mergingReply(stale, into: received, rootID: rootID) == received)
+        #expect(FocusedThread.mergingReply(incoming, into: received, rootID: rootID) == received)
+        #expect(FocusedThread.mergingReply(incoming, into: [], rootID: UUID()).isEmpty)
+
+        let data = ThreadData(entries: received)
+        let parent = FocusedThread(rootID: rootID, root: nil, focus: rows[0], data: data, pending: [incoming])
+        let child = FocusedThread(rootID: rootID, root: nil, focus: rows[1], data: data, pending: [incoming])
+        #expect(parent.replies == [rows[1], incoming])
+        #expect(parent.pendingIDs == [incoming.id])
+        #expect(child.replies == [rows[2]])
+        #expect(child.pendingIDs.isEmpty)
+    }
 
     @Test func directChildOfRootHasNoAncestors() {
         let (_, entries) = Self.chain(depth: 1)

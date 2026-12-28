@@ -9,42 +9,27 @@ struct ThreadAvatarAnchors: PreferenceKey {
 }
 
 enum ThreadRailGeometry {
-    /// Top-level replies share the entry's column. Deeper replies step in
-    /// without letting long ancestor chains use up the reading width.
-    static func leading(depth: Int) -> CGFloat {
-        let level = max(1, min(depth, 4)) - 1
-        return Style.Layout.entryContentPadding + CGFloat(level) * Style.Spacing.x4
-    }
-
     static func connector(from parent: CGRect, to child: CGRect) -> Path {
+        // The inset accounts for the stroke cap at either avatar edge.
         let start = CGPoint(x: parent.midX, y: parent.maxY + 0.5)
         let end = CGPoint(x: child.midX, y: child.minY - 0.5)
-        let gap = end.y - start.y
-        guard gap > 0, !parent.isEmpty, !child.isEmpty else { return Path() }
+        guard end.y > start.y, !parent.isEmpty, !child.isEmpty else { return Path() }
 
         var path = Path()
         path.move(to: start)
-        let offset = end.x - start.x
-        if offset != 0 {
-            let direction: CGFloat = offset > 0 ? 1 : -1
-            let radius = min(5, abs(offset) / 2, gap / 4)
-            let turn = end.y - min(10, gap / 2)
-            path.addLine(to: CGPoint(x: start.x, y: turn - radius))
-            path.addQuadCurve(to: CGPoint(x: start.x + direction * radius, y: turn),
-                              control: CGPoint(x: start.x, y: turn))
-            path.addLine(to: CGPoint(x: end.x - direction * radius, y: turn))
-            path.addQuadCurve(to: CGPoint(x: end.x, y: turn + radius),
-                              control: CGPoint(x: end.x, y: turn))
-        }
         path.addLine(to: end)
         return path
+    }
+
+    static func needsFocusReveal(contextHeight: CGFloat, viewportHeight: CGFloat) -> Bool {
+        viewportHeight > 0 && contextHeight > viewportHeight * 0.5
     }
 }
 
 extension View {
-    /// Resolve both ends in the scroll content's coordinate space. Paths
-    /// follow every layout pass, including when an outbox row is confirmed.
-    func threadConnectors(nodes: [UUID]) -> some View {
+    /// Only the ancestor path participates. The replies section sits outside
+    /// this overlay and its sibling avatars can never become connector ends.
+    func threadHistoryConnectors(nodes: [UUID]) -> some View {
         overlayPreferenceValue(ThreadAvatarAnchors.self) { anchors in
             GeometryReader { geometry in
                 Path { path in

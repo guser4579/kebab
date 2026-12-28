@@ -9,6 +9,7 @@ import { runClient102 } from "./multiplayer_client_102_test.mjs";
 import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
 import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
+import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -292,9 +293,7 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
   };
 }
 
-let passed = false;
-try {
-  await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
+async function runHostedContract() {
   stage = "four-account sharing, replies, activity, references, retries and visibility";
   const { author, recipient, outsider, onboarded, root } = await runMultiplayerContract({
     request, signIn, verifyProjections: true, verifyMedia,
@@ -448,6 +447,17 @@ try {
   assert(!oldSignedURL.ok, "queued media bytes survived the cleanup worker");
   console.log(`Hosted contract passed with ${accounts.length} isolated accounts, including ${checkRealtime ? "Realtime and " : ""}private media.`);
   console.log("Legacy private entry CRUD and collaborator preservation during account retirement passed.");
+}
+
+let passed = false;
+try {
+  await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
+  if (process.argv.includes("--native-focus")) {
+    stage = "native focused thread and realtime reply";
+    await runHostedFocus({ request, signIn, observeShare, origin, publishable: keys.publishable });
+  } else {
+    await runHostedContract();
+  }
   passed = true;
 } catch (error) {
   const message = error instanceof Error ? error.message : "";

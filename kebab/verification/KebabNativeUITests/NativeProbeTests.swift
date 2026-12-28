@@ -751,7 +751,7 @@ final class NativeProbeTests: XCTestCase {
         let second = app.staticTexts["Avery’s nested reply"]
         let first = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Blake’s long comment")).firstMatch
         XCTAssertTrue(second.waitForExistence(timeout: 8))
-        XCTAssertGreaterThan(second.frame.minX, first.frame.minX + 10)
+        XCTAssertEqual(second.frame.minX, first.frame.minX, accuracy: 1)
         scrollToBody(second)
         capture("103-nested-rail")
         let nestedSibling = app.staticTexts["Blake’s nested sibling"]
@@ -858,6 +858,248 @@ final class NativeProbeTests: XCTestCase {
         capture("103-narrow-large-media")
         scrollToBody(app.staticTexts["A reply to the private photo"])
         capture("103-narrow-large-child")
+    }
+
+    func testClient104FocusedPathAndBack() throws {
+        try setVisual103("avatars/fail", port: 55560)
+        defer { try? setVisual103("avatars/normal", port: 55560) }
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104")
+        let shared = app.staticTexts["Build 104 shared checklist"]
+        let child = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Blake’s long comment")).firstMatch
+        let sibling = app.staticTexts["Avery’s top-level sibling"]
+        let grandchild = app.staticTexts["Avery’s nested reply"]
+        let nestedSibling = app.staticTexts["Blake’s nested sibling"]
+        let third = app.staticTexts["Blake’s third level reply"]
+        let heading = app.staticTexts["thread-replies-heading"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 8))
+        tap(shared)
+        XCTAssertTrue(sibling.waitForExistence(timeout: 8))
+        XCTAssertTrue(heading.exists)
+        XCTAssertFalse(grandchild.exists)
+        XCTAssertLessThan(heading.frame.midY, child.frame.midY)
+        XCTAssertEqual(child.frame.minX, sibling.frame.minX, accuracy: 1)
+        capture("104-root-with-direct-replies")
+        tap(commentAction("Open comment", value: "5 comments"))
+        XCTAssertTrue(nestedSibling.waitForExistence(timeout: 8))
+        XCTAssertTrue(shared.exists)
+        XCTAssertFalse(sibling.exists)
+        XCTAssertFalse(third.exists)
+        XCTAssertLessThan(child.frame.midY, heading.frame.midY)
+        XCTAssertLessThan(heading.frame.midY, grandchild.frame.midY)
+        XCTAssertEqual(child.frame.minX, grandchild.frame.minX, accuracy: 1)
+        let focusedY = child.frame.minY
+        capture("104-child-initials")
+
+        try setVisual103("avatars/normal", port: 55560)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        tap(shared)
+        tap(commentAction("Open comment", value: "5 comments"))
+        XCTAssertTrue(grandchild.waitForExistence(timeout: 8))
+        XCTAssertEqual(child.frame.minY, focusedY, accuracy: 1)
+        capture("104-child-mixed-avatars")
+
+        let grandchildAction = commentAction("Open comment", value: "3 comments")
+        scrollToBody(grandchildAction)
+        let previousPosition = child.frame.minY
+        tap(grandchildAction)
+        XCTAssertTrue(third.waitForExistence(timeout: 8))
+        XCTAssertTrue(child.exists)
+        XCTAssertFalse(nestedSibling.exists)
+        XCTAssertLessThan(grandchild.frame.midY, heading.frame.midY)
+        XCTAssertLessThan(heading.frame.midY, third.frame.midY)
+        XCTAssertEqual(grandchild.frame.minX, third.frame.minX, accuracy: 1)
+        capture("104-grandchild-focus")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(nestedSibling.waitForExistence(timeout: 8))
+        XCTAssertEqual(child.frame.minY, previousPosition, accuracy: 3)
+        XCTAssertFalse(third.exists)
+        capture("104-previous-focus-restored")
+    }
+
+    func testClient104OfflineReplyToSelectedComment() throws {
+        defer { try? setVisual103("network/up", port: 55560) }
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104")
+        let root = app.staticTexts["Build 104 shared checklist"]
+        let selected = app.staticTexts["Avery’s top-level sibling"]
+        let heading = app.staticTexts["thread-replies-heading"]
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+        tap(root)
+        scrollToBody(selected)
+        tap(selected)
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 8))
+        try setVisual103("network/down", port: 55560)
+        tap(commentAction("Add comment"))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        let content = "Offline focused reply " + UUID().uuidString.prefix(6)
+        app.textViews.firstMatch.typeText(String(content))
+        tap(app.buttons["Send comment"])
+        let draft = app.staticTexts[String(content)]
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Saved on this device"].waitForExistence(timeout: 12))
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.31))
+            let finish = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.89))
+            start.press(forDuration: 0.05, thenDragTo: finish, withVelocity: .slow, thenHoldForDuration: 0.1)
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        }
+        scrollToBody(draft)
+        XCTAssertLessThan(heading.frame.midY, draft.frame.midY)
+        let column = draft.frame.minX
+        capture("104-offline-focused-reply")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Build 104 initials post"].waitForExistence(timeout: 12))
+        XCTAssertFalse(root.exists)
+        try setVisual103("network/up", port: 55560)
+        XCTAssertTrue(root.waitForExistence(timeout: 25))
+        tap(root)
+        XCTAssertTrue(selected.waitForExistence(timeout: 8))
+        XCTAssertFalse(draft.exists)
+        scrollToBody(selected)
+        tap(selected)
+        scrollToBody(draft, timeout: 15)
+        XCTAssertEqual(draft.frame.minX, column, accuracy: 1)
+        XCTAssertLessThan(heading.frame.midY, draft.frame.midY)
+        XCTAssertTrue(app.staticTexts["Saved on this device"].waitForNonExistence(timeout: 12))
+        XCTAssertEqual(app.staticTexts.matching(identifier: String(content)).count, 1)
+        capture("104-confirmed-focused-reply")
+    }
+
+    func testClient104ChecklistKeepsTheFocusInPlace() throws {
+        defer { try? setVisual103("checklists/normal", port: 55560) }
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104")
+        let root = app.staticTexts["Build 104 shared checklist"]
+        XCTAssertTrue(root.waitForExistence(timeout: 8))
+        tap(root)
+        let action = commentAction("Open comment", value: "5 comments")
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        tap(action)
+        let heading = app.staticTexts["thread-replies-heading"]
+        let focus = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Blake’s long comment")).firstMatch
+        let water = app.buttons["Water"].firstMatch
+        XCTAssertTrue(water.waitForExistence(timeout: 8))
+        let before = try visual103(port: 55560)
+        let headingY = heading.frame.minY
+        let focusY = focus.frame.minY
+        let desired = (water.value as? String) == "Checked" ? "Unchecked" : "Checked"
+
+        try setVisual103("checklists/delay", port: 55560)
+        tap(water)
+        waitFor(water, value: desired)
+        XCTAssertEqual(try visual103(port: 55560)["checklistReceipts"], before["checklistReceipts"])
+        XCTAssertEqual(focus.frame.minY, focusY, accuracy: 1)
+        let receipt = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? self.visual103(port: 55560)["checklistReceipts"]) != before["checklistReceipts"]
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [receipt], timeout: 10), .completed)
+        XCTAssertEqual(try visual103(port: 55560)["entryReads"], before["entryReads"])
+        XCTAssertEqual(heading.frame.minY, headingY, accuracy: 1)
+        XCTAssertTrue(commentAction("Add comment", value: "5 comments").exists)
+        capture("104-checklist-in-stable-history")
+
+        for title in ["Avery’s nested reply", "Blake’s third level reply",
+                      "Avery’s fourth level reply", "Blake’s fifth level reply"] {
+            let next = app.staticTexts[title]
+            scrollToBody(next)
+            tap(next)
+            XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            XCTAssertLessThan(next.frame.midY, heading.frame.midY)
+        }
+        XCTAssertTrue(app.staticTexts["No replies yet"].exists)
+        XCTAssertTrue(app.staticTexts["Avery’s nested reply"].exists)
+        XCTAssertFalse(app.staticTexts["Blake’s nested sibling"].exists)
+        capture("104-fifth-level-focus")
+        app.swipeDown(velocity: .fast)
+        capture("104-deep-ancestor-history")
+    }
+
+    func testClient104NarrowHistoryAndMedia() throws {
+        try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
+        let reminder = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Reminder,")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        let standalone = app.staticTexts["Build 104 personal post"]
+        tap(standalone)
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 8))
+        XCTAssertTrue(reminder.exists)
+        capture("104-narrow-root-reminder")
+        tap(app.buttons["Back"].firstMatch)
+
+        let media = app.staticTexts["Build 104 media context"]
+        scrollToBody(media)
+        tap(media)
+        let child = app.staticTexts["A reply to the private photo"]
+        let heading = app.staticTexts["thread-replies-heading"]
+        scrollToBody(child)
+        XCTAssertLessThan(heading.frame.midY, child.frame.midY)
+        capture("104-narrow-media-replies")
+        tap(child)
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 8))
+        XCTAssertTrue(media.exists)
+        XCTAssertLessThan(child.frame.midY, heading.frame.midY)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            heading.frame.midY < self.app.frame.maxY - 66
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 5), .completed)
+        capture("104-narrow-focused-media")
+        app.swipeDown(velocity: .slow)
+        capture("104-narrow-media-history")
+    }
+
+    func testHostedClient104RealtimeInFocusedReplies() throws {
+        continueAfterFailure = false
+        let fixture = URL(string: "http://127.0.0.1:55564")!
+        let session = try JSONDecoder().decode(FocusSession.self, from: Data(contentsOf: fixture.appendingPathComponent("session")))
+        func signal(_ path: String) async throws {
+            var request = URLRequest(url: fixture.appendingPathComponent(path), timeoutInterval: 15)
+            request.httpMethod = "POST"
+            let (_, reply) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((reply as? HTTPURLResponse)?.statusCode, 200)
+        }
+
+        app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+        app.launchArguments = ["-multiplayer_v1", "YES", "-multiplayer_production_qa", "YES",
+                               "-multiplayer_realtime_v1", "YES", "-kebab.appearance", "dark"]
+        app.launchEnvironment = [
+            "KEBAB_MULTIPLAYER_SUPABASE_URL": session.origin,
+            "KEBAB_MULTIPLAYER_SUPABASE_KEY": session.publishable,
+            "KEBAB_MULTIPLAYER_QA_EMAIL": session.email,
+            "KEBAB_MULTIPLAYER_QA_OTP": session.otp
+        ]
+        app.launch()
+        let root = app.staticTexts["Hosted focused-thread fixture"]
+        XCTAssertTrue(root.waitForExistence(timeout: 30))
+        tap(root)
+        let selected = app.staticTexts["A comment to focus"]
+        XCTAssertTrue(selected.waitForExistence(timeout: 10))
+        tap(selected)
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 6))
+        let reply = app.staticTexts["A reply delivered live"]
+        let heading = app.staticTexts["thread-replies-heading"]
+        let y = heading.frame.minY
+        let sent = expectation(description: "Second account posted a reply")
+        Task { do { try await signal("reply"); sent.fulfill() } catch { XCTFail("Fixture reply request failed") } }
+        wait(for: [sent], timeout: 20)
+        let posted = ContinuousClock.now
+        XCTAssertTrue(reply.waitForExistence(timeout: 6))
+        XCTAssertLessThan(posted.duration(to: .now), .seconds(7))
+        XCTAssertEqual(heading.frame.minY, y, accuracy: 1)
+        XCTAssertLessThan(heading.frame.midY, reply.frame.midY)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "A reply delivered live").count, 1)
+        capture("104-hosted-realtime-focused-reply")
+        let done = expectation(description: "Retire hosted fixtures")
+        Task { do { try await signal("finish"); done.fulfill() } catch { XCTFail("Fixture cleanup signal failed") } }
+        wait(for: [done], timeout: 10)
+    }
+
+    private struct FocusSession: Decodable {
+        let email: String
+        let otp: String
+        let origin: String
+        let publishable: String
     }
 
     private func setVisual103(_ action: String, port: Int) throws {

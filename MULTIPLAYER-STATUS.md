@@ -9,6 +9,51 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 104
+
+Branch `codex/multiplayer-104` starts at
+`a7d14267bf325b9725e2cc43156aa5ea3193dfd4`.
+
+- Opening an entry shows the root and a separate list of its direct
+  replies. Opening a comment shows the root, that comment's ancestor path,
+  and the focused comment. A divider and Replies heading introduce only
+  the focused comment's direct children. Deeper replies open another
+  focus with the standard back navigation.
+- The history draws muted vertical segments from the measured bottom of
+  one avatar to the measured top of the next. The rail ends at the
+  focused avatar and stays within the history section. All authors use
+  the same avatar size, padding, and alignment, including pending replies.
+  The focus surface sits behind the text and controls, with the avatar lane
+  on the conversation background.
+- A new focus starts from the previous screen's authorized snapshot where
+  available. Short history stays visible on arrival. Tall history gets
+  an initial reveal of the focus, and subsequent updates retain the
+  reader's scroll position. A missing ancestor leaves a break in the rail.
+- The Realtime subscription stays active across navigation pushes.
+  Signals still lead to authorized reads. A returned reply
+  merges into the matching thread by ID and revision. That patch is
+  visible immediately, with a fresh snapshot to reconcile the thread.
+  The outbox keeps the original parent and still deduplicates on confirmation.
+
+The written Threads anatomy brief and Kebab's checked-in design guides
+supplied the visual direction. The attachment contained the brief only.
+This pass required no hosted schema, function, or configuration changes.
+
+### Client 104 verification
+
+Native tests covered the root and direct replies, selecting a child and
+grandchild, and returning to the previous focus at the same scroll position.
+Light and dark captures include media, reminder metadata, initials and
+photos, and Accessibility Large on iPhone SE. A reply saved offline
+restored under its selected parent after reconnect and appeared once.
+
+A hosted native run verified a second account's reply in the focused
+Replies section before the polling interval. The intended recipient
+received the Postgres Changes signal and the outsider received none.
+All three synthetic hosted accounts were retired after the run. The
+existing local invitation, checklist, resurface, and avatar contracts
+also passed.
+
 ## Client 103
 
 Branch `codex/multiplayer-103` starts at

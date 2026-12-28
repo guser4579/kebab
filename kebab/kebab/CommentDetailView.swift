@@ -22,6 +22,7 @@ struct CommentDetailView: View {
     // signals; thread mutations mark the search corpus stale.
     @EnvironmentObject private var recentActivityStore: RecentActivityStore
     @EnvironmentObject private var noticeCenter: TransientNoticeCenter
+    @EnvironmentObject private var reminderStore: ReminderStore
 
     @State private var didRecordOpen = false
     @State private var displayedComment: Entry
@@ -36,17 +37,14 @@ struct CommentDetailView: View {
     /// rebuilt from it in the same beat.
     @State private var threadEntries: [Entry] = []
     @State private var threadData: ThreadData?
-    /// The comment chain above the anchor, root-ward first — derived in
-    /// `setThread` (never during body evaluation) from `parent_id` truth.
-    @State private var spineAncestors: [Entry] = []
-    /// The root Entry rendered at the top of the spine. Resolved from warm
-    /// feed truth (falling back to the corpus mirror) each time the thread
-    /// is set; nil (unresolvable) simply omits the root section.
-    @State private var spineRoot: Entry?
-    /// The screen positions itself at the anchor exactly once, when the
-    /// thread first materializes. After that the user owns scroll position —
-    /// reappearances, refetches, and mutations never re-anchor.
-    @State private var hasPerformedInitialScroll = false
+    @State private var contextRoot: Entry?
+    @State private var reminderSheetEntry: Entry?
+    @State private var isReminderSheetVisible = false
+    @State private var resolvedMissingRoot = false
+    @State private var focusTop: CGFloat?
+    @State private var viewportHeight: CGFloat = 0
+    @State private var hasPositionedFocus = false
+    @Namespace private var threadContentSpace
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
@@ -55,52 +53,34 @@ struct CommentDetailView: View {
     /// guard as the landing scroll so it can never replay.
     @State private var anchorHighlightOpacity: Double = 0
 
+    nonisolated private struct FocusMeasurement: Equatable, Sendable {
+        let top: CGFloat
+        let historyReady: Bool
+    }
+
     init(
         comment: Entry,
         rootId: UUID,
         feedViewModel: FeedViewModel,
-        highlightAnchorOnArrival: Bool = false
+        highlightAnchorOnArrival: Bool = false,
+        snapshot: FeedViewModel.LocalThread? = nil
     ) {
         self.comment = comment
         self.rootId = rootId
         self.feedViewModel = feedViewModel
         self.highlightAnchorOnArrival = highlightAnchorOnArrival
         _displayedComment = State(initialValue: comment)
-        // The whole spine is derived here, before the first frame: ancestry,
-        // root, children and every rail/node state settle together instead of
-        // arriving across separate render passes. Source is purely local (warm
-        // scopes + on-device corpus); the fetch below only reconciles.
-        let local = feedViewModel.localThread(rootId: rootId)
-        let seed = local.comments
-        _threadEntries = State(initialValue: seed)
-        if seed.isEmpty {
-            _threadData = State(initialValue: nil)
-            _spineAncestors = State(initialValue: [])
-            _spineRoot = State(initialValue: nil)
-        } else {
-            let data = ThreadData(entries: seed)
-            _threadData = State(initialValue: data)
-            _spineAncestors = State(initialValue: data.ancestors(of: comment.id))
-            _spineRoot = State(initialValue: local.root)
-        }
+        // Confirmed rows from the previous focus are already authorized
+        // and let the new screen present its history on the first frame.
+        let local = snapshot ?? feedViewModel.localThread(rootId: rootId)
+        _threadEntries = State(initialValue: local.comments)
+        _threadData = State(initialValue: local.data ?? (local.comments.isEmpty ? nil : ThreadData(entries: local.comments)))
+        _contextRoot = State(initialValue: local.root)
     }
 
-    private var savedReplies: [Entry] {
-        feedViewModel.pendingReplies.filter { $0.root_id == rootId && $0.parent_id == displayedComment.id }
-    }
-
-    private var directChildren: [Entry] {
-        let children = threadData?.directChildren(of: displayedComment.id) ?? []
-        guard !savedReplies.isEmpty else { return children }
-        // Until confirmation, the recovery row owns both the text and its retry action.
-        let savedIDs = Set(savedReplies.map(\.id))
-        return children.filter { !savedIDs.contains($0.id) }
-    }
-
-    private var replies: [Entry] { directChildren + savedReplies }
-
-    private var conversationNodes: [UUID] {
-        [spineRoot?.id].compactMap { $0 } + spineAncestors.map(\.id) + [displayedComment.id] + replies.map(\.id)
+    private var presentation: FocusedThread {
+        FocusedThread(rootID: rootId, root: contextRoot, focus: displayedComment,
+                      data: threadData, pending: feedViewModel.pendingReplies)
     }
 
     private func showCommentMenu(_ comment: Entry) {
@@ -110,67 +90,67 @@ struct CommentDetailView: View {
         }
     }
 
-    private var rootCommentDisplayContent: String {
-        if displayedComment.isTombstone { return "Comment deleted" }
-        if displayedComment.isContentHidden {
-            return displayedComment.content.map { char in
-                char.isWhitespace ? char : "*"
-            }.map(String.init).joined()
-        } else {
-            return displayedComment.content
-        }
-    }
-
     var body: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
-                commentDetailHeader
+                DetailHeaderBar(title: "Comment", onBack: { dismiss() })
 
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            if let root = spineRoot {
-                                spineRootSection(root)
+                            let thread = presentation
+                            let historyReady = threadData != nil && (contextRoot != nil || resolvedMissingRoot)
+                            VStack(alignment: .leading, spacing: 0) {
+                                if let root = contextRoot {
+                                    rootContext(root)
+                                }
+
+                                ForEach(thread.ancestors) { ancestor in
+                                    CommentRowView(
+                                        comment: ancestor,
+                                        feedViewModel: feedViewModel,
+                                        showsReplyAffordance: false,
+                                        inHistory: true,
+                                        onMoreTapped: { showCommentMenu(ancestor) }
+                                    )
+                                }
+
+                                focusedComment
+                                    .id(displayedComment.id)
+                                    .onGeometryChange(for: FocusMeasurement.self) {
+                                        FocusMeasurement(top: $0.frame(in: .named(threadContentSpace)).minY,
+                                                         historyReady: historyReady)
+                                    } action: {
+                                        focusTop = $0.historyReady ? $0.top : nil
+                                        positionInitialFocus(proxy)
+                                    }
                             }
-
-                            conversationLeadIn
-
-                            commentContentSection
-                                .id(displayedComment.id)
+                            .threadHistoryConnectors(nodes: thread.historyNodes)
 
                             ThreadReplyList(
-                                replies: replies,
-                                pendingIDs: Set(savedReplies.map(\.id)),
-                                data: threadData,
+                                presentation: thread,
+                                snapshot: .init(root: contextRoot, comments: threadEntries, data: threadData),
                                 feedViewModel: feedViewModel,
                                 rootID: rootId,
                                 onMoreTapped: showCommentMenu
                             )
                         }
-                        .threadConnectors(nodes: conversationNodes)
+                        .coordinateSpace(name: threadContentSpace)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .frame(maxWidth: .infinity)
-                    .onAppear {
-                        // Reappearing with a dead anchor (an ancestor's
-                        // cascade delete happened above this screen in the
-                        // stack): pop to the nearest surviving context —
-                        // never render a ghost.
-                        if feedViewModel.isEntryDeleted(displayedComment.id) {
-                            dismiss()
-                            return
-                        }
-                        // Seed the thread synchronously from the on-device
-                        // mirror so the spine exists in the first rendered
-                        // hierarchy — ancestors never hydrate in later, and
-                        // the screen works offline. The network reload below
-                        // reconciles behind it.
-                        // No seeding here: init already built the spine from
-                        // local state, so the first frame is the settled one.
-                        performInitialScrollIfReady(proxy)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        viewportHeight = $0
+                        positionInitialFocus(proxy)
                     }
-                    .onChange(of: threadData == nil) {
-                        performInitialScrollIfReady(proxy)
+                    .onScrollPhaseChange { _, phase in
+                        if phase == .interacting {
+                            hasPositionedFocus = true
+                        }
+                    }
+                    .onAppear {
+                        if feedViewModel.isEntryDeleted(displayedComment.id) { dismiss() }
+                        positionInitialFocus(proxy)
                     }
                     .background(Style.Color.background)
                     .foregroundColor(Style.Color.primaryText)
@@ -195,7 +175,7 @@ struct CommentDetailView: View {
                 .disabled(displayedComment.isTombstone)
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil)
             }
-            .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil)
+            .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil || reminderSheetEntry != nil)
             .overlay(alignment: .bottom) {
                 if activeEntryMenuEntry != nil {
                     ZStack(alignment: .bottom) {
@@ -223,7 +203,7 @@ struct CommentDetailView: View {
                                     // deleted object, so it pops exactly like
                                     // deleting the anchor itself.
                                     let removesAnchor = sheetEntry.id == displayedComment.id
-                                        || spineAncestors.contains { $0.id == sheetEntry.id }
+                                        || presentation.ancestors.contains { $0.id == sheetEntry.id }
                                     deleteCommentOptimistically(
                                         sheetEntry,
                                         dismissAfter: removesAnchor
@@ -309,12 +289,20 @@ struct CommentDetailView: View {
                     .transition(.move(edge: .bottom))
                 }
             }
+            .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
         }
         .background(Style.Color.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
+        .task(id: rootId) {
+            guard contextRoot == nil else { return }
+            if let root = try? await feedViewModel.authorizedEntry(id: rootId), !Task.isCancelled {
+                contextRoot = feedViewModel.checklistEntry(root)
+            }
+            if !Task.isCancelled { resolvedMissingRoot = true }
+        }
         .task(id: feedViewModel.readableThreadRevision(rootId: rootId)) {
             await feedViewModel.refreshThread(rootId: rootId, since: loadedThreadRevision) { entries, revision in
                 guard let anchor = entries.first(where: { $0.id == displayedComment.id }) else {
@@ -353,8 +341,8 @@ struct CommentDetailView: View {
             if displayedComment.id == update.entry.id {
                 displayedComment = update.applying(to: displayedComment)
             }
-            if let root = spineRoot, root.id == update.entry.id {
-                spineRoot = update.applying(to: root)
+            if let root = contextRoot, root.id == update.entry.id {
+                contextRoot = update.applying(to: root)
             }
         }
         .onReceive(feedViewModel.checklistChanged) { id, snapshot in
@@ -370,19 +358,18 @@ struct CommentDetailView: View {
             if displayedComment.id == id {
                 displayedComment = snapshot.merging(into: displayedComment)
             }
-            if let root = spineRoot, root.id == id {
-                spineRoot = snapshot.merging(into: root)
+            if let root = contextRoot, root.id == id {
+                contextRoot = snapshot.merging(into: root)
             }
         }
         .onReceive(feedViewModel.replyConfirmed) { reply in
-            guard reply.root_id == rootId else { return }
-            setThread(threadEntries.filter { $0.id != reply.id } + [reply])
+            applyReply(reply)
         }
         .onReceive(feedViewModel.sharedEntryChanged) { row in
-            if row.id == displayedComment.id { displayedComment = row }
-            if row.id == spineRoot?.id { spineRoot = row }
-            if threadEntries.contains(where: { $0.id == row.id }) {
-                setThread(threadEntries.map { $0.id == row.id ? row : $0 })
+            if row.id == contextRoot?.id {
+                contextRoot = row
+            } else {
+                applyReply(row)
             }
         }
         .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
@@ -405,46 +392,38 @@ struct CommentDetailView: View {
         }
     }
 
-    private func setThread(_ entries: [Entry]) {
-        threadEntries = entries
-        let data = ThreadData(entries: entries)
-        threadData = data
-        // Spine derivation happens here, at the model boundary — one O(depth)
-        // walk per thread mutation, never during body evaluation.
-        spineAncestors = data.ancestors(of: displayedComment.id)
-        // Root resolution: warm feed truth first, corpus mirror second. A
-        // double miss keeps the last resolved copy rather than blanking the
-        // section mid-session.
-        spineRoot = feedViewModel.localThread(rootId: rootId).root ?? spineRoot
+    private func applyReply(_ row: Entry) {
+        let updated = FocusedThread.mergingReply(row, into: threadEntries, rootID: rootId)
+        guard updated != threadEntries else { return }
+        if row.id == displayedComment.id { displayedComment = row }
+        setThread(updated)
     }
 
-    /// One-time landing: position the anchor near the top with a sliver of
-    /// its parent visible above — the upward affordance. Runs when the thread
-    /// first materializes; guarded so later state changes, reappearances, and
-    /// keyboard/composer churn can never re-anchor the user.
-    private func performInitialScrollIfReady(_ proxy: ScrollViewProxy) {
-        guard !hasPerformedInitialScroll, threadData != nil else { return }
-        hasPerformedInitialScroll = true
-        // Nothing rendered above the anchor → the natural top is the anchor.
-        let needsScroll = spineRoot != nil || !spineAncestors.isEmpty
-        // One deterministic hop: the scroll target exists in the hierarchy
-        // committed by this beat's state; the async lets that layout land.
-        let anchorId = displayedComment.id
-        DispatchQueue.main.async {
-            if needsScroll {
-                proxy.scrollTo(anchorId, anchor: UnitPoint(x: 0, y: 0.09))
+    private func setThread(_ entries: [Entry]) {
+        threadEntries = entries
+        threadData = ThreadData(entries: entries)
+        if let root = feedViewModel.localThread(rootId: rootId).root,
+           contextRoot.map({ root.revision > $0.revision }) ?? true {
+            contextRoot = root
+        }
+    }
+
+    private func positionInitialFocus(_ proxy: ScrollViewProxy) {
+        guard !hasPositionedFocus, let focusTop, viewportHeight > 0 else { return }
+        hasPositionedFocus = true
+
+        // Keep short context visible on arrival. For a tall path reveal the
+        // focus once, leaving some history above it as an upward cue.
+        if ThreadRailGeometry.needsFocusReveal(contextHeight: focusTop, viewportHeight: viewportHeight) {
+            let focusedID = displayedComment.id
+            DispatchQueue.main.async {
+                proxy.scrollTo(focusedID, anchor: UnitPoint(x: 0, y: 0.2))
             }
-            // Orientation tint for Search arrivals: appears with the landed
-            // frame, holds briefly, fades once. Bound to this one-shot, so
-            // body recomputation, refreshes, keyboard/composer changes, and
-            // reappearances can never replay it.
-            if highlightAnchorOnArrival {
-                anchorHighlightOpacity = 0.55
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    withAnimation(.easeOut(duration: 0.7)) {
-                        anchorHighlightOpacity = 0
-                    }
-                }
+        }
+        if highlightAnchorOnArrival {
+            anchorHighlightOpacity = 0.55
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                withAnimation(.easeOut(duration: 0.7)) { anchorHighlightOpacity = 0 }
             }
         }
     }
@@ -499,186 +478,45 @@ struct CommentDetailView: View {
         return doomed
     }
 
-    // MARK: - Header
+    // MARK: - History and focus
 
-    private var commentDetailHeader: some View {
-        VStack(spacing: 0) {
-            Color.clear
-                .frame(height: 60)
-
-            headerTopBar
-
-            Color.clear
-                .frame(height: 12)
-
-            Rectangle()
-                .fill(Style.Color.separator)
-                .frame(height: 1)
-                .frame(maxWidth: .infinity)
-        }
-        .frame(maxWidth: .infinity)
-        .background(Style.Color.background)
-    }
-
-    private var headerTopBar: some View {
-        ZStack {
-            // No depth number: the thread above the anchor communicates depth
-            // structurally. Search keeps the numeric mark, where a result is
-            // shown outside its conversational context.
-            Text("Comment")
-                .font(Style.Typography.face(16, .medium))
-                .foregroundColor(Style.Color.primaryText)
-
-            HStack {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(width: 24, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Style.Spacing.x4)
-            .frame(height: 24, alignment: .center)
-        }
-        .frame(height: 24)
-    }
-
-    // MARK: - Thread spine (root Entry + ancestors above the anchor)
-
-    /// Contextual root with its own author avatar, live checklist, and a
-    /// link back to the full entry.
-    private func spineRootSection(_ root: Entry) -> some View {
+    private func rootContext(_ root: Entry) -> some View {
         ZStack(alignment: .leading) {
-            NavigationLink(destination: EntryDetailView(
+            NavigationLink(destination: EntryDetailView(entry: root, feedViewModel: feedViewModel)) {
+                Color.clear.contentShape(Rectangle())
+            }
+
+            EntryContentView(
                 entry: root,
-                feedViewModel: feedViewModel
-            )) {
-                Color.clear
-                    .contentShape(Rectangle())
-            }
-
-            VStack(spacing: 0) {
-                Color.clear
-                    .frame(height: 16)
-
-                EntryContentView(
-                    entry: root,
-                    commentCount: threadData?.totalCount ?? root.comment_count ?? 0,
-                    showsEllipsis: false,
-                    showsEntryActions: false,
-                    sharingViewModel: feedViewModel,
-                    onToggleChecklistItem: root.share_context_id != nil && root.user_id != feedViewModel.currentUserId ? nil : { snapshot, lineIndex in
-                        feedViewModel.toggleChecklistItem(entry: snapshot, lineIndex: lineIndex)
-                    }
-                )
-
-                Color.clear
-                    .frame(height: 16)
-            }
-        }
-    }
-
-    /// The ancestor path is already open here; show its content and menu.
-    private var conversationLeadIn: some View {
-        ForEach(spineAncestors) { ancestor in
-            CommentRowView(
-                comment: ancestor,
-                feedViewModel: feedViewModel,
-                showsReplyAffordance: false,
-                onMoreTapped: { showCommentMenu(ancestor) }
-            )
-        }
-    }
-
-    // MARK: - Focal comment
-
-    private var commentContentSection: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Color.clear
-                    .frame(height: 16)
-
-                commentContent
-
-                Color.clear
-                    .frame(height: 16)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Style.Color.composerBackground.opacity(anchorHighlightOpacity))
-
-        }
-    }
-
-    private var commentContent: some View {
-        EntryProfileRail(entry: displayedComment, inThread: true) {
-            VStack(alignment: .leading, spacing: 0) {
-                headerRow
-
-                Color.clear
-                    .frame(height: 4)
-
-                if !displayedComment.content.isEmpty || displayedComment.isTombstone {
-                    contentText
-
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                if displayedComment.content.isEmpty && !displayedComment.isTombstone {
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                let count = threadData?.subtreeCount(for: displayedComment.id) ?? 0
-                Button {
-                    composerFocusRequest = true
-                } label: {
-                    EntryActionGlyph(icon: "message-circle", count: count)
-                }
-                .commentAction(count: count, label: "Add comment")
-                .disabled(displayedComment.isTombstone)
-            }
-        }
-        .padding(.leading, ThreadRailGeometry.leading(depth: displayedComment.depth))
-        .padding(.trailing, Style.Layout.entryContentPadding)
-    }
-
-    private var headerRow: some View {
-        HStack(alignment: .top, spacing: Style.Spacing.x2) {
-            EntryIdentityHeader(entry: displayedComment, relativeTime: true)
-                .allowsHitTesting(false)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !displayedComment.isTombstone &&
-                (displayedComment.share_context_id == nil || displayedComment.user_id == feedViewModel.currentUserId) {
-                Button {
+                commentCount: threadData?.totalCount ?? root.comment_count ?? 0,
+                showsEllipsis: false,
+                showsEntryActions: false,
+                inHistory: true,
+                reminder: reminderStore.reminder(for: root.id),
+                remindersCanDeliver: reminderStore.authorization.canDeliver,
+                onReminderTapped: {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    activeEntryMenuEntry = displayedComment
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        isEntryActionSheetVisible = true
-                    }
-                } label: {
-                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.secondary)
+                    reminderSheetEntry = root
+                    withAnimation(.easeOut(duration: 0.25)) { isReminderSheetVisible = true }
+                },
+                sharingViewModel: feedViewModel,
+                onToggleChecklistItem: { entry, index in
+                    feedViewModel.toggleChecklistItem(entry: entry, lineIndex: index)
                 }
-            }
+            )
+            .padding(.vertical, Style.Spacing.x4)
         }
     }
 
-    @ViewBuilder
-    private var contentText: some View {
-        if displayedComment.isTombstone {
-            MultiplayerTombstoneLabel(entry: displayedComment, repository: feedViewModel.multiplayer, title: "Comment deleted")
-                .font(Style.Typography.meta())
-                .foregroundStyle(Style.Color.secondary)
-        } else {
-            FormattedCommentBody(entry: displayedComment, maskedText: rootCommentDisplayContent, feedViewModel: feedViewModel)
-        }
+    private var focusedComment: some View {
+        CommentRowView(
+            comment: displayedComment,
+            feedViewModel: feedViewModel,
+            subtreeCount: threadData?.subtreeCount(for: displayedComment.id) ?? 0,
+            inHistory: true,
+            onMoreTapped: { showCommentMenu(displayedComment) },
+            onReplyTapped: { composerFocusRequest = true },
+            focusHighlightOpacity: anchorHighlightOpacity
+        )
     }
 }

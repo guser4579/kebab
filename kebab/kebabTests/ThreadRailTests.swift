@@ -3,15 +3,11 @@ import Testing
 @testable import kebab
 
 struct ThreadRailTests {
-    @Test("The root and direct replies share a rail, with bounded nesting")
-    func indentation() {
-        let root = ThreadRailGeometry.leading(depth: 0)
-        #expect(ThreadRailGeometry.leading(depth: Int.min) == root)
-        #expect(ThreadRailGeometry.leading(depth: 1) == root)
-        #expect(ThreadRailGeometry.leading(depth: 2) == root + Style.Spacing.x4)
-        #expect(ThreadRailGeometry.leading(depth: 3) == root + 2 * Style.Spacing.x4)
-        #expect(ThreadRailGeometry.leading(depth: 4) == root + 3 * Style.Spacing.x4)
-        #expect(ThreadRailGeometry.leading(depth: 100) == ThreadRailGeometry.leading(depth: 4))
+    @Test("A tall history reveals the focus, while short context stays in view")
+    func landing() {
+        #expect(!ThreadRailGeometry.needsFocusReveal(contextHeight: 225, viewportHeight: 600))
+        #expect(ThreadRailGeometry.needsFocusReveal(contextHeight: 480, viewportHeight: 600))
+        #expect(!ThreadRailGeometry.needsFocusReveal(contextHeight: 480, viewportHeight: 0))
     }
 
     @Test("Paths stay strictly between actual avatars, including through long rows and deep nesting", arguments: [

@@ -49,6 +49,7 @@ struct DetailHeaderBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Back")
 
                 Spacer(minLength: 0)
             }
