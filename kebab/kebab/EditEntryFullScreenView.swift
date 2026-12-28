@@ -24,6 +24,7 @@ struct EditEntryFullScreenView: View {
 
     @State private var text: String
     @State private var hasSubmitted = false
+    @State private var sharedSaveError: String?
 
     init(
         entry: Entry,
@@ -62,6 +63,14 @@ struct EditEntryFullScreenView: View {
     var body: some View {
         VStack(spacing: 0) {
             editHeader
+            if let sharedSaveError {
+                Text(sharedSaveError)
+                    .font(Style.Typography.meta())
+                    .foregroundStyle(Style.Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Style.Layout.entryContentPadding)
+                    .padding(.top, 12)
+            }
 
             // Read-only attachment context: editing mutates text only, so
             // attachments are shown (same treatment as the composer) but not
@@ -184,6 +193,19 @@ struct EditEntryFullScreenView: View {
         if needsBackendSave {
             hasSubmitted = true
             let write = feedViewModel.updateEntryContent(entry: entry, content: trimmedDraft)
+            if entry.share_context_id != nil {
+                sharedSaveError = nil
+                feedViewModel.persistThreadChange(rootId: entry.root_id) {
+                    if await write.value {
+                        onPersistSuccess?()
+                        onDismiss()
+                    } else {
+                        hasSubmitted = false
+                        sharedSaveError = feedViewModel.errorMessage ?? "Couldn’t save this edit."
+                    }
+                }
+                return
+            }
             let persistSuccess = onPersistSuccess
             let persistFailure = onPersistFailure
             feedViewModel.persistThreadChange(rootId: entry.root_id) {

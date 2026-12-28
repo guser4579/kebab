@@ -22,6 +22,7 @@ struct EntryDetailView: View {
     var highlightOnArrival: Bool = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     // Search infrastructure: deliberate opens and thread actions are resume
     // signals; thread mutations mark the search corpus stale.
     @EnvironmentObject private var recentActivityStore: RecentActivityStore
@@ -202,12 +203,14 @@ struct EntryDetailView: View {
                     sendLabel: "Send comment",
                     onSent: { _ in
                         let saved = feedViewModel.queueReply(content: composerText, parentId: displayedRootEntry.id,
-                                                            rootId: displayedRootEntry.id, depth: 1)
+                                                            rootId: displayedRootEntry.id, depth: 1,
+                                                            shareContextID: displayedRootEntry.share_context_id)
                         replySaveFailed = !saved
                         return saved
                     },
                     onFocus: { }
                 )
+                .disabled(displayedRootEntry.isTombstone)
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil)
             }
             .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil || isAddToCollectionVisible)
@@ -317,6 +320,14 @@ struct EntryDetailView: View {
                                         }
                                     }
                                 } : nil,
+                                canEdit: sheetEntry.share_context_id == nil || sheetEntry.user_id == feedViewModel.currentUserId,
+                                onHideFromAll: sheetEntry.parent_id == nil ? sheetEntry.share_context_id.map { contextID in
+                                    { updateShare(sheetEntry, contextID: contextID, leave: false) }
+                                } : nil,
+                                onLeaveShare: sheetEntry.parent_id == nil && sheetEntry.user_id != feedViewModel.currentUserId ?
+                                    sheetEntry.share_context_id.map { contextID in
+                                        { updateShare(sheetEntry, contextID: contextID, leave: true) }
+                                    } : nil,
                                 onDismiss: {
                                     withAnimation(.easeOut(duration: 0.25)) {
                                         isEntryActionSheetVisible = false
@@ -438,6 +449,29 @@ struct EntryDetailView: View {
                 loadedThreadRevision = revision
             }
         }
+        .task(id: scenePhase == .active ? displayedRootEntry.share_context_id : nil) {
+            guard scenePhase == .active, displayedRootEntry.share_context_id != nil else { return }
+            while !Task.isCancelled {
+                do {
+                    guard let fresh = try await feedViewModel.authorizedEntry(id: displayedRootEntry.id) else {
+                        setThread([])
+                        dismiss()
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    // The one-row read doesn't project the count from the All feed.
+                    displayedRootEntry = fresh.withCommentCount(displayedRootEntry.comment_count)
+                    await feedViewModel.refreshThread(rootId: fresh.id, since: nil) { entries, revision in
+                        if !FeedViewModel.isSameThread(entries, threadEntries) { setThread(entries) }
+                        loadedThreadRevision = revision
+                    }
+                } catch {
+                    // No new access projection was obtained. The local
+                    // composer and its outbox remain usable while offline.
+                }
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
         .onReceive(feedViewModel.entryWrites.updates) { update in
             if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {
                 var rows = threadEntries
@@ -451,6 +485,14 @@ struct EntryDetailView: View {
         .onReceive(feedViewModel.replyConfirmed) { reply in
             guard reply.root_id == displayedRootEntry.id else { return }
             setThread(threadEntries.filter { $0.id != reply.id } + [reply])
+        }
+        .onReceive(feedViewModel.sharedEntryChanged) { row in
+            if row.id == displayedRootEntry.id {
+                displayedRootEntry = row.withCommentCount(displayedRootEntry.comment_count)
+            }
+            else if threadEntries.contains(where: { $0.id == row.id }) {
+                setThread(threadEntries.map { $0.id == row.id ? row : $0 })
+            }
         }
         .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
             Button("OK", role: .cancel) { }
@@ -514,6 +556,12 @@ struct EntryDetailView: View {
     /// A genuine failure restores the entry everywhere and surfaces a
     /// transient notice from the feed, which is what's on screen by then.
     private func performRootDelete(_ entry: Entry) {
+        if entry.share_context_id != nil {
+            Task {
+                if await !feedViewModel.deleteSharedEntry(entry) { noticeCenter.show("Couldn’t delete shared entry") }
+            }
+            return
+        }
         let removals = scopeCoordinator.removeForDelete(id: entry.id)
         // The entry's whole thread dies with it (parent_id cascade). Tombstone
         // it in the same beat so a Recent Activity item pointing into this
@@ -534,6 +582,12 @@ struct EntryDetailView: View {
     /// Local-first comment deletion: the subtree and the counter update
     /// immediately; a genuine backend failure restores both from truth.
     private func deleteCommentOptimistically(_ comment: Entry) {
+        if comment.share_context_id != nil {
+            Task {
+                if await !feedViewModel.deleteSharedEntry(comment) { noticeCenter.show("Couldn’t delete comment") }
+            }
+            return
+        }
         let doomed = subtreeIds(of: comment.id)
         let removedCount = (threadData?.subtreeCount(for: comment.id) ?? 0) + 1
         setThread(threadEntries.filter { !doomed.contains($0.id) })
@@ -549,6 +603,20 @@ struct EntryDetailView: View {
             if !ok {
                 feedViewModel.retractEntriesDeleted(doomed)
                 feedViewModel.applyCommentCountDelta(rootId: displayedRootEntry.id, delta: removedCount)
+            }
+        }
+    }
+
+    private func updateShare(_ entry: Entry, contextID: UUID, leave: Bool) {
+        guard let repository = feedViewModel.multiplayer else { return }
+        Task {
+            do {
+                if leave { try await repository.leave(contextID) }
+                else { try await repository.hide(contextID) }
+                scopeCoordinator.removeEverywhere(id: entry.id)
+                if leave { dismiss() }
+            } catch {
+                noticeCenter.show("Couldn’t update sharing")
             }
         }
     }
@@ -615,6 +683,7 @@ struct EntryDetailView: View {
     // Shared presentation with the thread spine in CommentDetailView; this
     // host wires the fully interactive variant.
     private var entryContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
         EntryContentView(
             entry: displayedRootEntry,
             commentCount: threadData.map(\.totalCount) ?? displayedRootEntry.comment_count ?? 0,
@@ -636,13 +705,16 @@ struct EntryDetailView: View {
                 recentActivityStore.record(rootId: current.id, contextEntryId: current.id, kind: .resurfaced)
                 feedViewModel.resurfaceEntry(entry: current)
             },
-            onFireTapped: {
-                feedViewModel.fireEntry(entry: displayedRootEntry)
-            },
-            onToggleChecklistItem: { entry, lineIndex in
+            sharingViewModel: feedViewModel,
+            onToggleChecklistItem: displayedRootEntry.share_context_id != nil &&
+                displayedRootEntry.user_id != feedViewModel.currentUserId ? nil : { entry, lineIndex in
                 feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
             }
         )
+        if displayedRootEntry.share_context_id != nil {
+            MultiplayerReferencesView(entry: displayedRootEntry, feedViewModel: feedViewModel)
+        }
+        }
     }
 
     /// Quiet functional empty state for the thread: one line in the same

@@ -19,6 +19,9 @@ struct EntryActionSheetView: View {
     var onAddToCollection: (() -> Void)? = nil
     /// Opens the move-entry destination picker. Shown for root entries already in a collection/sub-collection.
     var onMoveEntry: (() -> Void)? = nil
+    var canEdit = true
+    var onHideFromAll: (() -> Void)? = nil
+    var onLeaveShare: (() -> Void)? = nil
     let onDismiss: () -> Void
 
 
@@ -36,13 +39,15 @@ struct EntryActionSheetView: View {
                 .padding(.top, 20)
 
             VStack(alignment: .leading, spacing: 0) {
-                actionRow(
-                    title: isComment ? "Edit comment" : "Edit entry",
-                    iconName: "pencil-edit-02",
-                    action: { onBeginTextEdit() }
-                )
+                if canEdit && !entry.isTombstone {
+                    actionRow(
+                        title: isComment ? "Edit comment" : "Edit entry",
+                        iconName: "pencil-edit-02",
+                        action: { onBeginTextEdit() }
+                    )
+                }
 
-                if !isComment {
+                if !isComment && entry.share_context_id == nil {
                     if let onRemindMe {
                         hairline
                         actionRow(
@@ -71,21 +76,36 @@ struct EntryActionSheetView: View {
                     }
                 }
 
-                hairline
-
-                actionRow(
-                    title: isComment
-                        ? (entry.isContentHidden ? "Unhide comment" : "Hide comment")
-                        : (entry.isContentHidden ? "Unhide entry" : "Hide entry"),
-                    iconName: entry.isContentHidden ? "eye" : "eye-closed",
-                    action: {
-                        onToggleContentHidden()
+                if entry.share_context_id == nil {
+                    hairline
+                    actionRow(
+                        title: isComment
+                            ? (entry.isContentHidden ? "Unhide comment" : "Hide comment")
+                            : (entry.isContentHidden ? "Unhide entry" : "Hide entry"),
+                        iconName: entry.isContentHidden ? "eye" : "eye-closed",
+                        action: {
+                            onToggleContentHidden()
+                            onDismiss()
+                        }
+                    )
+                }
+                if let onHideFromAll {
+                    actionRow(title: "Hide from All", iconName: "eye-closed") {
+                        onHideFromAll()
                         onDismiss()
                     }
-                )
+                }
+                if let onLeaveShare {
+                    hairline
+                    actionRow(title: "Leave shared entry", iconName: "logout-05") {
+                        onLeaveShare()
+                        onDismiss()
+                    }
+                }
 
-                deleteSection
-                    .padding(.top, Style.Spacing.x4 + Style.Spacing.x2)
+                if canEdit && !entry.isTombstone {
+                    deleteSection.padding(.top, Style.Spacing.x4 + Style.Spacing.x2)
+                }
             }
             .padding(.top, 12)
             .padding(.bottom, 32)

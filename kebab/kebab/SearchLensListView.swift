@@ -126,9 +126,6 @@ struct SearchLensListView: View {
                     }
                 }
             },
-            onFireTapped: {
-                feedViewModel.fireEntry(entry: entry)
-            },
             onPendingWarningTapped: { pendingWarningId = entry.id },
             reminder: reminderStore.reminder(for: entry.id),
             remindersCanDeliver: reminderStore.authorization.canDeliver,

@@ -16,7 +16,6 @@ struct ScopeFeedView: View {
     var onEntryOpened: (() -> Void)?
     let onMoreTapped: (Entry) -> Void
     let onResurfaceTapped: (Entry) -> Void
-    let onFireTapped: (Entry) -> Void
     let onPendingWarningTapped: (Entry) -> Void
     let onReminderTapped: (Entry) -> Void
 
@@ -84,7 +83,6 @@ struct ScopeFeedView: View {
                         onResultActivated: { onEntryOpened?() },
                         onMoreTapped: { onMoreTapped(entry) },
                         onResurfaceTapped: { onResurfaceTapped(entry) },
-                        onFireTapped: { onFireTapped(entry) },
                         onPendingWarningTapped: { onPendingWarningTapped(entry) },
                         isSettling: entry.id == settlingEntryId,
                         reminder: reminderStore.reminder(for: entry.id),

@@ -1,19 +1,39 @@
 import Foundation
 
-/// Multiplayer remains completely inert unless explicitly enabled. The demo
-/// adapter requires its own second flag so an enabled production build never
-/// falls through to mock data when live configuration is unavailable.
 nonisolated enum MultiplayerFeatureFlag {
     static var isEnabled: Bool {
-        value(named: "multiplayer_v1")
-    }
-
-    static var usesDemoAdapter: Bool {
 #if DEBUG
-        isEnabled && value(named: "multiplayer_demo")
+        value(named: "multiplayer_v1")
 #else
         false
 #endif
+    }
+
+    static var backend: Backend? {
+#if DEBUG
+        guard isEnabled else { return nil }
+        return Backend(environment: ProcessInfo.processInfo.environment)
+#else
+        nil
+#endif
+    }
+
+    struct Backend: Equatable {
+        let url: URL
+        let publishableKey: String
+
+        init?(environment: [String: String]) {
+            guard let address = environment["KEBAB_MULTIPLAYER_SUPABASE_URL"],
+                  let url = URL(string: address), let host = url.host?.lowercased(),
+                  let key = environment["KEBAB_MULTIPLAYER_SUPABASE_KEY"], !key.isEmpty,
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+                  url.path.isEmpty || url.path == "/",
+                  host != "bjhyaqjimicxtgulvnrl.supabase.co",
+                  url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "::1"].contains(host))
+            else { return nil }
+            self.url = url
+            publishableKey = key
+        }
     }
 
     static func value(

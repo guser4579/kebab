@@ -33,7 +33,7 @@ struct EntryContentView: View {
     var onReminderTapped: (() -> Void)? = nil
     var onMoreTapped: (() -> Void)? = nil
     var onResurfaceTapped: (() -> Void)? = nil
-    var onFireTapped: (() -> Void)? = nil
+    var sharingViewModel: FeedViewModel? = nil
     /// Called with the pre-toggle entry snapshot and the tapped checklist
     /// line index; the host owns the optimistic patch and rollback.
     var onToggleChecklistItem: ((Entry, Int) -> Void)? = nil
@@ -64,7 +64,9 @@ struct EntryContentView: View {
             let files = entry.visibleFileAttachments
             let hasFiles = !files.isEmpty
 
-            if !entry.content.isEmpty {
+            if entry.isTombstone {
+                Text("Entry deleted").font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+            } else if !entry.content.isEmpty {
                 contentText
 
                 Color.clear
@@ -100,11 +102,10 @@ struct EntryContentView: View {
             if showsActionRow {
                 EntryRootActionRow(
                     entry: entry,
-                    feedViewModel: nil,
+                    feedViewModel: sharingViewModel,
                     includeChat: false,
                     showResurface: showResurface,
-                    onResurfaceTapped: onResurfaceTapped,
-                    onFireTapped: onFireTapped
+                    onResurfaceTapped: onResurfaceTapped
                 )
 
                 Color.clear
@@ -146,19 +147,6 @@ struct EntryContentView: View {
                     Text("\(entry.resurface_count)")
                         .font(Style.Typography.meta())
                         .foregroundColor(Style.Color.resurface)
-                }
-                .padding(.leading, 2)
-                .allowsHitTesting(false)
-            }
-
-            if entry.fire_count > 0 {
-                HStack(spacing: 0) {
-                    Icon("fire-03", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.fire)
-
-                    Text("\(entry.fire_count)")
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.fire)
                 }
                 .padding(.leading, 2)
                 .allowsHitTesting(false)

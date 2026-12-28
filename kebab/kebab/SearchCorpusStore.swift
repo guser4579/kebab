@@ -34,6 +34,7 @@ final class SearchCorpusStore: ObservableObject {
     var collectionNamesProvider: (() -> [UUID: String])?
 
     private let supabase: SupabaseClient
+    private let multiplayerEnabled: Bool
     private var userId: UUID?
     private var isStale = true
     private var refreshGeneration = UUID()
@@ -72,9 +73,10 @@ final class SearchCorpusStore: ObservableObject {
         "searchCorpus_\(userId?.uuidString ?? "anonymous")"
     }
 
-    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil) {
+    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false) {
         self.entryWrites = entryWrites
         self.supabase = supabase
+        self.multiplayerEnabled = multiplayerEnabled
     }
 
     func configure(userId: UUID) {
@@ -147,6 +149,8 @@ final class SearchCorpusStore: ObservableObject {
             async let fetchedEntries: [Entry] = fetchAllPages(generation: generation, key: \.id) { cursor in
                 let query = supabase.from("entries")
                     .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
+                    .eq("user_id", value: userId)
+                if multiplayerEnabled { _ = query.is("share_context_id", value: nil) }
                 if let cursor { _ = query.lt("id", value: cursor) }
                 return try await query.order("id", ascending: false).limit(Self.corpusPageSize).execute().value
             }
@@ -240,6 +244,10 @@ final class SearchCorpusStore: ObservableObject {
     }
 
     func upsert(_ entry: Entry) {
+        if multiplayerEnabled && entry.share_context_id != nil {
+            if entryById[entry.id] != nil { removeEntry(id: entry.id) }
+            return
+        }
         mutationRevision += 1
         if entryById[entry.id] != nil {
             adopt(
@@ -349,7 +357,9 @@ final class SearchCorpusStore: ObservableObject {
         // same beat; `revision` only follows the debounced index rebuild.
         objectWillChange.send()
         var seen: Set<UUID> = []
-        entries = newEntries.filter { seen.insert($0.id).inserted }
+        entries = newEntries.filter {
+            $0.user_id == userId && $0.share_context_id == nil && seen.insert($0.id).inserted
+        }
         membership = newMembership
         entryById = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         cachedThreadActivity = nil

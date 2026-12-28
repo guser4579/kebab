@@ -168,6 +168,14 @@ private struct EntryActionsHost: ViewModifier {
                                         }
                                     }
                                 },
+                                canEdit: entry.share_context_id == nil || entry.user_id == feedViewModel.currentUserId,
+                                onHideFromAll: entry.share_context_id.map { contextID in
+                                    { updateShare(entry, contextID: contextID, leave: false) }
+                                },
+                                onLeaveShare: entry.user_id == feedViewModel.currentUserId ? nil :
+                                    entry.share_context_id.map { contextID in
+                                        { updateShare(entry, contextID: contextID, leave: true) }
+                                    },
                                 onDismiss: {
                                     withAnimation(.easeOut(duration: 0.25)) {
                                         isMenuVisible = false
@@ -254,12 +262,31 @@ private struct EntryActionsHost: ViewModifier {
     }
 
     private func performDelete(_ entry: Entry) {
+        if entry.share_context_id != nil {
+            Task {
+                if await !feedViewModel.deleteSharedEntry(entry) { noticeCenter.show("Couldn’t delete shared entry") }
+            }
+            return
+        }
         let removals = scopeCoordinator.removeForDelete(id: entry.id)
         Task {
             let deleted = await feedViewModel.deleteEntry(id: entry.id)
             if !deleted {
                 scopeCoordinator.restoreAfterFailedDelete(removals)
                 noticeCenter.show("Failed to delete")
+            }
+        }
+    }
+
+    private func updateShare(_ entry: Entry, contextID: UUID, leave: Bool) {
+        guard let repository = feedViewModel.multiplayer else { return }
+        Task {
+            do {
+                if leave { try await repository.leave(contextID) }
+                else { try await repository.hide(contextID) }
+                scopeCoordinator.removeEverywhere(id: entry.id)
+            } catch {
+                noticeCenter.show("Couldn’t update sharing")
             }
         }
     }

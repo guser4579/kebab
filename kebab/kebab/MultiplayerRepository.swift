@@ -1,0 +1,186 @@
+import Foundation
+import Supabase
+
+nonisolated struct MultiplayerShareReceipt: Decodable {
+    enum Outcome: String, Decodable { case shared, onboarding }
+    let outcome: Outcome
+    let context_id: UUID
+}
+
+nonisolated struct MultiplayerActivity: Decodable, Identifiable {
+    let id: UUID
+    let kind: String
+    let entry_id: UUID?
+    let created_at: Date
+    let read_at: Date?
+
+    var title: String {
+        switch kind {
+        case "entry_shared": "An entry was shared with you"
+        case "reply_added": "New comment on a shared entry"
+        case "access_requested": "Someone requested access to a private reference"
+        case "access_request_approved": "A private reference is now available"
+        case "access_request_denied": "An access request was declined"
+        default: "Sharing activity"
+        }
+    }
+}
+
+nonisolated struct MultiplayerReference: Decodable, Identifiable {
+    let reference_id: UUID
+    let access_state: String
+    let target_entry_id: UUID?
+    var id: UUID { reference_id }
+}
+
+nonisolated struct MultiplayerLink: Equatable {
+    static let host = "kebab.example"
+    static let scheme = "kebab-multiplayer"
+    let token: String
+
+    init(token: String) {
+        self.token = token
+    }
+
+    init?(url: URL) {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.query == nil, parts.fragment == nil else { return nil }
+        let prefix: String
+        switch (parts.scheme?.lowercased(), parts.host?.lowercased()) {
+        case ("https", Self.host): prefix = "/invite/"
+        case (Self.scheme, "invite"): prefix = "/"
+        default: return nil
+        }
+        guard parts.percentEncodedPath.hasPrefix(prefix) else { return nil }
+        let token = String(parts.percentEncodedPath.dropFirst(prefix.count))
+        guard token.utf8.count == 43, token.utf8.allSatisfy({
+            (65...90).contains($0) || (97...122).contains($0) ||
+            (48...57).contains($0) || $0 == 45 || $0 == 95
+        }) else { return nil }
+        self.token = token
+    }
+
+    var url: URL { URL(string: "https://\(Self.host)/invite/\(token)")! }
+
+    static func make() -> Self {
+        var generator = SystemRandomNumberGenerator()
+        let data = Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
+        return Self(token: data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: ""))
+    }
+}
+
+/// All actor identity comes from the Supabase session. None of these RPCs
+/// accept a caller-supplied author or viewer.
+struct MultiplayerRepository {
+    let supabase: SupabaseClient
+
+    func share(entryID: UUID, email: String, link: MultiplayerLink, mutationID: UUID) async throws -> MultiplayerShareReceipt {
+        try await supabase.rpc("multiplayer_share_with_email", params: Share(
+            p_entry_id: entryID, p_email: email, p_opaque_token: link.token, p_mutation_id: mutationID
+        )).execute().value
+    }
+
+    func claim(_ link: MultiplayerLink, mutationID: UUID) async throws -> UUID {
+        try await supabase.rpc("multiplayer_claim_onboarding", params: Claim(
+            p_opaque_token: link.token, p_mutation_id: mutationID
+        )).execute().value
+    }
+
+    func activity() async throws -> [MultiplayerActivity] {
+        try await supabase.rpc("multiplayer_activity_inbox").execute().value
+    }
+
+    func markRead(_ id: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_mark_notification_read", params: [
+            "p_notification_id": id, "p_mutation_id": UUID()
+        ]).execute()
+    }
+
+    func hide(_ contextID: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_set_hidden", params: Hide(
+            p_context_id: contextID, p_hidden: true, p_mutation_id: UUID()
+        )).execute()
+    }
+
+    func leave(_ contextID: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_leave_context", params: [
+            "p_context_id": contextID, "p_mutation_id": UUID()
+        ]).execute()
+    }
+
+    func references(sourceID: UUID) async throws -> [MultiplayerReference] {
+        try await supabase.rpc("multiplayer_resolve_references", params: [
+            "p_source_entry_id": sourceID
+        ]).execute().value
+    }
+
+    func requestAccess(_ referenceID: UUID, mutationID: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_request_access", params: [
+            "p_reference_id": referenceID, "p_mutation_id": mutationID
+        ]).execute()
+    }
+
+    func append(_ entry: Entry, contextID: UUID, parentID: UUID) async throws -> UUID {
+        try await supabase.rpc("multiplayer_append_reply", params: Reply(
+            p_entry_id: entry.id, p_context_id: contextID, p_parent_id: parentID,
+            p_content: entry.content, p_mutation_id: entry.last_mutation_id ?? entry.id
+        )).execute().value
+    }
+
+    func edit(_ entry: Entry, content: String, mutationID: UUID) async throws -> Int {
+        try await supabase.rpc("multiplayer_update_entry", params: Edit(
+            p_entry_id: entry.id, p_expected_revision: entry.revision,
+            p_content: content, p_mutation_id: mutationID
+        )).execute().value
+    }
+
+    func delete(_ entry: Entry, mutationID: UUID) async throws -> Int {
+        try await supabase.rpc("multiplayer_delete_entry", params: Delete(
+            p_entry_id: entry.id, p_expected_revision: entry.revision, p_mutation_id: mutationID
+        )).execute().value
+    }
+
+    func resurface(_ id: UUID, mutationID: UUID) async throws {
+        _ = try await supabase.rpc("multiplayer_resurface_entry", params: [
+            "p_entry_id": id, "p_mutation_id": mutationID
+        ]).execute()
+    }
+
+    private nonisolated struct Share: Encodable {
+        let p_entry_id: UUID
+        let p_email: String
+        let p_opaque_token: String
+        let p_mutation_id: UUID
+    }
+    private nonisolated struct Claim: Encodable {
+        let p_opaque_token: String
+        let p_mutation_id: UUID
+    }
+    private nonisolated struct Hide: Encodable {
+        let p_context_id: UUID
+        let p_hidden: Bool
+        let p_mutation_id: UUID
+    }
+    private nonisolated struct Reply: Encodable {
+        let p_entry_id: UUID
+        let p_context_id: UUID
+        let p_parent_id: UUID
+        let p_content: String
+        let p_mutation_id: UUID
+    }
+    private nonisolated struct Edit: Encodable {
+        let p_entry_id: UUID
+        let p_expected_revision: Int
+        let p_content: String
+        let p_mutation_id: UUID
+    }
+    private nonisolated struct Delete: Encodable {
+        let p_entry_id: UUID
+        let p_expected_revision: Int
+        let p_mutation_id: UUID
+    }
+}

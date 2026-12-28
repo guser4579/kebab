@@ -31,7 +31,10 @@ struct kebabApp: App {
         )
     }
 
-    let supabase = SupabaseClient(
+    private static let multiplayerBackend = MultiplayerFeatureFlag.backend
+    let supabase = multiplayerBackend.map {
+        SupabaseClient(supabaseURL: $0.url, supabaseKey: $0.publishableKey)
+    } ?? SupabaseClient(
         supabaseURL: URL(string: "https://bjhyaqjimicxtgulvnrl.supabase.co")!,
         supabaseKey: "sb_publishable_J7aGdl5L9Fi_cHzK9sfbdA_dkjtBReV"
     )
@@ -39,10 +42,11 @@ struct kebabApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if MultiplayerFeatureFlag.usesDemoAdapter {
-                    MultiplayerDemoView()
+                if MultiplayerFeatureFlag.isEnabled && Self.multiplayerBackend == nil {
+                    ContentUnavailableView("Multiplayer backend unavailable", systemImage: "network.slash",
+                                           description: Text("Set a local or staging Supabase URL and publishable key."))
                 } else {
-                    RootView(supabase: supabase)
+                    RootView(supabase: supabase, multiplayerEnabled: Self.multiplayerBackend != nil)
                         .environment(\.supabase, supabase)
                 }
             }
@@ -57,10 +61,13 @@ struct kebabApp: App {
 
 struct RootView: View {
     let supabase: SupabaseClient
+    let multiplayerEnabled: Bool
     @StateObject private var authViewModel: AuthViewModel
+    @State private var onboarding: MultiplayerLink?
 
-    init(supabase: SupabaseClient) {
+    init(supabase: SupabaseClient, multiplayerEnabled: Bool = false) {
         self.supabase = supabase
+        self.multiplayerEnabled = multiplayerEnabled
         _authViewModel = StateObject(wrappedValue: AuthViewModel(supabase: supabase))
     }
 
@@ -69,11 +76,15 @@ struct RootView: View {
             if !authViewModel.hasResolvedInitialSession {
                 InitialSessionLoadingView()
             } else if authViewModel.isAuthenticated {
-                MainAppView(supabase: supabase, authViewModel: authViewModel)
+                MainAppView(supabase: supabase, authViewModel: authViewModel,
+                            multiplayerEnabled: multiplayerEnabled, onboarding: $onboarding)
                     .id(authViewModel.currentUserId)
             } else {
                 AuthView(viewModel: authViewModel)
             }
+        }
+        .onOpenURL { url in
+            if multiplayerEnabled, let link = MultiplayerLink(url: url) { onboarding = link }
         }
     }
 }

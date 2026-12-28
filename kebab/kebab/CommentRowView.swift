@@ -22,6 +22,7 @@ struct CommentRowView: View {
     var onMoreTapped: (() -> Void)?
 
     private var displayContent: String {
+        if comment.isTombstone { return "Comment deleted" }
         if comment.isContentHidden {
             return comment.content.map { char in
                 char.isWhitespace ? char : "*"
@@ -95,12 +96,15 @@ struct CommentRowView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                onMoreTapped?()
-            } label: {
-                Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                    .foregroundColor(Style.Color.secondary)
+            if !comment.isTombstone &&
+                (comment.share_context_id == nil || comment.user_id == feedViewModel?.currentUserId) {
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    onMoreTapped?()
+                } label: {
+                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
+                        .foregroundColor(Style.Color.secondary)
+                }
             }
         }
     }

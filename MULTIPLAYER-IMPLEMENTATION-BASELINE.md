@@ -52,3 +52,18 @@
 - Verification that shared image delivery is actually private and that signed URLs expire/revoke as intended.
 - Approved Kebab web domain, AASA hosting, app associated-domain entitlement, App Store destination, and web authentication/deferred continuation.
 - Production policy approval for retention/restoration and final invite/access-request durations.
+
+## Direct-share implementation delta
+
+- The inventory above describes the original checkout. A disposable local
+  PostgreSQL, GoTrue, PostgREST, and Mailpit stack now runs the two multiplayer
+  migrations and exercises real authenticated sessions. It uses a minimal
+  fixture for legacy tables missing from the repository migration history.
+- The feature uses explicit alternate-backend configuration for Debug. The
+  live repository replaced the initial uncallable adapter and the demo UI.
+- Authenticated operators share to a verified email through one atomic RPC.
+  Onboarding is a separate, email-bound claim used only for an unknown address.
+- Existing outbox, thread rendering, All pagination and feed actions are reused.
+  Shared reads are refreshed in memory and are excluded from persisted search.
+- Runtime parity with production’s complete legacy schema remains a staging
+  gate. No migration has been applied remotely.

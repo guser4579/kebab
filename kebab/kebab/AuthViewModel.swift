@@ -129,6 +129,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     func verifyOTP() async {
+        guard !isLoading, !isAuthenticated else { return }
         guard !code.isEmpty, code.count == 6 else {
             errorMessage = "Enter the 6-digit code"
             return

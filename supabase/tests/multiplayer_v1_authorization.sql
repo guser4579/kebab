@@ -492,7 +492,7 @@ select * from public.multiplayer_create_invite(
 );
 reset role;
 update public.multiplayer_invites
-set expires_at = now() - interval '1 second'
+set created_at = now() - interval '8 days', expires_at = now() - interval '1 second'
 where token_hash = extensions.digest(
   convert_to('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'UTF8'), 'sha256'
 );

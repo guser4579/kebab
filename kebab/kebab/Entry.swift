@@ -218,7 +218,7 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         case updated_at
         case deleted_at
         case deleted_by
-        case last_mutation_id
+        case last_mutation_id = "mutation_id"
     }
 }
 

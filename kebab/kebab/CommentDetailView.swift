@@ -17,9 +17,11 @@ struct CommentDetailView: View {
     @ObservedObject var feedViewModel: FeedViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     // Search infrastructure: deliberate opens and thread actions are resume
     // signals; thread mutations mark the search corpus stale.
     @EnvironmentObject private var recentActivityStore: RecentActivityStore
+    @EnvironmentObject private var noticeCenter: TransientNoticeCenter
 
     @State private var didRecordOpen = false
     @State private var displayedComment: Entry
@@ -95,6 +97,7 @@ struct CommentDetailView: View {
     }
 
     private var rootCommentDisplayContent: String {
+        if displayedComment.isTombstone { return "Comment deleted" }
         if displayedComment.isContentHidden {
             return displayedComment.content.map { char in
                 char.isWhitespace ? char : "*"
@@ -196,12 +199,14 @@ struct CommentDetailView: View {
                     sendLabel: "Send comment",
                     onSent: { _ in
                         let saved = feedViewModel.queueReply(content: composerText, parentId: displayedComment.id,
-                                                            rootId: rootId, depth: displayedComment.depth + 1)
+                                                            rootId: rootId, depth: displayedComment.depth + 1,
+                                                            shareContextID: displayedComment.share_context_id)
                         replySaveFailed = !saved
                         return saved
                     },
                     onFocus: { }
                 )
+                .disabled(displayedComment.isTombstone)
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil)
             }
             .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil)
@@ -277,6 +282,7 @@ struct CommentDetailView: View {
                                         }
                                     }
                                 },
+                                canEdit: sheetEntry.share_context_id == nil || sheetEntry.user_id == feedViewModel.currentUserId,
                                 onDismiss: {
                                     withAnimation(.easeOut(duration: 0.25)) {
                                         isEntryActionSheetVisible = false
@@ -336,6 +342,22 @@ struct CommentDetailView: View {
                 loadedThreadRevision = revision
             }
         }
+        .task(id: scenePhase == .active ? displayedComment.share_context_id : nil) {
+            guard scenePhase == .active, displayedComment.share_context_id != nil else { return }
+            while !Task.isCancelled {
+                await feedViewModel.refreshThread(rootId: rootId, since: nil) { entries, revision in
+                    guard let fresh = entries.first(where: { $0.id == displayedComment.id }) else {
+                        setThread([])
+                        dismiss()
+                        return
+                    }
+                    displayedComment = fresh
+                    if !FeedViewModel.isSameThread(entries, threadEntries) { setThread(entries) }
+                    loadedThreadRevision = revision
+                }
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
+        }
         .onReceive(feedViewModel.entryWrites.updates) { update in
             if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {
                 var rows = threadEntries
@@ -352,6 +374,13 @@ struct CommentDetailView: View {
         .onReceive(feedViewModel.replyConfirmed) { reply in
             guard reply.root_id == rootId else { return }
             setThread(threadEntries.filter { $0.id != reply.id } + [reply])
+        }
+        .onReceive(feedViewModel.sharedEntryChanged) { row in
+            if row.id == displayedComment.id { displayedComment = row }
+            if row.id == spineRoot?.id { spineRoot = row }
+            if threadEntries.contains(where: { $0.id == row.id }) {
+                setThread(threadEntries.map { $0.id == row.id ? row : $0 })
+            }
         }
         .alert("Couldn’t save reply", isPresented: $replySaveFailed) {
             Button("OK", role: .cancel) { }
@@ -423,6 +452,12 @@ struct CommentDetailView: View {
     /// server answers. Failure restores from truth; the revision bump makes
     /// the parent screen refetch on reappearance either way.
     private func deleteCommentOptimistically(_ comment: Entry, dismissAfter: Bool) {
+        if comment.share_context_id != nil {
+            Task {
+                if await !feedViewModel.deleteSharedEntry(comment) { noticeCenter.show("Couldn’t delete comment") }
+            }
+            return
+        }
         let doomed = subtreeIds(of: comment.id)
         let removedCount = (threadData?.subtreeCount(for: comment.id) ?? 0) + 1
         setThread(threadEntries.filter { !doomed.contains($0.id) })
@@ -543,7 +578,7 @@ struct CommentDetailView: View {
                     isThreaded: true,
                     showsEllipsis: false,
                     showsActionRow: false,
-                    onToggleChecklistItem: { snapshot, lineIndex in
+                    onToggleChecklistItem: root.share_context_id != nil && root.user_id != feedViewModel.currentUserId ? nil : { snapshot, lineIndex in
                         feedViewModel.toggleChecklistItem(entry: snapshot, lineIndex: lineIndex)
                     }
                 )
@@ -566,6 +601,7 @@ struct CommentDetailView: View {
         ForEach(Array(spineAncestors.enumerated()), id: \.element.id) { index, ancestor in
             CommentRowView(
                 comment: ancestor,
+                feedViewModel: feedViewModel,
                 showsReplyAffordance: false,
                 threadRail: (index == 0 && spineRoot == nil) ? .origin : .link,
                 onMoreTapped: {
@@ -631,14 +667,14 @@ struct CommentDetailView: View {
             Color.clear
                 .frame(height: 4)
 
-            if !displayedComment.content.isEmpty {
+            if !displayedComment.content.isEmpty || displayedComment.isTombstone {
                 contentText
 
                 Color.clear
                     .frame(height: 12)
             }
 
-            if displayedComment.content.isEmpty {
+            if displayedComment.content.isEmpty && !displayedComment.isTombstone {
                 Color.clear
                     .frame(height: 12)
             }
@@ -668,15 +704,18 @@ struct CommentDetailView: View {
 
             Spacer(minLength: 0)
 
-            Button {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                activeEntryMenuEntry = displayedComment
-                withAnimation(.easeOut(duration: 0.25)) {
-                    isEntryActionSheetVisible = true
+            if !displayedComment.isTombstone &&
+                (displayedComment.share_context_id == nil || displayedComment.user_id == feedViewModel.currentUserId) {
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    activeEntryMenuEntry = displayedComment
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        isEntryActionSheetVisible = true
+                    }
+                } label: {
+                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
+                        .foregroundColor(Style.Color.secondary)
                 }
-            } label: {
-                Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                    .foregroundColor(Style.Color.secondary)
             }
         }
     }

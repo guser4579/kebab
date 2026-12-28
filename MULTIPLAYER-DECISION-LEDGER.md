@@ -2,6 +2,21 @@
 
 **Updated:** December 28, 2026
 
+## Direct-share product decision
+
+- A verified existing account gets active access immediately, with an All-feed
+  row and one generic Activity Center item. There is no acceptance screen.
+- The email picker uses exact email entry. There is no browsable directory.
+  Only the verified address may redeem an onboarding link, which is hashed
+  at rest, expires in seven days, and routes to the entry after sign-in.
+- The normal feed, thread, composer, and Activity Center are the product
+  surfaces. The former mock launch path and participant switcher are retired.
+- V1 shares text and typed Kebab references. Existing attachments stay private
+  until server-bounded storage delivery is validated. Shared feed/thread rows
+  are memory-only and shared content is excluded from the offline search index.
+- The share glyph occupies the existing action row beside resurface. Flame UI
+  is hidden while the underlying counts and backend methods are retained.
+
 ## Settled product and architecture rules
 
 - `Entry` remains the canonical root and reply object on iOS, web, search, notifications, and deep links.
@@ -13,9 +28,10 @@
 - Activity events are immutable; notifications are per-user projections containing identifiers and generic category copy, never content snippets or attachment URLs.
 - The release branch, production data/policies/configuration, and existing default-off single-player path are out of scope for mutation.
 
-## Recorded v1 defaults
+## Historical mock defaults
 
-These defaults make the isolated demo and unapplied contract deterministic. They are recorded explicitly and are not represented as approved production policy.
+These defaults describe the original lab. The direct-share decision above
+supersedes its manual acceptance and mock-only behavior.
 
 | Decision | v1 default |
 |---|---|
@@ -43,14 +59,14 @@ These defaults make the isolated demo and unapplied contract deterministic. They
 - Approved domain, web authentication, deferred install continuation, and authenticated web reading.
 - Immediate revocation mechanism for already-issued attachment URLs.
 
-## Live-readiness constraints discovered during implementation
+## Staging readiness
 
-- The mock is the only runnable adapter. The Swift live shell stays unavailable
-  until its DTO-returning RPC contract is reconciled with the migration and the
-  result is validated with real A/B/C JWTs on approved staging.
-- Revocation must purge persisted feed, search, media, and URL caches even on a
-  cold start. The demo's in-memory accessible-set diff is not sufficient proof
-  of that production boundary.
+- The Swift client now calls the migration’s actual RPCs and has been validated
+  against disposable local services. Approved staging still needs schema
+  reconciliation and the same authorization checks.
+- Shared feed/thread content is kept out of persistent read caches in this
+  slice. Adding offline shared search or file delivery needs a revocation
+  design and a seeded-cache cold-start test.
 - Attachment sharing stays blocked until signing happens behind a
   server-controlled maximum TTL and post-revocation URL/file-cache behavior is
   verified.

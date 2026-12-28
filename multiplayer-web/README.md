@@ -3,9 +3,10 @@
 This is a deliberately generic landing page for `GET /invite/<opaque-token>`.
 It does not identify the inviter, recipient, entry, thread, or attachments. The
 server validates the route but never reflects or logs the token. Browser code
-uses the token only to build the exact `https://kebab.example/invite/<opaque-token>`
-universal-link contract understood by the iOS router when the user taps **Open
-in Kebab**.
+uses it to build `kebab-multiplayer://invite/<opaque-token>` when the user taps
+**Open in Kebab**. The app keeps the token through email sign-in and claims it
+against the verified recipient address. Existing Kebab users receive direct
+access and have no reason to use this landing page.
 
 There is no Supabase key, resource lookup, analytics, cookie, local storage,
 session storage, or token-bearing server log. Invite responses are `no-store`
@@ -39,9 +40,8 @@ After the approved App Store destination exists, replace the
 only an HTTPS `apps.apple.com` URL. Until then, the checked-in fallback is the
 generic App Store home page.
 
-`kebab.example` is a placeholder contract, not an approved deployment domain.
-The host must be changed in the web and iOS routers together once a domain is
-approved; no fallback host is accepted.
+`kebab.example` is the placeholder HTTPS host. Once an approved domain is
+available, update the iOS link builder/parser and configure Associated Domains.
 
 ## Hosting contract and current blockers
 
@@ -65,9 +65,8 @@ confirmed.
 The following remain blocked outside this static slice:
 
 - approved production domain and HTTPS hosting;
-- iOS Associated Domains entitlement and custom URL-scheme registration;
-- authentication plus deferred invite continuation after sign-in/install;
-- server-side invite hashing, expiry, revocation, and acceptance;
+- iOS Associated Domains entitlement and real-device association verification;
+- post-install continuation (the recipient can reopen the link after install);
 - authenticated canonical entry/thread reading on the web;
 - App Store destination approval; and
 - deployment and real-device universal-link verification.

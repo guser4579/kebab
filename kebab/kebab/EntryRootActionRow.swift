@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Root-entry actions (resurface, pin, fire) with optional chat shortcut to `EntryDetailView`.
+/// Root-entry actions with an optional chat shortcut to `EntryDetailView`.
 /// Used by feed rows (`includeChat: true`) and root `EntryDetailView` (`includeChat: false`).
 struct EntryRootActionRow: View {
 
@@ -10,9 +10,9 @@ struct EntryRootActionRow: View {
     var showResurface: Bool = true
     var onResultActivated: (() -> Void)?
     var onResurfaceTapped: (() -> Void)?
-    var onFireTapped: (() -> Void)?
 
     @State private var isResurfacing = false
+    @State private var sharing = false
 
     var body: some View {
         HStack(spacing: Style.Spacing.x4) {
@@ -36,7 +36,8 @@ struct EntryRootActionRow: View {
                 .accessibilityLabel("Open entry")
             }
 
-            if showResurface {
+            if showResurface && !entry.isTombstone &&
+                (entry.share_context_id == nil || entry.user_id == feedViewModel?.currentUserId) {
                 Button {
                     guard !isResurfacing else { return }
                     isResurfacing = true
@@ -53,18 +54,25 @@ struct EntryRootActionRow: View {
                 .accessibilityValue(String(entry.resurface_count))
             }
 
-            Button {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                onFireTapped?()
-            } label: {
-                Icon("fire-03")
-                    .foregroundColor(Style.Color.secondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+            if let feedViewModel, feedViewModel.multiplayer != nil,
+               entry.user_id == feedViewModel.currentUserId,
+               !entry.isPending && !entry.isTombstone && entry.parent_id == nil {
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    sharing = true
+                } label: {
+                    Icon("share-03")
+                        .foregroundColor(Style.Color.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .frame(width: Style.Icon.grid, height: Style.Icon.grid)
+                .accessibilityLabel("Share entry")
+                .sheet(isPresented: $sharing) {
+                    MultiplayerShareView(entry: entry, feedViewModel: feedViewModel)
+                        .presentationDetents([.medium])
+                }
             }
-            .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-            .accessibilityLabel("Fire")
-            .accessibilityValue(String(entry.fire_count))
         }
         .frame(minHeight: 24, alignment: .leading)
         .onChange(of: entry.resurface_count) {

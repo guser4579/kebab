@@ -4,9 +4,16 @@ import Supabase
 final class EntryRepository {
 
     private let supabase: SupabaseClient
+    private let multiplayerEnabled: Bool
 
-    init(supabase: SupabaseClient) {
+    init(supabase: SupabaseClient, multiplayerEnabled: Bool = false) {
         self.supabase = supabase
+        self.multiplayerEnabled = multiplayerEnabled
+    }
+
+    private var columns: String {
+        let base = "id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments"
+        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id" : base
     }
 
     /// Returns entries belonging to `collectionId` ordered by when they were added to the collection.
@@ -25,7 +32,7 @@ final class EntryRepository {
     func fetchEntry(id: UUID) async throws -> Entry? {
         let entries: [Entry] = try await supabase
             .from("entries")
-            .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
+            .select(columns)
             .eq("id", value: id)
             .limit(1)
             .execute()
@@ -52,7 +59,7 @@ final class EntryRepository {
         while true {
             try Task.checkCancellation()
             let query = supabase.from("entries")
-                .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments", count: .exact)
+                .select(columns, count: .exact)
                 .eq("root_id", value: rootId)
             if let cursor {
                 _ = query.or("created_at.lt.\(cursor.timestamp),and(created_at.eq.\(cursor.timestamp),id.lt.\(cursor.entry.id.uuidString))")

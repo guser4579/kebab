@@ -28,9 +28,9 @@ for (const invalidPath of [
 }
 
 const deepLink = new URL(deepLinkForInviteToken(token));
-assert.equal(deepLink.protocol, "https:");
-assert.equal(deepLink.hostname, "kebab.example");
-assert.equal(deepLink.pathname, `/invite/${token}`);
+assert.equal(deepLink.protocol, "kebab-multiplayer:");
+assert.equal(deepLink.hostname, "invite");
+assert.equal(deepLink.pathname, `/${token}`);
 assert.equal(deepLink.search, "");
 assert.equal(deepLink.hash, "");
 assert.throws(() => deepLinkForInviteToken("entry-id=private"), TypeError);

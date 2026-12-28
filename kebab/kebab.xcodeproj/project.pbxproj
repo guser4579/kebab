@@ -32,6 +32,7 @@
 		1495E25C2F5B76A600945B31 /* Exceptions for "kebab" folder in "kebab" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Info.Debug.plist,
 				Info.plist,
 			);
 			target = 1498E94A2F5649F200FA9F11 /* kebab */;
@@ -368,7 +369,7 @@
 				DEVELOPMENT_TEAM = CPAS7LJ7Q5;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = kebab/Info.plist;
+				INFOPLIST_FILE = kebab/Info.Debug.plist;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "The camera lets you attach photos to entries.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone lets you dictate entries with your voice.";

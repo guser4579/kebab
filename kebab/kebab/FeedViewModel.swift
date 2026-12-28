@@ -100,6 +100,8 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var pendingReplies: [Entry] = []
     @Published private(set) var sendingReplyIDs: Set<UUID> = []
     let replyConfirmed = PassthroughSubject<Entry, Never>()
+    let sharedEntryChanged = PassthroughSubject<Entry, Never>()
+    let multiplayer: MultiplayerRepository?
     var onReplyConfirmed: ((Entry, Bool) -> Void)?
 
     func configure(userId: UUID) {
@@ -118,6 +120,7 @@ final class FeedViewModel: ObservableObject {
         kickFlush()
         sendingReplyIDs.removeAll()
         pendingReplies = outbox.loadReplies(owner: userId)
+        drainSharedReplies()
     }
 
     /// Fans a patch out to wherever the row actually lives. For patches that
@@ -213,15 +216,17 @@ final class FeedViewModel: ObservableObject {
     private let pathMonitor = NWPathMonitor()
     private var isFlushing = false
     private var outboxRetry: Task<Void, Never>?
+    private var sharedReplyRetry: Task<Void, Never>?
     private var retryDelay: Double = 1
     private var enrichmentDrains: Set<UUID> = []
     private var enrichmentWake: Task<Void, Never>?
 
     let entryWrites: EntryMutationQueue
 
-    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil) {
+    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false) {
         self.entryWrites = entryWrites ?? EntryMutationQueue()
-        self.repository = EntryRepository(supabase: supabase)
+        self.repository = EntryRepository(supabase: supabase, multiplayerEnabled: multiplayerEnabled)
+        self.multiplayer = multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil
         self.collectionRepository = CollectionRepository(supabase: supabase)
         self.attachmentStorage = AttachmentStorage(supabase: supabase)
         self.xPosts = XPostRepository(supabase: supabase)
@@ -236,6 +241,7 @@ final class FeedViewModel: ObservableObject {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
             Task { @MainActor [weak self] in
+                self?.drainSharedReplies()
                 await self?.flushOutbox()
                 // Same signal, same reason: work that was owed to a saved
                 // entry and couldn't complete while the network was gone.
@@ -287,7 +293,24 @@ final class FeedViewModel: ObservableObject {
     }
 
     func kickFlush() {
+        drainSharedReplies()
         Task { await flushOutbox() }
+    }
+
+    private func drainSharedReplies() {
+        guard multiplayer != nil else { return }
+        for reply in pendingReplies where reply.share_context_id != nil {
+            deliverReply(reply, initialSend: false)
+        }
+    }
+
+    private func scheduleSharedReplyRetry() {
+        guard sharedReplyRetry == nil else { return }
+        sharedReplyRetry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            self?.sharedReplyRetry = nil
+            self?.drainSharedReplies()
+        }
     }
 
     /// Read the next item from the live queue after each awaitable upload.
@@ -1012,7 +1035,13 @@ final class FeedViewModel: ObservableObject {
                         self.onCommentContentChanged?()
                     }
                 case .fire: try await self.repository.fireEntry(id: base.id)
-                case .resurface: try await self.repository.resurfaceEntry(id: base.id)
+                case .resurface:
+                    if base.share_context_id != nil, let multiplayer = self.multiplayer {
+                        let mutationID = UUID()
+                        try await self.retrySharedMutation { try await multiplayer.resurface(base.id, mutationID: mutationID) }
+                    } else {
+                        try await self.repository.resurfaceEntry(id: base.id)
+                    }
                 }
                 return true
             } catch {
@@ -1035,7 +1064,47 @@ final class FeedViewModel: ObservableObject {
     }
 
     func updateEntryContent(entry: Entry, content: String) -> Task<Bool, Never> {
-        enqueue(.content(content), entry: entry)
+        guard entry.share_context_id != nil else { return enqueue(.content(content), entry: entry) }
+        return Task {
+            guard let multiplayer, entry.user_id == currentUserId else { return false }
+            errorMessage = nil
+            let mutationID = UUID()
+            do {
+                _ = try await retrySharedMutation { try await multiplayer.edit(entry, content: content, mutationID: mutationID) }
+                await refreshSharedEntry(entry.id)
+                return true
+            } catch {
+                errorMessage = (error as? PostgrestError)?.code == "40001"
+                    ? "This entry changed. Your draft is still here. Reopen the latest entry before editing again."
+                    : "Couldn’t save the shared edit. Your draft is still here."
+                await refreshSharedEntry(entry.id)
+                return false
+            }
+        }
+    }
+
+    func refreshSharedEntry(_ id: UUID) async {
+        guard let row = await fetchEntry(id: id), row.share_context_id != nil else { return }
+        if row.parent_id == nil { onEntryChanged?(row) }
+        sharedEntryChanged.send(row)
+    }
+
+    func deleteSharedEntry(_ entry: Entry) async -> Bool {
+        guard let multiplayer, entry.user_id == currentUserId, entry.share_context_id != nil else { return false }
+        let mutationID = UUID()
+        do {
+            _ = try await retrySharedMutation { try await multiplayer.delete(entry, mutationID: mutationID) }
+            await refreshSharedEntry(entry.id)
+            return true
+        } catch {
+            await refreshSharedEntry(entry.id)
+            return false
+        }
+    }
+
+    private func retrySharedMutation<T>(_ send: () async throws -> T) async throws -> T {
+        do { return try await send() }
+        catch where (error as NSError).domain == NSURLErrorDomain { return try await send() }
     }
 
     @discardableResult
@@ -1044,7 +1113,7 @@ final class FeedViewModel: ObservableObject {
         let current = entryWrites.pendingContent(for: base) ?? base.content
         let content = Checklist.toggling(current, lineIndex: lineIndex)
         guard content != current else { return Task { true } }
-        return enqueue(.content(content), entry: base)
+        return updateEntryContent(entry: base, content: content)
     }
 
     /// Toggles `is_content_hidden` with an immediate optimistic patch that
@@ -1098,14 +1167,20 @@ final class FeedViewModel: ObservableObject {
         try? await repository.fetchEntry(id: id)
     }
 
-    func queueReply(content: String, parentId: UUID, rootId: UUID, depth: Int) -> Bool {
+    func authorizedEntry(id: UUID) async throws -> Entry? {
+        try await repository.fetchEntry(id: id)
+    }
+
+    func queueReply(content: String, parentId: UUID, rootId: UUID, depth: Int, shareContextID: UUID? = nil) -> Bool {
         guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let id = UUID()
         let reply = Entry(
-            id: UUID(), user_id: owner, parent_id: parentId, root_id: rootId, depth: depth,
+            id: id, user_id: owner, parent_id: parentId, root_id: rootId, depth: depth,
             content: content, created_at: Date(), pinned_at: nil, isContentHidden: false,
             comment_count: nil, resurface_count: 0, fire_count: 0, attachments: nil,
-            collection_id: nil, collection_name: nil, collection_parent_id: nil, collection_parent_name: nil
+            collection_id: nil, collection_name: nil, collection_parent_id: nil, collection_parent_name: nil,
+            share_context_id: shareContextID, last_mutation_id: shareContextID == nil ? nil : id
         )
         do { try outbox.saveReply(reply) } catch { return false }
         pendingReplies.append(reply)
@@ -1131,21 +1206,34 @@ final class FeedViewModel: ObservableObject {
                 guard session.user.id == reply.user_id else { return }
                 let confirmed: Entry
                 let alreadyStored: Bool
-                do {
-                    try await repository.insertComment(id: reply.id, userId: reply.user_id,
-                                                       parentId: parentId, rootId: rootId,
-                                                       depth: reply.depth, content: reply.content)
-                    confirmed = reply
-                    alreadyStored = false
-                } catch where Self.isDuplicateKey(error) {
-                    // A lost acknowledgement can leave a committed row behind. Verify the
-                    // original payload before retiring its local recovery record.
+                if let contextID = reply.share_context_id {
+                    guard let multiplayer else { return }
+                    let savedID = try await retrySharedMutation {
+                        try await multiplayer.append(reply, contextID: contextID, parentID: parentId)
+                    }
+                    guard savedID == reply.id else { return }
+                    // An authorized canonical read also prevents a receipt
+                    // replay after revocation from putting content back in view.
                     guard let row = try await repository.fetchEntry(id: reply.id),
-                          row.id == reply.id, row.user_id == reply.user_id, row.root_id == rootId,
-                          row.parent_id == parentId, row.depth == reply.depth, row.content == reply.content
-                    else { throw error }
+                          row.user_id == reply.user_id, row.share_context_id == contextID else { return }
                     confirmed = row
                     alreadyStored = true
+                } else {
+                    do {
+                        try await repository.insertComment(id: reply.id, userId: reply.user_id,
+                                                           parentId: parentId, rootId: rootId,
+                                                           depth: reply.depth, content: reply.content)
+                        confirmed = reply
+                        alreadyStored = false
+                    } catch where Self.isDuplicateKey(error) {
+                        // Verify a lost acknowledgement against the original payload.
+                        guard let row = try await repository.fetchEntry(id: reply.id),
+                              row.id == reply.id, row.user_id == reply.user_id, row.root_id == rootId,
+                              row.parent_id == parentId, row.depth == reply.depth, row.content == reply.content
+                        else { throw error }
+                        confirmed = row
+                        alreadyStored = true
+                    }
                 }
                 guard currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id else { return }
                 try outbox.removeConfirmedReply(reply)
@@ -1159,7 +1247,10 @@ final class FeedViewModel: ObservableObject {
                 if initialSend, currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id {
                     applyCommentCountDelta(rootId: rootId, delta: -1)
                 }
-                // The submitted text stays on disk. Retry is explicit and reuses this ID.
+                if reply.share_context_id != nil, (error as NSError).domain == NSURLErrorDomain {
+                    scheduleSharedReplyRetry()
+                }
+                // The submitted text stays on disk until a matching receipt.
             }
         }
     }

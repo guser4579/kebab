@@ -61,6 +61,9 @@ struct MainAppView: View {
     /// unwinds one level at a time (Submenu → Menu → Feed).
     @State private var isSettingsDetailOpen: Bool = false
     @State private var isSearchActive: Bool = false
+    @State private var isActivityActive = false
+    @State private var multiplayerTarget: Entry?
+    @Binding private var onboarding: MultiplayerLink?
     /// The suspended Search session. Created when Search opens; destroyed when
     /// the user fully backs out (fully backing out ends Search). Never
     /// persisted — a true cold launch starts fresh.
@@ -129,8 +132,10 @@ struct MainAppView: View {
 
     let authViewModel: AuthViewModel
 
-    init(supabase: SupabaseClient, authViewModel: AuthViewModel) {
+    init(supabase: SupabaseClient, authViewModel: AuthViewModel, multiplayerEnabled: Bool = false,
+         onboarding: Binding<MultiplayerLink?> = .constant(nil)) {
         self.supabase = supabase
+        _onboarding = onboarding
         let owner = authViewModel.currentUserId?.uuidString ?? "signed-out"
         let textDraftKey = Self.feedDraftKey + "." + owner
         linkDraftKey = Self.feedLinkDraftKey + "." + owner
@@ -148,10 +153,13 @@ struct MainAppView: View {
         _composerDraft = State(initialValue: FeedTextDraft(storageKey: textDraftKey))
         _composerLink = State(initialValue: defaults.string(forKey: linkDraftKey).flatMap(URL.init(string:)))
         let entryWrites = EntryMutationQueue()
-        _feedViewModel = StateObject(wrappedValue: FeedViewModel(supabase: supabase, entryWrites: entryWrites))
+        _feedViewModel = StateObject(wrappedValue: FeedViewModel(
+            supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
         _collectionsViewModel = StateObject(wrappedValue: CollectionsViewModel(supabase: supabase))
-        _scopeCoordinator = StateObject(wrappedValue: FeedScopeCoordinator(supabase: supabase, entryWrites: entryWrites))
-        _searchCorpusStore = StateObject(wrappedValue: SearchCorpusStore(supabase: supabase, entryWrites: entryWrites))
+        _scopeCoordinator = StateObject(wrappedValue: FeedScopeCoordinator(
+            supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
+        _searchCorpusStore = StateObject(wrappedValue: SearchCorpusStore(
+            supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
         _profileStore = StateObject(wrappedValue: ProfileStore(supabase: supabase))
         _reminderStore = StateObject(wrappedValue: ReminderStore(
             repository: ReminderRepository(supabase: supabase)
@@ -447,6 +455,30 @@ struct MainAppView: View {
         isReminderDeepLinkActive = true
     }
 
+    private func openMultiplayerEntry(_ id: UUID) async {
+        // Always reauthorize the exact entry before reopening it from activity.
+        guard let entry = await feedViewModel.fetchEntry(id: id) else {
+            showTransientNotice("That entry is unavailable")
+            return
+        }
+        multiplayerTarget = entry
+    }
+
+    private func continueOnboarding() async {
+        guard let link = onboarding, let repository = feedViewModel.multiplayer else { return }
+        do {
+            let id = try await repository.claim(link, mutationID: UUID())
+            guard onboarding == link else { return }
+            await openMultiplayerEntry(id)
+            scopeCoordinator.revalidateAllWarm()
+            onboarding = nil
+        } catch {
+            guard onboarding == link else { return }
+            if (error as NSError).domain != NSURLErrorDomain { onboarding = nil }
+            showTransientNotice("Couldn’t open the sharing link")
+        }
+    }
+
     /// Transient strip in the reclaimed area above the composer, targeting
     /// the entry that was just created. Flat capsules, feed language.
     private var postCaptureStrip: some View {
@@ -578,6 +610,7 @@ struct MainAppView: View {
                             }
                             isSearchActive = true
                         },
+                        onActivityTapped: feedViewModel.multiplayer == nil ? nil : { isActivityActive = true },
                         showsBottomSeparator: false
                     )
 
@@ -695,9 +728,6 @@ struct MainAppView: View {
                                             scopeCoordinator.revalidateScopes(containing: entry)
                                         }
                                     }
-                                },
-                                onFireTapped: { entry in
-                                    feedViewModel.fireEntry(entry: entry)
                                 },
                                 onPendingWarningTapped: { entry in
                                     pendingWarningId = entry.id
@@ -1220,6 +1250,33 @@ struct MainAppView: View {
             .navigationDestination(isPresented: $isSearchActive) {
                 if let workspace = searchWorkspace {
                     SearchView(workspace: workspace, feedViewModel: feedViewModel)
+                }
+            }
+            .navigationDestination(isPresented: $isActivityActive) {
+                if let repository = feedViewModel.multiplayer {
+                    MultiplayerActivityView(repository: repository, open: openMultiplayerEntry)
+                }
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { multiplayerTarget != nil }, set: { if !$0 { multiplayerTarget = nil } }
+            )) {
+                if let entry = multiplayerTarget {
+                    if entry.parent_id != nil, let root = entry.root_id {
+                        CommentDetailView(comment: entry, rootId: root, feedViewModel: feedViewModel,
+                                          highlightAnchorOnArrival: true)
+                    } else {
+                        EntryDetailView(entry: entry, feedViewModel: feedViewModel, highlightOnArrival: true)
+                    }
+                }
+            }
+            .task(id: scenePhase == .active ? onboarding : nil) {
+                if scenePhase == .active { await continueOnboarding() }
+            }
+            .task(id: scenePhase) {
+                guard feedViewModel.multiplayer != nil, scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    await scopeCoordinator.store(for: .all).revalidateNewest()
                 }
             }
             // Fully backing out of Search ends the session; the next open

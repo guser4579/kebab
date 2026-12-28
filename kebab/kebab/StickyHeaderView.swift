@@ -12,6 +12,7 @@ struct StickyHeaderView: View {
     var showsControls = true
     var onSettingsTapped: (() -> Void)?
     var onSearchTapped: (() -> Void)?
+    var onActivityTapped: (() -> Void)?
     /// The feed screen hides this hairline: the collection nav bar directly
     /// below draws the single separator between chrome and feed.
     var showsBottomSeparator: Bool = true
@@ -58,6 +59,18 @@ struct StickyHeaderView: View {
                     .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                     .accessibilityLabel("Settings")
                     Spacer(minLength: 0)
+                    if let onActivityTapped {
+                        Button(action: onActivityTapped) {
+                            Image(systemName: "bell")
+                                .font(.system(size: Style.Icon.glyph))
+                                .foregroundStyle(Style.Color.primaryText)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .frame(width: Style.Icon.grid, height: Style.Icon.grid)
+                        .padding(.trailing, Style.Spacing.x2)
+                        .accessibilityLabel("Activity Center")
+                    }
                     Button {
                         onSearchTapped?()
                     } label: {

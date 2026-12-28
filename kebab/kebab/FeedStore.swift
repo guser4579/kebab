@@ -27,6 +27,12 @@ private nonisolated struct FeedPageParams: Encodable, Sendable {
     let p_before_id: UUID?
 }
 
+private nonisolated struct MultiplayerPageParams: Encodable, Sendable {
+    let p_limit: Int
+    let p_before_order_at: String?
+    let p_before_id: UUID?
+}
+
 /// Paged, stale-while-revalidate store for ONE feed scope (All, a parent
 /// aggregate, or a sub-collection). Owns the canonical
 /// newest-first entry array, keyset pagination into history, ID-based merge
@@ -101,19 +107,21 @@ final class FeedStore: ObservableObject {
 
 
     private let supabase: SupabaseClient
+    private let multiplayerEnabled: Bool
 
     private let entryWrites: EntryMutationQueue?
 
-    init(supabase: SupabaseClient, scope: FeedScope, entryWrites: EntryMutationQueue? = nil) {
+    init(supabase: SupabaseClient, scope: FeedScope, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false) {
         self.entryWrites = entryWrites
         self.supabase = supabase
         self.scope = scope
+        self.multiplayerEnabled = multiplayerEnabled
         self.owner = supabase.auth.currentSession?.user.id
         // SWR: open instantly on the cached newest page.
         guard let owner else { return }
         let legacy = LocalStore.load([Entry].self, from: scope.cacheKey)
         if let cached = LocalStore.load([Entry].self, from: cacheKey) ?? legacy,
-           cached.allSatisfy({ $0.user_id == owner }) {
+           cached.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) {
             entries = cached
             loadedIds = Set(cached.map(\.id))
             hasLoadedOnce = true
@@ -127,8 +135,14 @@ final class FeedStore: ObservableObject {
     private func fetchPage(limit: Int, before: (raw: String, id: UUID)?) async throws -> [FeedPageRow] {
         guard belongsToSession else { throw CancellationError() }
         let protect = entryWrites?.protectPage()
-        let rows: [FeedPageRow] = try await supabase
-            .rpc("get_feed_page", params: FeedPageParams(
+        let rows: [FeedPageRow]
+        if multiplayerEnabled && scope == .all {
+            rows = try await supabase.rpc("multiplayer_get_feed_page", params: MultiplayerPageParams(
+                p_limit: limit, p_before_order_at: before?.raw, p_before_id: before?.id
+            )).execute().value
+        } else {
+            let name = multiplayerEnabled ? "multiplayer_get_scoped_feed_page" : "get_feed_page"
+            rows = try await supabase.rpc(name, params: FeedPageParams(
                 p_collection_id: scope.collectionId,
                 p_include_subs: scope.includeSubs,
                 p_limit: limit,
@@ -137,6 +151,7 @@ final class FeedStore: ObservableObject {
             ))
             .execute()
             .value
+        }
         guard belongsToSession, !Task.isCancelled else { throw CancellationError() }
         return rows.compactMap { row in
             guard !deletedIds.contains(row.entry.id) else { return nil }
@@ -196,6 +211,14 @@ final class FeedStore: ObservableObject {
         for offset in stride(from: 0, to: ids.count, by: 75) {
             guard revision == localRevision, belongsToSession, !Task.isCancelled else { return }
             let batch = Array(ids[offset..<min(offset + 75, ids.count)])
+            if multiplayerEnabled && scope == .all {
+                guard let rows: [Visibility] = try? await supabase.rpc("multiplayer_feed_visibility", params: [
+                    "p_entry_ids": batch
+                ]).execute().value, revision == localRevision, belongsToSession, !Task.isCancelled else { return }
+                let visible = Set(rows.filter(\.visible).map(\.id))
+                removeMissing(Set(batch).subtracting(visible))
+                continue
+            }
             guard let response: PostgrestResponse<[MembershipCheck]> = try? await supabase.from("entries")
                 .select("id,collection_entries(collection_id,collections(parent_id))", count: .exact)
                 .in("id", values: batch).execute(),
@@ -208,11 +231,17 @@ final class FeedStore: ObservableObject {
                 case .parent(let id): return row.collection_entries.contains { $0.collection_id == id || $0.collections?.parent_id == id }
                 }
             }.map(\.id)
-            let gone = Set(batch).subtracting(kept).filter { membershipIsPending?($0) != true }
-            entries.removeAll { gone.contains($0.id) }
-            pendingArrivals.removeAll { gone.contains($0.id) }
-            loadedIds.subtract(gone)
+            removeMissing(Set(batch).subtracting(kept))
         }
+    }
+
+    private struct Visibility: Decodable { let id: UUID; let visible: Bool }
+
+    private func removeMissing(_ ids: Set<UUID>) {
+        let gone = ids.filter { membershipIsPending?($0) != true }
+        entries.removeAll { gone.contains($0.id) }
+        pendingArrivals.removeAll { gone.contains($0.id) }
+        loadedIds.subtract(gone)
     }
 
     /// Inserts arrivals at the live edge (index 0 side of newest-first),
@@ -501,8 +530,10 @@ final class FeedStore: ObservableObject {
     }
 
     private func saveCache() {
-        guard belongsToSession else { return }
-        LocalStore.save(Array(entries.prefix(initialPageSize)), as: cacheKey)
+        guard belongsToSession, let owner else { return }
+        // The server must authorize shared content again after a cold start.
+        LocalStore.save(Array(entries.lazy.filter { $0.share_context_id == nil && $0.user_id == owner }
+            .prefix(initialPageSize)), as: cacheKey)
     }
 }
 

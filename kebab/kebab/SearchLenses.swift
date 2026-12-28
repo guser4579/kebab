@@ -133,7 +133,7 @@ nonisolated enum SearchLenses {
         let fired = roots
             .filter { $0.fire_count > 0 }
             .sorted(by: byCount(\.fire_count, lastActivity: lastActivity))
-        tiles.append(listTile("fired", "Fired", "fire-03", fired.map {
+        tiles.append(listTile("fired", "Fired", "bookmark-02", fired.map {
             member($0, "Fired \(times($0.fire_count))", lastActivity[$0.id, default: $0.created_at])
         }, color: .pink))
 

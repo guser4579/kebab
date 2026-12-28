@@ -11,7 +11,7 @@ export function deepLinkForInviteToken(token) {
   if (!tokenPattern.test(token)) {
     throw new TypeError("Invalid invite token");
   }
-  return `https://kebab.example/invite/${encodeURIComponent(token)}`;
+  return `kebab-multiplayer://invite/${encodeURIComponent(token)}`;
 }
 
 function configuredAppStoreURL() {

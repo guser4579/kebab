@@ -333,8 +333,6 @@ struct WelcomeDemoCardView: View {
             Icon("refresh-04")
                 .foregroundColor(Style.Color.secondary)
 
-            Icon("fire-03")
-                .foregroundColor(Style.Color.secondary)
         }
         .frame(minHeight: 24, alignment: .leading)
     }

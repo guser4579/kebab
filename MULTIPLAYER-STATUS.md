@@ -1,236 +1,117 @@
-# Kebab multiplayer v1 status
+# Kebab multiplayer v1
 
-**Updated:** December 28, 2026
-**Branch:** `codex/multiplayer-v1`
-**Worktree:** `/Users/seanforquer/Documents/Codex/Kebab-Multiplayer-v1`
-**Base:** untouched `origin/release/1.0-readiness` at `a861415`
+December 28, 2026 · `codex/multiplayer-v1`
 
-## Outcome
+Kebab uses its regular iOS feed, composer, entry and comment screens for sharing.
+Enter the recipient’s email from the share button below a standalone entry.
+A verified existing account receives active membership and one Activity Center
+item immediately. An unregistered email receives a seven-day onboarding link
+that opens the shared entry after the recipient signs in with that verified email.
 
-The first multiplayer vertical slice is complete as a deterministic,
-feature-flagged **mock-only** iOS demo. The existing app remains the default
-launch path. An additive, unapplied Supabase migration and rollback-only
-authorization fixture specify the intended server boundary, but live
-multiplayer remains disabled until the schema/client contract is reconciled
-and validated on an approved disposable Supabase project.
+## Run in Xcode
 
-The playable slice covers:
+Open `kebab/kebab.xcodeproj` in this worktree with the `kebab` Debug scheme.
+In **Edit Scheme → Run → Arguments**, add `-multiplayer_v1 YES` and set these
+environment variables for the local or approved staging project.
 
-- Avery (A) sharing one canonical existing entry and thread with Blake (B);
-- a one-recipient opaque invite with a seven-day expiry;
-- acceptance into the normal chronological All feed;
-- the pre-existing reply, new replies, author-only edit/delete, revision
-  conflicts, and safe tombstones;
-- per-user hide without changing Avery's feed, plus leave/revoke behavior;
-- locked private references, redacted metadata, and access requests;
-- generic chronological activity notifications and precise authorized links;
-- durable offline replies, automatic reconnect drain, lost-ack replay, and
-  exactly-once application; and
-- private attachment authorization with no exposed storage path.
+| Variable | Value for the disposable local services |
+| --- | --- |
+| `KEBAB_MULTIPLAYER_SUPABASE_URL` | `http://127.0.0.1:55440` |
+| `KEBAB_MULTIPLAYER_SUPABASE_KEY` | The anonymous key printed by the local gateway |
 
-## Run the iOS demo
+Keep simulator signing set to **Sign to Run Locally** so the Supabase SDK can
+store the session in Keychain. Sign in separately as `avery@kebab.example`
+and `blake@kebab.example` using the codes from local Mailpit
+(`http://127.0.0.1:55443`). Use the seeded picnic entry or create a text entry.
+Tap **Share entry** next to **Resurface entry**, enter Blake’s email and tap
+**Share**. On Blake’s simulator open **All** or the bell in the app header,
+then open the shared thread. All refreshes on foreground entry and every
+15 seconds while the app is active. The recipient’s action menu has
+**Hide from All** and **Leave shared entry**.
 
-1. Open
-   `/Users/seanforquer/Documents/Codex/Kebab-Multiplayer-v1/kebab/kebab.xcodeproj`
-   in Xcode.
-2. Select the `kebab` scheme, a current iPhone simulator, and the Debug
-   configuration.
-3. In **Product → Scheme → Edit Scheme → Run → Arguments**, add these launch
-   arguments:
+The feature requires an explicit alternate backend in Debug. The production
+project cannot be selected by the multiplayer flag, and the release scheme
+continues to use the single-player routes. Both the mock and its launch flag
+have been removed.
 
-   ```text
-   -multiplayer_v1 YES
-   -multiplayer_demo YES
-   ```
+## Disposable local backend
 
-4. Run the app. Confirm the header says **Multiplayer v1 lab** and **MOCK
-   ONLY**. If it does not, stop: the demo adapter was not selected.
-5. As **Avery**, tap **Share with Blake**. The app creates an opaque invite and
-   then exposes the system share sheet through **Share invite link**.
-6. Switch to **Blake** and tap **Accept invitation**. Open the shared card to
-   see the existing `Bring a blanket` reply.
-7. Turn **Network** off, add a reply, and confirm it remains visibly queued.
-   Turn Network on; it synchronizes automatically and appears once.
-8. Switch to Avery and open **Activity** to see Blake's generic reply event.
-   Open it to navigate to the exact contribution. Each author can use the
-   ellipsis menu only on their own contribution.
-9. As Blake, open the thread to see the locked private reference and request
-   access. Return to All and tap **Hide from my All feed**; switch to Avery to
-   confirm Avery's entry was not removed.
-10. Use **Reset** to return to the deterministic initial fixture. Reset also
-    invalidates all previously issued demo invite tokens and clears the demo
-    outboxes.
-
-The demo is selected only when **both** flags are present in a Debug build.
-There is no automatic live-to-mock fallback, and Release builds cannot select
-the demo adapter.
-
-## Run verification
-
-From the worktree root:
+Requires PostgreSQL 18 with pgcrypto, PostgREST, GoTrue, Mailpit, and Node.
+The tests were run with PostgreSQL 18.6, PostgREST 16.5, and GoTrue from
+Supabase Auth revision `bd9b93f`. Run everything below from the worktree root.
+Use a new local cluster listening only on loopback port 55438. The GoTrue
+database must be called `postgres` and its setup administrator `postgres`.
+The paths in the first command are examples for Homebrew PostgreSQL.
 
 ```sh
-cd kebab
-xcodebuild test \
-  -project kebab.xcodeproj \
-  -scheme kebab \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
-  CODE_SIGNING_ALLOWED=NO
-
-cd ../multiplayer-web
-npm test
+fixture="$(mktemp -d /tmp/kebab-multiplayer.XXXXXXXX)"
+pgbin=/opt/homebrew/opt/postgresql@18/bin
+"$pgbin/initdb" -D "$fixture/db" -A trust -U postgres
+"$pgbin/pg_ctl" -D "$fixture/db" -l "$fixture/postgres.log" \
+  -o "-h 127.0.0.1 -k $fixture -p 55438" start
+db='postgresql://postgres@127.0.0.1:55438/postgres?sslmode=disable'
+"$pgbin/psql" -X -v ON_ERROR_STOP=1 "$db" -c \
+  'create schema auth; create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role authenticator login noinherit; grant anon, authenticated to authenticator; grant usage on schema auth to anon, authenticated, service_role;'
+node supabase/tests/multiplayer_local_services.mjs /absolute/path/to/gotrue
 ```
 
-The SQL files are intentionally not runnable against the configured project.
-After approved staging introspection and migration review, an operator must
-explicitly enable the two safety settings documented at the top of
-`supabase/tests/multiplayer_v1_authorization.sql`. The fixture always ends in
-`ROLLBACK`.
+The foreground Node process starts real GoTrue, PostgREST, and Mailpit
+processes. In another terminal, open the worktree root and apply only to the
+explicit loopback connection below. The fixture baseline supplies the small
+part of the legacy schema that the checked-in migrations do not reconstruct.
+The original authorization matrix runs before the direct-share migration
+because that later migration removes client access to the old acceptance
+endpoints.
 
-## Milestone record
+```sh
+db='postgresql://postgres@127.0.0.1:55438/postgres?sslmode=disable'
+PGOPTIONS='-c kebab.multiplayer_fixture_target=disposable -c kebab.allow_multiplayer_authorization_fixture=on' \
+  /opt/homebrew/opt/postgresql@18/bin/psql -X -v ON_ERROR_STOP=1 "$db" \
+  -f supabase/tests/multiplayer_local_baseline.sql \
+  -f supabase/migrations/20260815_feed_pagination.sql \
+  -f supabase/migrations/20260819_entry_reminders.sql \
+  -f supabase/migrations/20261228_multiplayer_v1.sql \
+  -f supabase/tests/multiplayer_v1_authorization.sql \
+  -f supabase/migrations/20261229_multiplayer_direct_share.sql \
+  -c "notify pgrst, 'reload schema';"
+node supabase/tests/multiplayer_live_test.mjs
+node supabase/tests/multiplayer_live_test.mjs --seed-ui
+npm --prefix multiplayer-web test
+```
 
-### Milestone 0 — repository and backend inventory
+## Milestones and validation
 
-**Status:** complete
-
-- Read the technical brief, source decision ledger, implementation plan, and
-  build prompt in full.
-- Fetched current GitHub refs and created this isolated worktree without
-  changing, resetting, rebasing, or merging the release branch.
-- Mapped the canonical `Entry`, feed, thread, caches, search, outboxes,
-  attachments, auth, notification, link, web, migration, and test seams.
-- Verified that the configured Supabase project is production-wired, checked-in
-  migrations are not a complete baseline, and no approved staging/local
-  Supabase target is available.
-- Untouched baseline: **255 tests in 15 suites passed**.
-
-### Milestone 1 — authorization and data contract
-
-**Status:** local contract complete; runtime validation blocked
-
-- Added an unapplied additive migration for share contexts, explicit
-  memberships, hashed expiring invites, per-user hide, entry revisions,
-  tombstones, idempotency receipts, typed private references, access requests,
-  immutable activity, generic notification projections, and private attachment
-  metadata.
-- Added restrictive entry policies, RLS on collaboration tables, storage
-  policies tied to canonical entry authorization, fixed empty `search_path` on
-  every security-definer function, and explicit grants/revokes.
-- Added a deterministic A/B/C adversarial fixture covering private regressions,
-  outsider denial, expiry, revocation, duplicate acceptance, author rules,
-  stale revisions, tombstones, redaction, storage, notifications, and
-  exactly-once retry.
-- Mutation receipts bind actor, operation, and a canonical SHA-256 request
-  fingerprint; same-ID/different-intent reuse now fails closed. The fixture
-  explicitly checks changed invite and reply payloads.
-- PostgreSQL 18 parsing accepted **148 migration statements** and **77 fixture
-  statements**. All 15 mutation RPCs have matching replay/record fingerprints,
-  and all 25 security-definer functions have fixed empty search paths. No SQL
-  was applied to any remote project.
-
-### Milestone 2 — canonical iOS models and client boundary
-
-**Status:** complete for the demo; live adapter blocked
-
-- Extended canonical `Entry` decoding and copy helpers with nullable share,
-  revision, mutation, update, and tombstone fields while preserving legacy
-  defaults.
-- Added one `MultiplayerClient` boundary, deterministic actor-backed demo
-  implementation, and an explicitly unavailable live shell.
-- The live shell expects cohesive `multiplayer_v1_*` DTO RPC wrappers while the
-  unapplied migration currently exposes lower-level `multiplayer_*` RPCs. It
-  cannot be instantiated until those contracts match and staging validates
-  decoding, RLS, storage, and JWT behavior.
-
-### Milestone 3 — cache-first/outbox behavior
-
-**Status:** demo outbox complete; live persistent purge blocked
-
-- Added account-bound atomic reply records with stable mutation and entry IDs.
-- Replies persist before network work, survive store reconstruction, auto-drain
-  on reconnect, retry a lost acknowledgement with the same IDs, and retire only
-  after confirmation.
-- The demo store compares the complete accessible-entry set and exposes exact
-  removed IDs through a purge callback. Production feed/search/media caches do
-  not yet connect that callback, and a cold start cannot infer prior access from
-  an empty snapshot. Persistent revocation purge therefore remains a live-use
-  blocker and needs a seeded-cache cold-start test.
-
-### Milestone 4 — playable feature-flagged UI
-
-**Status:** complete
-
-- Added a default-off `multiplayer_v1` gate plus an independent Debug-only
-  `multiplayer_demo` gate.
-- Added the Avery/Blake switcher, online/offline control, normal All feed,
-  existing thread, composer, pending reply state, system share sheet, activity
-  inbox, author actions, tombstones, locked reference, access request, and
-  per-user hide.
-- The simulator build installed and launched with both flags on an iPhone 17;
-  visual smoke verification confirmed the mock-only screen and initial fixture.
-
-### Milestone 5 — safe invitation web surface
-
-**Status:** local surface complete; deployment blocked
-
-- Added a dependency-free static landing page for strict
-  `/invite/<opaque-token>` routes.
-- The page is generic, never fetches or reflects private metadata, never embeds
-  the token in HTML or logs, and uses no analytics, storage, cookies, or
-  Supabase credential.
-- Added no-store, CSP, no-referrer, no-frame, and noindex protections, plus an
-  AASA template restricted to `/invite/*`.
-- Web, iOS, and SQL share an exact 43-character unpadded-base64url token grammar
-  and strict `https://kebab.example/invite/<opaque-token>` route. The placeholder
-  host must be changed in both client surfaces after domain approval.
-
-### Milestone 6 — adversarial and regression verification
-
-**Status:** complete for locally executable checks
-
-- Final iOS run: **266 tests in 17 suites passed**, including all 255 existing
-  regressions and 11 new multiplayer/feature-flag tests.
-- Covered two users plus an outsider, invite expiry/revocation, thread
-  visibility, author-only mutations, stale conflicts, hide/leave, tombstones,
-  reference redaction, access requests, attachment denial, lost-ack retry,
-  duplicate prevention, generic notifications, strict links, and cache purge.
-- `npm test` passed for valid/invalid routes, token non-reflection, zero request
-  logging, generic HTML, privacy headers, and exact universal-link generation.
-- Adversarial review found no P0 blocker for the isolated demo. It identified
-  payload-unbound SQL idempotency and token grammar drift; both were repaired
-  before the final commit. Persistent cache purge and server-bounded attachment
-  URL expiry remain explicit live-use blockers.
-
-### Milestone 7 — integration and handoff
-
-**Status:** complete
-
-- The default single-player launch path is unchanged and the complete existing
-  suite passes.
-- No production data, policy, credential, billing, deployment, App Store
-  setting, release branch, or original dirty checkout was changed.
-- Final static checks and test rerun passed. All implementation and handoff
-  changes are included in the feature-branch commit.
-
-## External blockers and required next actions
-
-1. Obtain an approved disposable Supabase project and authoritative schema
-   introspection; reconcile the migration with every existing trigger, policy,
-   grant, function, and bucket before applying it.
-2. Choose one live RPC/DTO contract, implement matching server wrappers or
-   change the Swift adapter, then validate all A/B/C authorization assertions
-   with real JWTs. Future wrappers must derive identity from `auth.uid()` rather
-   than trust caller-supplied actor IDs. The current live adapter is deliberately
-   unavailable.
-3. Integrate revocation with persisted feed/search/media/URL caches and prove a
-   cold-start purge from a pre-seeded cache.
-4. Add a server-controlled attachment signer with a bounded TTL; verify expiry,
-   revocation latency, and URL/file-cache purge. Already-issued signed URLs
-   cannot be revoked sooner than their TTL under the proposed design.
-5. Approve tombstone/account-deletion identity retention and final invite,
-   access-request, and notification policies.
-6. Approve an HTTPS domain, replace `kebab.example` and the AASA placeholders,
-   configure Associated Domains/App Store fallback/web auth, deploy, and test
-   universal links on a real device.
-
-**Next safe action:** staging introspection and live contract reconciliation.
+- **Schema and authorization.** `20261228_multiplayer_v1.sql` defines the
+  collaboration context, member state, canonical entry revisions, tombstones,
+  references, access requests, activity and mutation receipts.
+  `20261229_multiplayer_direct_share.sql` adds email-bound onboarding claims,
+  atomic direct sharing, generic inbox rows, per-viewer feed visibility,
+  canonical metadata in collection reads, and shared-owner resurface.
+  It prevents old clients from inserting context-less shared replies and seals
+  the new attachment bucket for client delivery. The original SQL matrix
+  passed on local PostgreSQL with its expiry fixture corrected.
+- **iOS integration.** The share control uses the supplied SVG and the
+  resurface action’s sizing and alignment. The flame glyph and counter
+  treatments are hidden throughout the UI. Existing reaction counts and
+  client/backend methods remain available. Shared author actions and replies use
+  the authenticated RPCs, and offline replies use the existing on-disk outbox
+  and stable IDs. Shared rows are memory-only in the feed and excluded from the
+  private search corpus. Open threads refresh access while active.
+- **Live API verification.** The HTTP test passes with real GoTrue-issued
+  tokens, PostgREST, and PostgreSQL. Coverage includes immediate grants,
+  outsider denial, typed reference redaction, access requests, replay and
+  revision conflicts, author-only tombstones, preserved descendants,
+  hide/leave/revoke, generic notifications, and automatic onboarding claims.
+- **Simulator and regressions.** The signed Debug build passed 260 Swift tests
+  in 16 suites. Using two separate iPhone 17 simulators and real email OTPs,
+  Avery shared from the entry action row and Blake received it in All and
+  Activity Center. The activity item opened a thread with the pre-existing
+  comment and a locked reference. With PostgREST paused, Blake’s comment was
+  present on disk in the outbox. After relaunch and service recovery there was
+  one matching entry, one reply event, and no pending outbox record. Avery’s
+  Activity Center linked to the exact reply. The web landing tests passed.
+- **Staging boundary.** The database ran only on loopback with fixture data.
+  Staging must reconcile the actual legacy schema, policies and triggers,
+  account-deletion retention, storage, approved HTTPS domain and AASA.
+  Shared uploads and downloads await a server-bounded delivery mechanism.
+  Hosted onboarding and post-install continuation await the deployment domain.

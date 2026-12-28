@@ -13,7 +13,6 @@ struct EntryRowView: View {
     var onResultActivated: (() -> Void)?
     var onMoreTapped: (() -> Void)?
     var onResurfaceTapped: (() -> Void)?
-    var onFireTapped: (() -> Void)?
     /// Tapping the warning glyph on a pending entry that permanently failed
     /// to sync (Retry / Discard alert lives in the host).
     var onPendingWarningTapped: (() -> Void)? = nil
@@ -126,7 +125,10 @@ struct EntryRowView: View {
                 let files = entry.visibleFileAttachments
                 let hasFiles = !files.isEmpty
 
-                if !entry.content.isEmpty {
+                if entry.isTombstone {
+                    Text("Entry deleted").font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                    Color.clear.frame(height: 12)
+                } else if !entry.content.isEmpty {
                     contentText
 
                     bodyToggle
@@ -229,18 +231,6 @@ struct EntryRowView: View {
                     Text("\(entry.resurface_count)")
                         .font(Style.Typography.meta())
                         .foregroundColor(Style.Color.resurface)
-                }
-                .padding(.leading, 2)
-            }
-
-            if entry.fire_count > 0 {
-                HStack(spacing: 0) {
-                    Icon("fire-03", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.fire)
-
-                    Text("\(entry.fire_count)")
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.fire)
                 }
                 .padding(.leading, 2)
             }
@@ -429,7 +419,8 @@ struct EntryRowView: View {
         MarkupBlocksView(
             blocks: visibleListBlocks,
             checklistHitArea: .label,
-            allowsChecklistToggle: !entry.isPending && feedViewModel != nil,
+            allowsChecklistToggle: !entry.isPending && feedViewModel != nil &&
+                (entry.share_context_id == nil || entry.user_id == feedViewModel?.currentUserId),
             onToggleChecklistItem: { lineIndex in
                 guard let feedViewModel else { return }
                 feedViewModel.toggleChecklistItem(entry: entry, lineIndex: lineIndex)
@@ -475,8 +466,7 @@ struct EntryRowView: View {
             includeChat: true,
             showResurface: showResurface,
             onResultActivated: onResultActivated,
-            onResurfaceTapped: onResurfaceTapped,
-            onFireTapped: onFireTapped
+            onResurfaceTapped: onResurfaceTapped
         )
     }
 }
