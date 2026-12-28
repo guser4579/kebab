@@ -318,6 +318,42 @@ struct XPostSourceTests {
         #expect(XEnrichmentQueue.load(userId: userId).isEmpty)
     }
 
+    @Test
+    func deferralPersistsWithoutSpendingARetry() throws {
+        let user = UUID(), entry = UUID()
+        let link = "https://x.com/a/status/1"
+        let deadline = Date(timeIntervalSince1970: 1_800_000_000)
+        defer { XEnrichmentQueue.remove(entryId: entry, userId: user) }
+
+        for attempts in 0...1 {
+            for seconds in [0.0, 60.25] {
+                let next = deadline.addingTimeInterval(seconds)
+                XEnrichmentQueue.deferLookup(entryId: entry, postID: "1", sourceURL: link, userId: user, until: next)
+                let queue = XEnrichmentQueue.load(userId: user)
+                #expect(queue.count == 1)
+                let saved = try #require(queue.first)
+                #expect(saved.attempts == attempts)
+                #expect(saved.retryAt == deadline.addingTimeInterval(seconds.rounded(.up)))
+            }
+            XEnrichmentQueue.recordAttempt(entryId: entry, postID: "1", sourceURL: link, userId: user)
+            let saved = try #require(XEnrichmentQueue.load(userId: user).first)
+            #expect(saved.attempts == attempts + 1)
+            #expect(saved.retryAt == nil)
+        }
+    }
+
+    @Test
+    func existingPreviewRetriesDecodeWithoutADeadline() throws {
+        let id = UUID()
+        let legacy = """
+        {"id":"\(id)","postID":"1","sourceURL":"https://x.com/a/status/1","attempts":1}
+        """
+        let saved = try JSONDecoder().decode(PendingXEnrichment.self, from: Data(legacy.utf8))
+        #expect(saved.id == id)
+        #expect(saved.attempts == 1)
+        #expect(saved.retryAt == nil)
+    }
+
     // MARK: - Fixtures
 
     private static func entry(content: String, attachments: [EntryAttachment]) -> Entry {

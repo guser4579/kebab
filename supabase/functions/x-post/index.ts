@@ -135,10 +135,10 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-function json(body: unknown, status: number): Response {
+function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json", ...headers },
   });
 }
 
@@ -184,12 +184,38 @@ async function boundedText(body: ReadableStream<Uint8Array> | null, limit: numbe
   }
 }
 
-type Lookup = { status: number; ok: boolean; rawBody: string };
-const inFlight = new Map<string, Promise<Lookup>>();
+function deferPreview(seconds: number, status = 429): Response {
+  return json({ error: {
+    code: "preview_deferred", retryable: true, retry_after_seconds: seconds,
+    message: "Preview deferred. The saved link is available.",
+  } }, status, { "Retry-After": String(seconds) });
+}
 
-async function lookup(postId: string, bearer: string): Promise<Lookup> {
+type Lookup = { status: number; ok: boolean; rawBody: string };
+type Deferred = { deferred: true; retryAfter: number; unavailable: boolean };
+const inFlight = new Map<string, Promise<Lookup | Deferred>>();
+
+async function lookup(postId: string, bearer: string, userId: string, supabaseUrl: string): Promise<Lookup | Deferred> {
+  // The reservation belongs to the authenticated user. Only the server chooses
+  // the attempt ID and holds the credential that can reserve capacity.
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const unavailable: Deferred = { deferred: true, retryAfter: 60, unavailable: true };
+  if (!serviceKey) return unavailable;
+  try {
+    const budget = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data, error } = await budget.rpc("reserve_x_preview", {
+      p_user_id: userId, p_attempt_id: crypto.randomUUID(),
+    });
+    if (error || typeof data !== "number" || !Number.isSafeInteger(data) || data < 0) return unavailable;
+    if (data > 0) return { deferred: true, retryAfter: data, unavailable: false };
+  } catch {
+    return unavailable;
+  }
   const upstream = await fetch(`${X_POST_ENDPOINT}/${postId}?${X_QUERY}`, {
     method: "GET",
+    redirect: "error",
     headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", "User-Agent": "kebab-x-post/1" },
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
@@ -262,16 +288,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const key = `${userData.user.id}/${ref.postId}`;
   let request = inFlight.get(key);
   if (!request) {
-    if (inFlight.size >= 16) return fail(429, "rate_limited", true, "Try again shortly.");
-    request = lookup(ref.postId, bearer).finally(() => inFlight.delete(key));
+    if (inFlight.size >= 16) return deferPreview(3);
+    request = lookup(ref.postId, bearer, userData.user.id, supabaseUrl).finally(() => inFlight.delete(key));
     inFlight.set(key, request);
   }
-  let upstream: Lookup;
+  let upstream: Lookup | Deferred;
   try {
     upstream = await request;
   } catch {
     console.error("x-post: upstream unavailable");
     return fail(503, "upstream_unavailable", true, "X did not respond.");
+  }
+  if ("deferred" in upstream) {
+    return deferPreview(upstream.retryAfter, upstream.unavailable ? 503 : 429);
   }
   const { rawBody } = upstream;
 

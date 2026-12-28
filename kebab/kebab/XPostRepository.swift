@@ -11,11 +11,11 @@ import Supabase
 /// The client never holds an X credential and never talks to api.x.com; it
 /// calls the `x-post` Edge Function with the signed-in user's Supabase session,
 /// and the function performs the lookup server-side. Every failure comes back
-/// classified so the caller knows whether the verdict is permanent (persist it,
-/// never ask again) or transient (leave unresolved, allow one bounded retry).
+/// classified so the caller can persist a verdict, retry a failed lookup, or
+/// wait for capacity before spending an attempt.
 final class XPostRepository {
 
-    /// The Edge Function's answer, reduced to the only three things a caller
+    /// The Edge Function's answer, reduced to the outcomes a caller
     /// can act on.
     enum Outcome: Sendable {
         /// The post is ours to keep.
@@ -27,6 +27,8 @@ final class XPostRepository {
         /// Offline, timed out, rate limited, or X is down. Nothing is
         /// persisted; a later bounded attempt may succeed.
         case retryable(reason: String)
+        /// No upstream attempt was made. Keep the link and wait for admission.
+        case deferred(until: Date)
     }
 
     private let supabase: SupabaseClient
@@ -78,6 +80,9 @@ final class XPostRepository {
     private static func outcome(forHTTPCode code: Int, body: Data) -> Outcome {
         if let envelope = try? JSONDecoder().decode(ErrorEnvelope.self, from: body) {
             let reason = envelope.error.code
+            if reason == "preview_deferred", let seconds = envelope.error.retryAfterSeconds, seconds > 0 {
+                return .deferred(until: Date().addingTimeInterval(TimeInterval(seconds)))
+            }
             return envelope.error.retryable ? .retryable(reason: reason) : .unavailable(reason: reason)
         }
         switch code {
@@ -107,6 +112,12 @@ final class XPostRepository {
         struct Payload: Decodable {
             let code: String
             let retryable: Bool
+            let retryAfterSeconds: Int?
+
+            enum CodingKeys: String, CodingKey {
+                case code, retryable
+                case retryAfterSeconds = "retry_after_seconds"
+            }
         }
         let error: Payload
     }

@@ -19,6 +19,7 @@ nonisolated struct PendingXEnrichment: Codable, Sendable, Equatable, Identifiabl
     /// on entries that carry several attachments.
     let sourceURL: String
     var attempts: Int
+    var retryAt: Date?
 }
 
 /// Bounded, durable retry for X enrichment.
@@ -61,6 +62,7 @@ nonisolated enum XEnrichmentQueue {
     ) {
         var items = load(userId: userId)
         if let index = items.firstIndex(where: { $0.id == entryId }) {
+            items[index].retryAt = nil
             items[index].attempts += 1
             if items[index].attempts >= maxAttempts {
                 items.remove(at: index)
@@ -69,6 +71,20 @@ nonisolated enum XEnrichmentQueue {
             items.append(
                 PendingXEnrichment(id: entryId, postID: postID, sourceURL: sourceURL, attempts: 1)
             )
+        }
+        save(items, userId: userId)
+    }
+
+    /// A refused reservation costs no attempt. Keep its deadline across launches.
+    static func deferLookup(entryId: UUID, postID: String, sourceURL: String, userId: UUID, until: Date) {
+        // LocalStore writes ISO 8601 dates at whole-second precision.
+        // Rounding up keeps a restored deadline at or after Retry-After.
+        let deadline = Date(timeIntervalSince1970: until.timeIntervalSince1970.rounded(.up))
+        var items = load(userId: userId)
+        if let index = items.firstIndex(where: { $0.id == entryId }) {
+            items[index].retryAt = deadline
+        } else {
+            items.append(PendingXEnrichment(id: entryId, postID: postID, sourceURL: sourceURL, attempts: 0, retryAt: deadline))
         }
         save(items, userId: userId)
     }

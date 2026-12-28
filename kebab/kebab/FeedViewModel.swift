@@ -110,6 +110,7 @@ final class FeedViewModel: ObservableObject {
         }
         let firstSession = currentUserId == nil
         currentUserId = userId
+        scheduleDeferredEnrichments(for: userId)
         let restored = outbox.loadAll()
         outbox.sweepOrphanedFiles(keeping: restored)
         pendingEntries = restored.filter { $0.authorUserId == userId }
@@ -213,7 +214,8 @@ final class FeedViewModel: ObservableObject {
     private var isFlushing = false
     private var outboxRetry: Task<Void, Never>?
     private var retryDelay: Double = 1
-    private var isDrainingEnrichments = false
+    private var enrichmentDrains: Set<UUID> = []
+    private var enrichmentWake: Task<Void, Never>?
 
     let entryWrites: EntryMutationQueue
 
@@ -699,13 +701,14 @@ final class FeedViewModel: ObservableObject {
     /// Resolves a saved X post through the Edge Function and folds the result
     /// into the entry's existing link attachment.
     ///
-    /// Three outcomes, three durable behaviors:
+    /// The outcome determines what survives relaunch:
     ///   - resolved     → persisted once and rendered as a native card. Nothing
     ///                    ever looks the post up again.
     ///   - unavailable  → the verdict itself is persisted, which is what stops
     ///                    Kebab from re-asking X about a deleted or protected
     ///                    post on every launch. The entry keeps its generic
     ///                    link card.
+    ///   - deferred     → keep the generic link and the next eligible time.
     ///   - retryable    → nothing is written; the source stays unresolved and
     ///                    `XEnrichmentQueue` allows a small, bounded number of
     ///                    later attempts.
@@ -747,6 +750,10 @@ final class FeedViewModel: ObservableObject {
             )
             XEnrichmentQueue.remove(entryId: entryId, userId: userId)
 
+        case let .deferred(until):
+            XEnrichmentQueue.deferLookup(entryId: entryId, postID: ref.postID, sourceURL: attachment.url, userId: userId, until: until)
+            if !enrichmentDrains.contains(userId) { scheduleDeferredEnrichments(for: userId) }
+
         case .retryable:
             XEnrichmentQueue.recordAttempt(
                 entryId: entryId,
@@ -757,6 +764,19 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    /// Wake for the earliest persisted deadline, including an overdue one on launch.
+    private func scheduleDeferredEnrichments(for userId: UUID) {
+        enrichmentWake?.cancel()
+        enrichmentWake = nil
+        guard let next = XEnrichmentQueue.load(userId: userId).compactMap(\.retryAt).min() else { return }
+        enrichmentWake = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self, self.currentUserId == userId else { return }
+            self.enrichmentWake = nil
+            await self.drainXEnrichments(deferredOnly: true)
+        }
+    }
+
     /// Retries the small set of X lookups that failed transiently, on the same
     /// connectivity signal that drains the outbox.
     ///
@@ -764,22 +784,39 @@ final class FeedViewModel: ObservableObject {
     /// the lookup couldn't succeed, and every item is dropped after
     /// `XEnrichmentQueue.maxAttempts`. Resolved sources are never in here, so
     /// this can't become a refresh loop.
-    func drainXEnrichments() async {
-        guard !isDrainingEnrichments, let userId = currentUserId, userId == supabase.auth.currentSession?.user.id else { return }
+    func drainXEnrichments(deferredOnly: Bool = false) async {
+        guard let userId = currentUserId, userId == supabase.auth.currentSession?.user.id else { return }
         let queued = XEnrichmentQueue.load(userId: userId)
-        guard !queued.isEmpty else { return }
+        guard !queued.isEmpty, enrichmentDrains.insert(userId).inserted else { return }
 
-        isDrainingEnrichments = true
-        defer { isDrainingEnrichments = false }
+        defer {
+            enrichmentDrains.remove(userId)
+            if currentUserId == userId { scheduleDeferredEnrichments(for: userId) }
+        }
 
         for item in queued {
+            if let retryAt = item.retryAt {
+                if retryAt > Date() { continue }
+            } else if deferredOnly {
+                continue
+            }
             guard supabase.auth.currentSession?.user.id == userId else { return }
             // The entry must exist locally or server-side before its
             // attachments can be patched. A miss (deleted meanwhile) drops the
             // item without spending an X read.
             var entry = entryResolver?(item.id)
             if entry == nil {
-                entry = try? await repository.fetchEntry(id: item.id)
+                do {
+                    entry = try await repository.fetchEntry(id: item.id)
+                } catch {
+                    // An offline read is inconclusive. Preserve the saved retry.
+                    if item.retryAt != nil, supabase.auth.currentSession?.user.id == userId {
+                        XEnrichmentQueue.deferLookup(entryId: item.id, postID: item.postID, sourceURL: item.sourceURL,
+                            userId: userId, until: Date().addingTimeInterval(60))
+                    }
+                    continue
+                }
+                guard supabase.auth.currentSession?.user.id == userId else { return }
             }
             guard let entry,
                   let attachments = entry.attachments,
