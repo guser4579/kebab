@@ -134,15 +134,16 @@ async function uploadPhotos(author, mutation, photos) {
 }
 
 async function seedShared(photos, layoutFixture = false) {
-  assert.equal(photos.length, 3, "Pass three JPEG fixture paths.");
+  assert(layoutFixture ? photos.length === 3 : [1, 3].includes(photos.length),
+    "Pass three JPEG fixture paths, or one for a single-photo post.");
   const recipients = postgres(
     "select email from auth.users where email like '%-visual-104-%@kebab.example' order by email;"
   ).split("\n").filter(Boolean);
   assert(recipients.length >= 2, "Seed the local visual-104 fixtures first.");
   const author = await login("composer-gallery-" + randomUUID() + "@kebab.example");
   const content = layoutFixture
-    ? "**Gallery layout notes**\n\nA second paragraph.\n\n- [ ] Pack a map"
-    : "Build 110 signed shared photos";
+    ? "**Gallery notes**\n\nOne more line.\n\n- [ ] Pack a pen"
+    : photos.length === 1 ? "Shared single photo" : "Build 110 signed shared photos";
   const rpc = (name, body) => call("/rest/v1/rpc/" + name, {jwt: author.jwt, method: "POST", body});
   const mutation = randomUUID();
   const attachments = await uploadPhotos(author, mutation, photos);
@@ -164,7 +165,7 @@ async function seedShared(photos, layoutFixture = false) {
     const reply = randomUUID();
     await rpc("multiplayer_append_reply_107", {
       p_entry_id: reply, p_context_id: context, p_parent_id: root, p_mutation_id: reply,
-      p_content: "**Gallery layout comment**\n\nAnother paragraph.\n\n- [ ] Refill the bottle",
+      p_content: "**Gallery reply notes**\n\nThen refill.\n\n- [ ] Stow the bottle",
       p_attachments: await uploadPhotos(author, reply, photos.slice(0, 1))
     });
   }

@@ -1695,8 +1695,8 @@ final class NativeProbeTests: XCTestCase {
 
     func testClient111SharedGalleryAtAccessibilitySize() throws {
         try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
-        let title = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery layout notes")).firstMatch
-        let checklist = app.buttons["Pack a map"].firstMatch
+        let title = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery notes")).firstMatch
+        let checklist = app.buttons["Pack a pen"].firstMatch
         scrollToBody(checklist)
         XCTAssertGreaterThan(title.frame.minX, app.frame.minX + 16)
         let gallery = try assertScrollingGallery(alignedTo: title, below: checklist, count: 3,
@@ -1709,15 +1709,26 @@ final class NativeProbeTests: XCTestCase {
 
     func testClient111RichCommentGallerySpacing() throws {
         try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
-        let title = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery layout notes")).firstMatch
+        let title = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery notes")).firstMatch
         scrollToBody(title)
         tap(title)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
-        let heading = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery layout comment")).firstMatch
-        let lastLine = app.buttons["Refill the bottle"].firstMatch
+        let heading = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery reply notes")).firstMatch
+        let lastLine = app.buttons["Stow the bottle"].firstMatch
         scrollToBody(lastLine)
-        XCTAssertTrue(heading.label.contains("Another paragraph."))
+        XCTAssertTrue(heading.label.contains("Then refill."))
         _ = try assertSinglePhoto(alignedTo: heading, below: lastLine, screenshot: "111-rich-comment-checklist")
+    }
+
+    func testClient111SharedSinglePhotoAtAccessibilitySize() throws {
+        try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
+        let body = app.staticTexts["Shared single photo"].firstMatch
+        scrollToBody(body)
+        let tile = try assertSinglePhoto(alignedTo: body, screenshot: "111-shared-single-tile")
+        tap(tile)
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.pageIndicators.firstMatch.exists)
+        tap(app.buttons["Close"])
     }
 
     func testClient111ThreadPhotoPreviewsAndEditDraft() throws {
