@@ -285,8 +285,10 @@ struct ComposerView: View {
         observedStager.isStaging || photoDraft.blocksSend
     }
 
+    private var hasDraftText: Bool { ComposerDocument(text).hasText }
+
     private var hasContent: Bool {
-        ComposerDocument(text).hasText
+        hasDraftText
             || !photoDraft.slots.isEmpty
             || hasFiles
             || attachedLink != nil
@@ -604,7 +606,7 @@ struct ComposerView: View {
             if allowsAttachments { attachMenu }
             if isFocused { formattingButton }
             Spacer(minLength: 0)
-            if !largeEditor && isFocused && !text.isEmpty { sizeButton(collapse: false) }
+            if !largeEditor && isFocused && hasDraftText { sizeButton(collapse: false) }
             trailingActions
         }
         .padding(.horizontal, rowEdgeInset)

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class NativeProbeTests: XCTestCase {
     private var app: XCUIApplication!
@@ -938,9 +939,7 @@ final class NativeProbeTests: XCTestCase {
         capture("106-posted-checklist")
     }
 
-    func testClient106NarrowSelectionWithReduceMotion() throws {
-        let restoreMotion = try enableReduceMotion()
-        defer { restoreMotion() }
+    func testClient106NarrowSelection() throws {
         try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
         let draft = app.textViews["composer-editor"]
         let keyboard = app.keyboards.firstMatch
@@ -974,6 +973,11 @@ final class NativeProbeTests: XCTestCase {
         capture("106-narrow-collapsed-selection")
         // Keep this fixture's editable drafts independent across scenarios.
         draft.typeText(XCUIKeyboardKey.delete.rawValue)
+    }
+
+    func testClient106ReducedMotionOnConfiguredSimulator() throws {
+        XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
+        try testClient106NarrowSelection()
     }
 
     func testClient106OfflineRichPostAndDisclosure() throws {
@@ -1342,49 +1346,28 @@ final class NativeProbeTests: XCTestCase {
         capture("100-nested-identity")
     }
 
-    private func enableReduceMotion() throws -> () -> Void {
+    func testClient100ComposerWithReduceMotion() throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
-        func swipe(from start: Double, to end: Double) {
-            let from = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: start))
-            let to = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: end))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
-
-        let reduce = settings.switches.matching(NSPredicate(format: "label CONTAINS[c] %@", "Reduce Motion")).firstMatch
-        if !settings.navigationBars["Motion"].exists {
-            if !settings.navigationBars["Accessibility"].exists {
-                let accessibility = settings.staticTexts["Accessibility"].firstMatch
-                for _ in 0..<7 where !accessibility.isHittable { swipe(from: 0.30, to: 0.65) }
-                for _ in 0..<10 where !accessibility.isHittable { swipe(from: 0.65, to: 0.33) }
-                guard accessibility.isHittable else { throw XCTSkip("Settings Accessibility is unavailable on this simulator") }
-                accessibility.tap()
-            }
-            let motion = settings.staticTexts["Motion"].firstMatch
-            for _ in 0..<5 where !motion.isHittable { swipe(from: 0.65, to: 0.30) }
-            guard motion.isHittable else { throw XCTSkip("Motion settings are unavailable on this simulator") }
-            let position = motion.frame
-            let cell = settings.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: position.midX, dy: position.midY))
-            cell.tap()
-            if !reduce.waitForExistence(timeout: 3), motion.isHittable { cell.tap() }
-        }
+        let accessibility = settings.staticTexts["Accessibility"].firstMatch
+        for _ in 0..<4 where !accessibility.isHittable { settings.swipeUp() }
+        XCTAssertTrue(accessibility.waitForExistence(timeout: 5))
+        accessibility.tap()
+        let motion = settings.staticTexts["Motion"].firstMatch
+        XCTAssertTrue(motion.waitForExistence(timeout: 5))
+        motion.tap()
+        let reduce = settings.switches["Reduce Motion"]
         XCTAssertTrue(reduce.waitForExistence(timeout: 5))
         let original = reduce.value as? String
         let control = reduce.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
         if original != "1" { control.tap() }
-        waitFor(reduce, value: "1", timeout: 5)
-        return {
+        defer {
             if original != "1" {
                 settings.activate()
                 if reduce.value as? String == "1" { control.tap() }
             }
         }
-    }
-
-    func testClient100ComposerWithReduceMotion() throws {
-        let restoreMotion = try enableReduceMotion()
-        defer { restoreMotion() }
+        waitFor(reduce, value: "1", timeout: 5)
         try launch(as: "avery", fixture: "visual-100")
         checkMenu("100-composer-reduce-motion")
     }

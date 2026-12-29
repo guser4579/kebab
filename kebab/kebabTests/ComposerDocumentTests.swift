@@ -32,6 +32,14 @@ struct ComposerDocumentTests {
         #expect(draft.content == original + "\n")
     }
 
+    @Test("An empty, saved checklist keeps its block without counting as written content")
+    func emptySavedChecklist() {
+        let draft = ComposerDocument("- [ ] ")
+        #expect(!draft.hasText)
+        #expect(draft.lines.first?.kind == .checklist(checked: false))
+        #expect(ComposerDocument(draft.content) == draft)
+    }
+
     @Test("An empty first item can end a list without shifting later lines")
     func emptyItemInMiddle() {
         var draft = ComposerDocument("Before\n- [ ] \nAfter")
