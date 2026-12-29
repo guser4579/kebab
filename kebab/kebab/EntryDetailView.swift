@@ -228,7 +228,8 @@ struct EntryDetailView: View {
             .task {
                 if autoFocusComposer {
                     do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-                    guard !Task.isCancelled, fullScreenEditEntry == nil, partialSheets?.isPresented != true else { return }
+                    guard !Task.isCancelled, fullScreenEditEntry == nil, !isReplyEditorOpen, !isAddToCollectionVisible,
+                          !displayedRootEntry.isTombstone, partialSheets?.isPresented != true else { return }
                     composerFocusRequest = true
                 }
             }

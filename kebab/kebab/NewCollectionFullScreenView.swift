@@ -32,6 +32,7 @@ struct NewCollectionFullScreenView: View {
 
     @State private var name: String = ""
     @State private var isCreating = false
+    @State private var isClosing = false
     @State private var createErrorMessage: String?
     /// Set to true immediately before `isCreating` is cleared on the success path.
     /// Prevents a re-render triggered by `isCreating = false` from briefly evaluating
@@ -61,7 +62,7 @@ struct NewCollectionFullScreenView: View {
     }
 
     private var tickInteractive: Bool {
-        guard !trimmedName.isEmpty, !isDuplicate, !isCreating else { return false }
+        guard !trimmedName.isEmpty, !isDuplicate, !isCreating, !isClosing else { return false }
         // Renaming requires an actual change.
         if let renameTarget, trimmedName == renameTarget.name {
             return false
@@ -113,15 +114,16 @@ struct NewCollectionFullScreenView: View {
                 Text(createErrorMessage)
             }
         }
-        .onAppear {
+        .task {
             // Rename starts from the existing name, ready to edit.
             if let renameTarget, name.isEmpty {
                 name = renameTarget.name
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                isFocused = true
-            }
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled, !isClosing else { return }
+            isFocused = true
         }
+        .onDisappear { isClosing = true }
     }
 
     private var createHeader: some View {
@@ -135,17 +137,14 @@ struct NewCollectionFullScreenView: View {
                     .foregroundColor(Style.Color.primaryText)
 
                 HStack {
-                    Button {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil
-                        )
-                        onDismiss()
-                    } label: {
+                    Button(action: close) {
                         Icon("close")
                             .foregroundColor(Style.Color.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Close collection editor")
 
                     Spacer(minLength: 0)
 
@@ -156,10 +155,13 @@ struct NewCollectionFullScreenView: View {
                             .foregroundColor(
                                 tickInteractive
                                     ? Style.Color.composerSend
-                                    : Style.Color.secondary.opacity(0.35)
+                                    : Style.Color.disabledForeground
                             )
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Save collection")
                     .disabled(!tickInteractive)
                 }
                 .padding(.horizontal, Style.Spacing.x4)
@@ -177,6 +179,13 @@ struct NewCollectionFullScreenView: View {
         }
         .frame(maxWidth: .infinity)
         .background(Style.Color.background)
+    }
+
+    private func close() {
+        guard !isClosing else { return }
+        isClosing = true
+        isFocused = false
+        onDismiss()
     }
 
     @MainActor
@@ -200,7 +209,7 @@ struct NewCollectionFullScreenView: View {
                 name: trimmedName
             ) ?? renameTarget
             onSuccess?(renamed)
-            onDismiss()
+            close()
             let viewModel = collectionsViewModel
             let persisted = onPersisted
             let notices = noticeCenter
@@ -219,10 +228,12 @@ struct NewCollectionFullScreenView: View {
             }
         } else if let parentId {
             // Sub-collection creation path
-            if let created = await collectionsViewModel.createSubcollection(
+            let created = await collectionsViewModel.createSubcollection(
                 parentId: parentId,
                 name: trimmedName
-            ) {
+            )
+            guard !isClosing else { return }
+            if let created {
                 // Raise the success flag BEFORE clearing isCreating so the re-render
                 // that isCreating = false triggers cannot briefly evaluate isDuplicate
                 // against the freshly reloaded sibling list.
@@ -233,14 +244,16 @@ struct NewCollectionFullScreenView: View {
                     to: nil, from: nil, for: nil
                 )
                 onSuccess?(created)
-                onDismiss()
+                close()
             } else {
                 isCreating = false
                 createErrorMessage = collectionsViewModel.errorMessage ?? "Something went wrong."
             }
         } else {
             // Top-level collection creation path
-            if let created = await collectionsViewModel.createCollection(name: trimmedName) {
+            let created = await collectionsViewModel.createCollection(name: trimmedName)
+            guard !isClosing else { return }
+            if let created {
                 hasSubmittedSuccessfully = true
                 isCreating = false
                 UIApplication.shared.sendAction(
@@ -248,7 +261,7 @@ struct NewCollectionFullScreenView: View {
                     to: nil, from: nil, for: nil
                 )
                 onSuccess?(created)
-                onDismiss()
+                close()
             } else {
                 isCreating = false
                 createErrorMessage = collectionsViewModel.errorMessage ?? "Something went wrong."

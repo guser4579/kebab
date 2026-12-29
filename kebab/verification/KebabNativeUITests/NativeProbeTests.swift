@@ -615,6 +615,23 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(clear.exists)
     }
 
+    func testClient117CollectionEditorDoesNotRefocusAfterClosing() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let create = app.buttons["New collection"].firstMatch
+        let close = app.buttons["Close collection editor"]
+        let name = app.textFields["Collection name"]
+        let keyboard = app.keyboards.firstMatch
+        for _ in 0..<2 {
+            tap(create)
+            XCTAssertTrue(close.waitForExistence(timeout: 8))
+            tap(close)
+            XCTAssertTrue(name.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(create.isHittable)
+        }
+        capture("117-collection-cancel-keeps-feed")
+    }
+
     private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
         let x = title.frame.midX
         let y = title.frame.midY

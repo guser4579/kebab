@@ -17,6 +17,7 @@ struct AuthView: View {
     /// when no keyboard is shown.
     @State private var isKeyboardVisible = false
     @FocusState private var isCodeFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Measured height of the welcome copy + CTA + legal block, so the demo
     /// stack overlay can bottom out above it without ever pushing it around.
     @State private var welcomeCopyHeight: CGFloat = 0
@@ -55,10 +56,10 @@ struct AuthView: View {
         .accessibilityHidden(legalPolicy != nil)
         .sheet(item: $legalPolicy) { LegalPolicyView(policy: $0) }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            withAnimation(.easeOut(duration: 0.25)) { isKeyboardVisible = true }
+            withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion)) { isKeyboardVisible = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(.easeOut(duration: 0.25)) { isKeyboardVisible = false }
+            withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion)) { isKeyboardVisible = false }
         }
     }
 
@@ -340,10 +341,12 @@ struct AuthView: View {
             }
             .allowsHitTesting(false)
         }
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                isCodeFocused = true
-            }
+        .task {
+            // Wait for the preceding field to leave before handing UIKit the
+            // code field. Returning to email cancels this field's task.
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled, case .code = flow else { return }
+            isCodeFocused = true
         }
         .onChange(of: viewModel.code) { _, newValue in
             let filtered = String(newValue.filter(\.isNumber).prefix(6))
