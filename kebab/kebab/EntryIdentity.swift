@@ -261,7 +261,7 @@ struct IdentityMetadata: View {
 
     private var time: some View {
         Text(metadata)
-            .font(Style.Typography.body())
+            .font(Style.Typography.meta())
             .foregroundStyle(Style.Color.secondary)
             .lineLimit(1)
     }

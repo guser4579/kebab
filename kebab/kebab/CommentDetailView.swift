@@ -13,6 +13,7 @@ struct CommentDetailView: View {
     @ObservedObject var feedViewModel: FeedViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.partialSheets) private var partialSheets
     @Environment(\.scenePhase) private var scenePhase
     // Search infrastructure: deliberate opens and thread actions are resume
     // signals; thread mutations mark the search corpus stale.
@@ -52,8 +53,6 @@ struct CommentDetailView: View {
         replySaveFailed = !saved
         return saved
     }
-    @State private var activeEntryMenuEntry: Entry?
-    @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
     @State private var isFullScreenEditVisible = false
     /// Source of truth for the thread: optimistic mutations edit this array
@@ -62,8 +61,6 @@ struct CommentDetailView: View {
     @State private var threadEntries: [Entry] = []
     @State private var threadData: ThreadData?
     @State private var contextRoot: Entry?
-    @State private var reminderSheetRequest: EntryReminderRequest?
-    @State private var isReminderSheetVisible = false
     @State private var resolvedMissingRoot = false
     @State private var focusTop: CGFloat?
     @State private var viewportHeight: CGFloat = 0
@@ -105,10 +102,60 @@ struct CommentDetailView: View {
                       data: threadData, pending: feedViewModel.pendingReplies)
     }
 
-    private func showCommentMenu(_ comment: Entry) {
-        activeEntryMenuEntry = comment
-        withAnimation(.easeOut(duration: 0.25)) {
-            isEntryActionSheetVisible = true
+    private func showCommentMenu(_ sheetEntry: Entry) {
+        partialSheets?.present { sheet in
+            EntryActionSheetView(
+                entry: sheetEntry,
+                onDelete: {
+                    // Deleting an ancestor cascades away the
+                    // anchor and everything below it — the
+                    // screen must not stay open rendering a
+                    // deleted object, so it pops exactly like
+                    // deleting the anchor itself.
+                    let removesAnchor = sheetEntry.id == displayedComment.id
+                        || presentation.ancestors.contains { $0.id == sheetEntry.id }
+                    deleteCommentOptimistically(
+                        sheetEntry,
+                        dismissAfter: removesAnchor
+                    )
+                },
+                onToggleContentHidden: {
+                    // Optimistic: this screen's copies update in
+                    // the same beat as the tap; rollback restores
+                    // them on a genuine failure.
+                    let wasHidden = sheetEntry.isContentHidden
+                    if sheetEntry.id == displayedComment.id {
+                        displayedComment = displayedComment.withIsContentHidden(!wasHidden)
+                    }
+                    setThread(threadEntries.map {
+                        $0.id == sheetEntry.id ? $0.withIsContentHidden(!wasHidden) : $0
+                    })
+                    feedViewModel.persistThreadChange(rootId: sheetEntry.root_id) {
+                        let succeeded = await feedViewModel.toggleEntryHidden(
+                            id: sheetEntry.id,
+                            currentValue: wasHidden
+                        )
+                        if !succeeded {
+                            if sheetEntry.id == displayedComment.id {
+                                displayedComment = displayedComment.withIsContentHidden(wasHidden)
+                            }
+                            setThread(threadEntries.map {
+                                $0.id == sheetEntry.id ? $0.withIsContentHidden(wasHidden) : $0
+                            })
+                        }
+                    }
+                },
+                onBeginTextEdit: {
+                    sheet.dismiss {
+                        fullScreenEditEntry = sheetEntry
+                        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) {
+                            isFullScreenEditVisible = true
+                        }
+                    }
+                },
+                canEdit: sheetEntry.share_context_id == nil || sheetEntry.user_id == feedViewModel.currentUserId,
+                onDismiss: { sheet.dismiss() }
+            )
         }
     }
 
@@ -191,7 +238,7 @@ struct CommentDetailView: View {
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil || isReplyEditorOpen)
             }
             .composerOptionsHost()
-            .accessibilityHidden(isReplyEditorOpen || activeEntryMenuEntry != nil || fullScreenEditEntry != nil || reminderSheetRequest != nil)
+            .accessibilityHidden(isReplyEditorOpen || fullScreenEditEntry != nil)
             .task(id: feedViewModel.currentUserId) {
                 replyEditor.configure(owner: feedViewModel.currentUserId) { noticeCenter.show($0) }
             }
@@ -202,94 +249,6 @@ struct CommentDetailView: View {
                         title: "Reply", actionLabel: "Send comment",
                         onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if activeEntryMenuEntry != nil {
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .transaction { transaction in
-                                transaction.animation = nil
-                            }
-                            .onTapGesture {
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isEntryActionSheetVisible = false
-                                }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                    activeEntryMenuEntry = nil
-                                }
-                            }
-
-                        if isEntryActionSheetVisible, let sheetEntry = activeEntryMenuEntry {
-                            EntryActionSheetView(
-                                entry: sheetEntry,
-                                onDelete: {
-                                    // Deleting an ancestor cascades away the
-                                    // anchor and everything below it — the
-                                    // screen must not stay open rendering a
-                                    // deleted object, so it pops exactly like
-                                    // deleting the anchor itself.
-                                    let removesAnchor = sheetEntry.id == displayedComment.id
-                                        || presentation.ancestors.contains { $0.id == sheetEntry.id }
-                                    deleteCommentOptimistically(
-                                        sheetEntry,
-                                        dismissAfter: removesAnchor
-                                    )
-                                },
-                                onToggleContentHidden: {
-                                    // Optimistic: this screen's copies update in
-                                    // the same beat as the tap; rollback restores
-                                    // them on a genuine failure.
-                                    let wasHidden = sheetEntry.isContentHidden
-                                    if sheetEntry.id == displayedComment.id {
-                                        displayedComment = displayedComment.withIsContentHidden(!wasHidden)
-                                    }
-                                    setThread(threadEntries.map {
-                                        $0.id == sheetEntry.id ? $0.withIsContentHidden(!wasHidden) : $0
-                                    })
-                                    feedViewModel.persistThreadChange(rootId: sheetEntry.root_id) {
-                                        let succeeded = await feedViewModel.toggleEntryHidden(
-                                            id: sheetEntry.id,
-                                            currentValue: wasHidden
-                                        )
-                                        if !succeeded {
-                                            if sheetEntry.id == displayedComment.id {
-                                                displayedComment = displayedComment.withIsContentHidden(wasHidden)
-                                            }
-                                            setThread(threadEntries.map {
-                                                $0.id == sheetEntry.id ? $0.withIsContentHidden(wasHidden) : $0
-                                            })
-                                        }
-                                    }
-                                },
-                                onBeginTextEdit: {
-                                    let toEdit = sheetEntry
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                        fullScreenEditEntry = toEdit
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isFullScreenEditVisible = true
-                                        }
-                                    }
-                                },
-                                canEdit: sheetEntry.share_context_id == nil || sheetEntry.user_id == feedViewModel.currentUserId,
-                                onDismiss: {
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                    }
-                                }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
-                    }
-                    .ignoresSafeArea(edges: .bottom)
                 }
             }
             .overlay {
@@ -310,7 +269,6 @@ struct CommentDetailView: View {
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
-            .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
         }
@@ -516,9 +474,7 @@ struct CommentDetailView: View {
                 reminder: reminderStore.reminder(for: root.id),
                 remindersCanDeliver: reminderStore.authorization.canDeliver,
                 onReminderTapped: {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    reminderSheetRequest = EntryReminderRequest(entry: root, start: .editCurrent)
-                    withAnimation(.easeOut(duration: 0.25)) { isReminderSheetVisible = true }
+                    partialSheets?.presentReminder(for: root, start: .editCurrent, store: reminderStore)
                 },
                 sharingViewModel: feedViewModel,
                 onToggleChecklistItem: { entry, index in

@@ -52,14 +52,7 @@ struct CollectionsSheetView: View {
 
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetGrabber()
-                .padding(.top, 12)
-                .frame(maxWidth: .infinity)
-
-            header
-                .padding(.top, 20)
-
+        EntryPartialSheet(title: (context.managed?.name ?? "").collectionDisplayName, onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 0) {
                 if case .parent = context {
                     newSubRow
@@ -71,22 +64,8 @@ struct CollectionsSheetView: View {
                     .padding(.top, Style.Spacing.x4 + Style.Spacing.x2)
             }
             .padding(.top, 12)
-            .padding(.bottom, 32)
+            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .partialSheetSurface(onDismiss: onDismiss)
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        Text((context.managed?.name ?? "").collectionDisplayName)
-            .font(Style.Typography.face(16, .medium))
-            .foregroundColor(Style.Color.primaryText)
-            .lineLimit(1)
-            .padding(.horizontal, 56)
-            .frame(height: 24)
-            .frame(maxWidth: .infinity)
     }
 
     // MARK: - Action rows

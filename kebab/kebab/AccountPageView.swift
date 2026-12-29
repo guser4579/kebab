@@ -33,7 +33,8 @@ struct AccountPageView: View {
     @State private var isSaving = false
     @State private var saveFailed = false
 
-    @State private var isPhotoDialogPresented = false
+    @Environment(\.partialSheets) private var partialSheets
+    @State private var photoSheetID = UUID()
     @State private var isPhotosPickerPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
     /// Brief busy state while a picked photo loads from the library —
@@ -149,7 +150,7 @@ struct AccountPageView: View {
                 Task { await profileStore.refresh() }
             } else {
                 isNameFocused = false
-                isPhotoDialogPresented = false
+                partialSheets?.dismiss(photoSheetID)
                 dismissToast()
             }
         }
@@ -168,31 +169,6 @@ struct AccountPageView: View {
         .onChange(of: profileStore.displayName) { _, name in
             if isOpen, !isNameFocused, !isDirty {
                 nameText = name ?? ""
-            }
-        }
-        .accessibilityHidden(isPhotoDialogPresented)
-        .overlay(alignment: .bottom) {
-            EntryPartialSheetOverlay(
-                presented: isPhotoDialogPresented, visible: isPhotoDialogPresented, dismiss: dismissPhotoActions
-            ) {
-                EntryPartialSheet(title: "Profile photo", onDismiss: dismissPhotoActions) {
-                    VStack(spacing: 0) {
-                        EntryPartialSheetRow(title: "Replace photo", action: {
-                            dismissPhotoActions()
-                            isPhotosPickerPresented = true
-                        }) { Icon("image-03") } trailing: { EmptyView() }
-                        EntryPartialSheetRow(title: "Remove photo", role: .destructive, action: {
-                            stageRemovePhoto()
-                            dismissPhotoActions()
-                        }) { Icon("trash-2") } trailing: { EmptyView() }
-                        EntryPartialSheetRow(title: "Cancel", role: .cancel, action: dismissPhotoActions) {
-                            Icon("close")
-                        } trailing: { EmptyView() }
-                        .padding(.top, Style.Spacing.x2)
-                    }
-                    .padding(.top, 12)
-                    .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
-                }
             }
         }
         .photosPicker(
@@ -334,14 +310,32 @@ struct AccountPageView: View {
     private func handleAvatarTap() {
         dismissToast()
         if effectiveHasPhoto {
-            withAnimation(.easeOut(duration: 0.25)) { isPhotoDialogPresented = true }
+            showPhotoActions()
         } else {
             isPhotosPickerPresented = true
         }
     }
 
-    private func dismissPhotoActions() {
-        withAnimation(.easeOut(duration: 0.25)) { isPhotoDialogPresented = false }
+    private func showPhotoActions() {
+        partialSheets?.present(id: photoSheetID) { sheet in
+            EntryPartialSheet(title: "Profile photo", onDismiss: { sheet.dismiss() }) {
+                VStack(spacing: 0) {
+                    EntryPartialSheetRow(title: "Replace photo", action: {
+                        sheet.dismiss { isPhotosPickerPresented = true }
+                    }) { Icon("image-03") } trailing: { EmptyView() }
+                    EntryPartialSheetRow(title: "Remove photo", role: .destructive, action: {
+                        stageRemovePhoto()
+                        sheet.dismiss()
+                    }) { Icon("trash-2") } trailing: { EmptyView() }
+                    EntryPartialSheetRow(title: "Cancel", role: .cancel, action: { sheet.dismiss() }) {
+                        Icon("close")
+                    } trailing: { EmptyView() }
+                    .padding(.top, Style.Spacing.x2)
+                }
+                .padding(.top, 12)
+                .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+            }
+        }
     }
 
     /// Stages the picked image locally — nothing uploads until Save.

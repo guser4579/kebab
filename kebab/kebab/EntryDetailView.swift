@@ -19,6 +19,7 @@ struct EntryDetailView: View {
     var autoFocusComposer: Bool = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.partialSheets) private var partialSheets
     @Environment(\.scenePhase) private var scenePhase
     // Search infrastructure: deliberate opens and thread actions are resume
     // signals; thread mutations mark the search corpus stale.
@@ -66,8 +67,6 @@ struct EntryDetailView: View {
         replySaveFailed = !saved
         return saved
     }
-    @State private var activeEntryMenuEntry: Entry?
-    @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
     @State private var isFullScreenEditVisible = false
     @State private var isAddToCollectionVisible = false
@@ -78,8 +77,6 @@ struct EntryDetailView: View {
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
-    @State private var isReminderSheetVisible = false
-    @State private var reminderSheetRequest: EntryReminderRequest?
 
     init(
         entry: Entry,
@@ -110,10 +107,72 @@ struct EntryDetailView: View {
                       data: threadData, pending: feedViewModel.pendingReplies)
     }
 
-    private func showCommentMenu(_ comment: Entry) {
-        activeEntryMenuEntry = comment
-        withAnimation(.easeOut(duration: 0.25)) {
-            isEntryActionSheetVisible = true
+    private func showCommentMenu(_ sheetEntry: Entry) {
+        partialSheets?.present { sheet in
+            EntryActionSheetView(
+                entry: sheetEntry,
+                onDelete: {
+                    if sheetEntry.parent_id != nil {
+                        deleteCommentOptimistically(sheetEntry)
+                    } else {
+                        performRootDelete(sheetEntry)
+                    }
+                },
+                onToggleContentHidden: {
+                    // Optimistic: this screen's copy updates in
+                    // the same beat as the tap; the shared model
+                    // patch fans out to warm scopes underneath.
+                    let wasHidden = sheetEntry.isContentHidden
+                    if sheetEntry.parent_id != nil {
+                        setThread(threadEntries.map {
+                            $0.id == sheetEntry.id ? $0.withIsContentHidden(!wasHidden) : $0
+                        })
+                    } else {
+                        displayedRootEntry = displayedRootEntry.withIsContentHidden(!wasHidden)
+                    }
+                    feedViewModel.persistThreadChange(rootId: sheetEntry.root_id) {
+                        let succeeded = await feedViewModel.toggleEntryHidden(
+                            id: sheetEntry.id,
+                            currentValue: wasHidden
+                        )
+                        if !succeeded {
+                            if sheetEntry.parent_id != nil {
+                                setThread(threadEntries.map {
+                                    $0.id == sheetEntry.id ? $0.withIsContentHidden(wasHidden) : $0
+                                })
+                            } else {
+                                displayedRootEntry = displayedRootEntry.withIsContentHidden(wasHidden)
+                            }
+                        }
+                    }
+                },
+                onBeginTextEdit: {
+                    sheet.dismiss {
+                        fullScreenEditEntry = sheetEntry
+                        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) {
+                            isFullScreenEditVisible = true
+                        }
+                    }
+                },
+                onRemindMe: sheetEntry.parent_id == nil ? {
+                    sheet.dismiss { openReminderSheet() }
+                } : nil,
+                onAddToCollection: onRemoveFromCollection != nil ? nil : {
+                    sheet.dismiss { showCollectionPicker() }
+                },
+                onMoveEntry: onRemoveFromCollection != nil ? {
+                    sheet.dismiss { showCollectionPicker() }
+                } : nil,
+                canEdit: sheetEntry.share_context_id == nil || sheetEntry.user_id == feedViewModel.currentUserId,
+                onHideFromAll: sheetEntry.parent_id == nil ? sheetEntry.share_context_id.map { contextID in
+                    { updateShare(sheetEntry, contextID: contextID, leave: false) }
+                } : nil,
+                onLeaveShare: sheetEntry.parent_id == nil && sheetEntry.user_id != feedViewModel.currentUserId ?
+                    sheetEntry.share_context_id.map { contextID in
+                        { updateShare(sheetEntry, contextID: contextID, leave: true) }
+                    } : nil,
+                onDismiss: { sheet.dismiss() }
+            )
         }
     }
 
@@ -165,11 +224,11 @@ struct EntryDetailView: View {
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil || isReplyEditorOpen)
             }
             .composerOptionsHost()
-            .accessibilityHidden(isReplyEditorOpen || activeEntryMenuEntry != nil || fullScreenEditEntry != nil || isAddToCollectionVisible)
+            .accessibilityHidden(isReplyEditorOpen || fullScreenEditEntry != nil || isAddToCollectionVisible)
             .task {
                 if autoFocusComposer {
                     do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-                    guard !Task.isCancelled, fullScreenEditEntry == nil, activeEntryMenuEntry == nil else { return }
+                    guard !Task.isCancelled, fullScreenEditEntry == nil, partialSheets?.isPresented != true else { return }
                     composerFocusRequest = true
                 }
             }
@@ -183,128 +242,6 @@ struct EntryDetailView: View {
                         title: "New comment", actionLabel: "Send comment",
                         onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if activeEntryMenuEntry != nil {
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .transaction { transaction in
-                                transaction.animation = nil
-                            }
-                            .onTapGesture {
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isEntryActionSheetVisible = false
-                                }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                    activeEntryMenuEntry = nil
-                                }
-                            }
-
-                        if isEntryActionSheetVisible, let sheetEntry = activeEntryMenuEntry {
-                            EntryActionSheetView(
-                                entry: sheetEntry,
-                                onDelete: {
-                                    if sheetEntry.parent_id != nil {
-                                        deleteCommentOptimistically(sheetEntry)
-                                    } else {
-                                        performRootDelete(sheetEntry)
-                                    }
-                                },
-                                onToggleContentHidden: {
-                                    // Optimistic: this screen's copy updates in
-                                    // the same beat as the tap; the shared model
-                                    // patch fans out to warm scopes underneath.
-                                    let wasHidden = sheetEntry.isContentHidden
-                                    if sheetEntry.parent_id != nil {
-                                        setThread(threadEntries.map {
-                                            $0.id == sheetEntry.id ? $0.withIsContentHidden(!wasHidden) : $0
-                                        })
-                                    } else {
-                                        displayedRootEntry = displayedRootEntry.withIsContentHidden(!wasHidden)
-                                    }
-                                    feedViewModel.persistThreadChange(rootId: sheetEntry.root_id) {
-                                        let succeeded = await feedViewModel.toggleEntryHidden(
-                                            id: sheetEntry.id,
-                                            currentValue: wasHidden
-                                        )
-                                        if !succeeded {
-                                            if sheetEntry.parent_id != nil {
-                                                setThread(threadEntries.map {
-                                                    $0.id == sheetEntry.id ? $0.withIsContentHidden(wasHidden) : $0
-                                                })
-                                            } else {
-                                                displayedRootEntry = displayedRootEntry.withIsContentHidden(wasHidden)
-                                            }
-                                        }
-                                    }
-                                },
-                                onBeginTextEdit: {
-                                    let toEdit = sheetEntry
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                        fullScreenEditEntry = toEdit
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isFullScreenEditVisible = true
-                                        }
-                                    }
-                                },
-                                onRemindMe: sheetEntry.parent_id == nil ? {
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                        openReminderSheet()
-                                    }
-                                } : nil,
-                                onAddToCollection: onRemoveFromCollection != nil ? nil : {
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isAddToCollectionVisible = true
-                                        }
-                                    }
-                                },
-                                onMoveEntry: onRemoveFromCollection != nil ? {
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isAddToCollectionVisible = true
-                                        }
-                                    }
-                                } : nil,
-                                canEdit: sheetEntry.share_context_id == nil || sheetEntry.user_id == feedViewModel.currentUserId,
-                                onHideFromAll: sheetEntry.parent_id == nil ? sheetEntry.share_context_id.map { contextID in
-                                    { updateShare(sheetEntry, contextID: contextID, leave: false) }
-                                } : nil,
-                                onLeaveShare: sheetEntry.parent_id == nil && sheetEntry.user_id != feedViewModel.currentUserId ?
-                                    sheetEntry.share_context_id.map { contextID in
-                                        { updateShare(sheetEntry, contextID: contextID, leave: true) }
-                                    } : nil,
-                                onDismiss: {
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        activeEntryMenuEntry = nil
-                                    }
-                                }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
-                    }
-                    .ignoresSafeArea(edges: .bottom)
                 }
             }
             .overlay {
@@ -355,7 +292,6 @@ struct EntryDetailView: View {
                     .transition(.move(edge: .bottom))
                 }
             }
-            .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
         }
@@ -469,14 +405,11 @@ struct EntryDetailView: View {
     }
 
     private func openReminderSheet(start: ReminderSheetStart = .choices) {
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder),
-            to: nil, from: nil, for: nil
-        )
-        reminderSheetRequest = EntryReminderRequest(entry: displayedRootEntry, start: start)
-        withAnimation(.easeOut(duration: 0.25)) {
-            isReminderSheetVisible = true
-        }
+        partialSheets?.presentReminder(for: displayedRootEntry, start: start, store: reminderStore)
+    }
+
+    private func showCollectionPicker() {
+        withAnimation(.easeOut(duration: 0.25)) { isAddToCollectionVisible = true }
     }
 
     private func applyReply(_ row: Entry) {
@@ -604,12 +537,7 @@ struct EntryDetailView: View {
             reminder: reminderStore.reminder(for: displayedRootEntry.id),
             remindersCanDeliver: reminderStore.authorization.canDeliver,
             onReminderTapped: { openReminderSheet(start: .editCurrent) },
-            onMoreTapped: {
-                activeEntryMenuEntry = displayedRootEntry
-                withAnimation(.easeOut(duration: 0.25)) {
-                    isEntryActionSheetVisible = true
-                }
-            },
+            onMoreTapped: { showCommentMenu(displayedRootEntry) },
             onResurfaceTapped: {
                 let current = displayedRootEntry
                 recentActivityStore.record(rootId: current.id, contextEntryId: current.id, kind: .resurfaced)

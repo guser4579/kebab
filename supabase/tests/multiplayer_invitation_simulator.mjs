@@ -34,6 +34,25 @@ const offers = Object.fromEntries(await Promise.all([
   create("new-account", "Invitation 114 welcome conversation"),
   create("expiry", "Expired invitation fixture")
 ]));
+const extendedActivity = process.argv.includes("--extended-activity");
+const collectionFixtureID = randomUUID();
+if (extendedActivity) {
+  // Real inbox rows let the native test scroll before pushing and popping.
+  execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
+    "-U", "postgres", "-d", "postgres", "-v", `owner=${author.id}`, "-v", `id=${collectionFixtureID}`], {
+    input: "insert into public.collections(id, name, created_by) values (:'id'::uuid, 'Sheet fixture', :'owner'::uuid);",
+    stdio: ["pipe", "ignore", "ignore"]
+  });
+  for (let index = 0; index < 28; index++) {
+    const root = await createEntry(call, author, `Activity navigation fixture ${index}`);
+    await call("/rest/v1/rpc/multiplayer_share_with_email", {
+      method: "POST", jwt: author.jwt, body: {
+        p_entry_id: root, p_email: recipient.email, p_mutation_id: randomUUID(),
+        p_opaque_token: randomBytes(32).toString("base64url")
+      }
+    });
+  }
+}
 execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538", "-U", "postgres", "-d", "postgres",
   "-v", `entry=${offers.expiry.entry}`], {
   input: `update kebab_private.multiplayer_reusable_invitations i set expires_at = now() - interval '1 minute'
@@ -84,6 +103,16 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
+    if (extendedActivity && pathname === "/rest/v1/rpc/get_my_collections" && req.headers.authorization) {
+      // The local schema's stub lacks the two computed production fields.
+      const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
+      const rows = viewer.id === author.id ? [{
+        id: collectionFixtureID, name: "Sheet fixture", parent_id: null,
+        item_count: 0, updated_at: new Date().toISOString()
+      }] : [];
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify(rows));
+    }
     if (pathname === "/functions/v1/multiplayer-share-email") {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);

@@ -185,6 +185,7 @@ struct CollectionNavBarView: View {
             .foregroundColor(Style.Color.primaryText)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(activeFilter == nil ? "New collection" : "Collection actions")
         // The container animates on scope change; the glyph swap must not —
         // it lands instantly.
         .transaction { $0.animation = nil }

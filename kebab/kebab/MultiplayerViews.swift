@@ -142,7 +142,7 @@ struct MultiplayerShareView: View {
 struct SharedEntryLinkView: View {
     let link: SharedEntryLink
     let repository: MultiplayerRepository
-    let open: (UUID) async -> Void
+    let open: (UUID) -> Void
     let onDismiss: () -> Void
     @State private var state: SharedEntryLinkResolution.State?
     @State private var busy = false
@@ -189,8 +189,7 @@ struct SharedEntryLinkView: View {
             guard !Task.isCancelled else { return }
             state = result.state
             if result.state == .available, let id = result.entry_id {
-                onDismiss()
-                await open(id)
+                open(id)
             }
         } catch {
             failed = !Task.isCancelled
@@ -208,6 +207,8 @@ struct MultiplayerActivityView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var linkRequests: [SharedEntryLinkRequest] = []
     @State private var rows: [MultiplayerActivity] = []
+    @State private var readDuringVisit: Set<UUID> = []
+    @State private var isOpeningEntry = false
     @State private var accessRequests: [MultiplayerAccessRequest] = []
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
@@ -288,16 +289,12 @@ struct MultiplayerActivityView: View {
                         Rectangle().fill(Style.Color.separator).frame(height: 1)
                     }
                     ForEach(rows) { row in
+                        let isRead = row.read_at != nil || readDuringVisit.contains(row.id)
                         Button {
-                            Task {
-                                try? await repository.markRead(row.id)
-                                await onRead()
-                                if let id = row.entry_id { await open(id) }
-                                await refresh()
-                            }
+                            Task { await openActivity(row, isRead: isRead) }
                         } label: {
                             HStack(spacing: 12) {
-                                Circle().fill(row.read_at == nil ? Style.Color.linkAccent : .clear)
+                                Circle().fill(isRead ? .clear : Style.Color.linkAccent)
                                     .frame(width: 7, height: 7)
                                 ProfileRail(person: row.actor ?? .init(name: "Kebab")) {
                                     VStack(alignment: .leading, spacing: 4) {
@@ -314,7 +311,7 @@ struct MultiplayerActivityView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("multiplayer-activity-row")
-                        .accessibilityValue(row.read_at == nil ? "Unread" : "Read")
+                        .accessibilityValue(isRead ? "Read" : "Unread")
                         Rectangle().fill(Style.Color.separator).frame(height: 1)
                     }
                 }
@@ -326,6 +323,21 @@ struct MultiplayerActivityView: View {
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
         .task(id: refreshRevision) { await refresh() }
+    }
+
+    private func openActivity(_ row: MultiplayerActivity, isRead: Bool) async {
+        guard !isOpeningEntry else { return }
+        isOpeningEntry = true
+        if let id = row.entry_id { await open(id) }
+        isOpeningEntry = false
+        guard !isRead else { return }
+        do {
+            try await repository.markRead(row.id)
+            readDuringVisit.insert(row.id)
+            await onRead()
+        } catch {
+            // Keep the persisted unread state if the read receipt failed.
+        }
     }
 
     private func refresh() async {

@@ -1,82 +1,58 @@
-//
-//  DraggableSheet.swift
-//  kebab
-//
-
 import SwiftUI
 
-/// Drag-to-dismiss behavior for floating bottom sheets, making the grabber
-/// functional. The sheet tracks a downward drag 1:1 (with rubber-band
-/// resistance upward); releasing past the threshold slides it offscreen and
-/// then invokes the host's normal dismiss choreography — whose removal
-/// transition is invisible because the sheet is already below the screen
-/// edge. Releasing short of the threshold springs back.
-///
-/// Applied by `PartialSheetSurface`, which owns the rest of the treatment.
-struct DraggableSheetModifier: ViewModifier {
-
-    /// How far the sheet already floats above the screen's bottom edge. The
-    /// dismissing slide has to clear it as well as the sheet's own height,
-    /// or the sheet is still onscreen when the removal transition starts.
-    let bottomInset: CGFloat
+/// The grabber and header track a downward drag. A committed drag uses the
+/// same exit as an outside tap. Starting above the body leaves long content
+/// free to scroll and form controls free to handle their own gestures.
+private struct DraggableSheetModifier: ViewModifier {
     let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var isDragging = false
     @State private var dragOffset: CGFloat = 0
-    @State private var sheetHeight: CGFloat = 0
+    @State private var frame: CGRect = .zero
     @State private var isDismissing = false
+    @State private var startedInHeader: Bool?
 
     func body(content: Content) -> some View {
-        // A floating sheet needs no overscroll extension: pulling up simply
-        // lifts it and widens its gutter, which is what a floating object
-        // does. (An edge-anchored sheet needed sheet-colored background
-        // hanging below the screen edge to hide the gap it opened.)
         content
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { newValue in
-                sheetHeight = newValue
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .offset(y: reduceMotion ? 0 : dragOffset)
+            .simultaneousGesture(dragGesture)
+            .onChange(of: isDragging) { _, dragging in
+                if !dragging {
+                    startedInHeader = nil
+                    if !isDismissing, dragOffset != 0 {
+                        withAnimation(reduceMotion ? nil : PartialSheetMotion.returnToRest) { dragOffset = 0 }
+                    }
+                }
             }
-            .offset(y: dragOffset)
-            .gesture(dragGesture)
     }
 
     private var dragGesture: some Gesture {
-        // minimumDistance keeps plain taps flowing to the sheet's buttons.
-        DragGesture(minimumDistance: 10)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($isDragging) { _, active, _ in active = true }
             .onChanged { value in
-                guard !isDismissing else { return }
-                let translation = value.translation.height
-                dragOffset = translation > 0 ? translation : translation / 4
+                if startedInHeader == nil {
+                    startedInHeader = (frame.minY...frame.minY + 72).contains(value.startLocation.y)
+                }
+                guard !isDismissing, startedInHeader == true,
+                      value.translation.height > abs(value.translation.width) else { return }
+                dragOffset = value.translation.height
             }
             .onEnded { value in
-                guard !isDismissing else { return }
-                let distance = value.translation.height
-                let projected = value.predictedEndTranslation.height
-                let threshold = max(80, sheetHeight * 0.25)
-
-                if distance > threshold || projected > sheetHeight * 0.75 {
+                guard !isDismissing, startedInHeader == true else { return }
+                let threshold = max(74, min(frame.height * 0.25, 120))
+                if value.translation.height > threshold ||
+                    value.predictedEndTranslation.height > threshold * 1.8 {
                     isDismissing = true
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        dragOffset = max(sheetHeight, 300) + bottomInset
-                    } completion: {
-                        if isDismissing { onDismiss() }
-                    }
-                } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        dragOffset = 0
-                    }
+                    onDismiss()
                 }
             }
     }
 }
 
 extension View {
-    /// Makes a floating bottom sheet draggable-to-dismiss. `onDismiss` must be
-    /// the same choreography the sheet's dim-layer tap uses.
-    func draggableSheet(
-        bottomInset: CGFloat,
-        onDismiss: @escaping () -> Void
-    ) -> some View {
-        modifier(DraggableSheetModifier(bottomInset: bottomInset, onDismiss: onDismiss))
+    func draggableSheet(onDismiss: @escaping () -> Void) -> some View {
+        modifier(DraggableSheetModifier(onDismiss: onDismiss))
     }
 }

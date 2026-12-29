@@ -19,19 +19,17 @@ struct SearchLensListView: View {
     @ObservedObject private var corpus: SearchCorpusStore
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.partialSheets) private var partialSheets
     @EnvironmentObject private var scopeCoordinator: FeedScopeCoordinator
     @EnvironmentObject private var recentActivityStore: RecentActivityStore
     @EnvironmentObject private var reminderStore: ReminderStore
 
     @State private var activeEntryMenuEntry: Entry?
-    @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
     @State private var isFullScreenEditVisible = false
     @State private var addToCollectionEntry: Entry?
     @State private var isAddToCollectionVisible = false
     @State private var addToCollectionAppearsInPlace = false
-    @State private var reminderSheetRequest: EntryReminderRequest?
-    @State private var isReminderSheetVisible = false
     @State private var pendingWarningId: UUID?
 
     init(tile: SearchTile, workspace: SearchWorkspace, feedViewModel: FeedViewModel) {
@@ -69,7 +67,6 @@ struct SearchLensListView: View {
         }
         .entryActionsHost(
             menuEntry: $activeEntryMenuEntry,
-            isMenuVisible: $isEntryActionSheetVisible,
             editEntry: $fullScreenEditEntry,
             isEditVisible: $isFullScreenEditVisible,
             addToCollectionEntry: $addToCollectionEntry,
@@ -80,7 +77,6 @@ struct SearchLensListView: View {
             // A cold row's new home comes back with the corpus refetch.
             onEntryMoved: { Task { await corpus.refreshIfNeeded() } }
         )
-        .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
         .entryPendingWarningAlert(id: $pendingWarningId, feedViewModel: feedViewModel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Style.Color.background)
@@ -107,12 +103,7 @@ struct SearchLensListView: View {
             feedViewModel: feedViewModel,
             showBottomSeparator: !isLast,
             onResultActivated: { workspace.noteOpened(entryId: entry.id) },
-            onMoreTapped: {
-                activeEntryMenuEntry = entry
-                withAnimation(.easeOut(duration: 0.25)) {
-                    isEntryActionSheetVisible = true
-                }
-            },
+            onMoreTapped: { activeEntryMenuEntry = entry },
             onResurfaceTapped: {
                 recentActivityStore.record(
                     rootId: entry.id,
@@ -136,13 +127,6 @@ struct SearchLensListView: View {
     }
 
     private func openReminderSheet(for entry: Entry, start: ReminderSheetStart = .choices) {
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder),
-            to: nil, from: nil, for: nil
-        )
-        reminderSheetRequest = EntryReminderRequest(entry: entry, start: start)
-        withAnimation(.easeOut(duration: 0.25)) {
-            isReminderSheetVisible = true
-        }
+        partialSheets?.presentReminder(for: entry, start: start, store: reminderStore)
     }
 }

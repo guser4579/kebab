@@ -49,7 +49,6 @@ struct MainAppView: View {
     /// Link staged in the feed composer as a compact chip (pasted URL).
     @State private var composerLink: URL?
     @State private var activeEntryMenuEntry: Entry?
-    @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
     @State private var isFullScreenEditVisible = false
     @State private var isSettingsOpen: Bool = false
@@ -61,14 +60,14 @@ struct MainAppView: View {
     /// unwinds one level at a time (Submenu → Menu → Feed).
     @State private var isSettingsDetailOpen: Bool = false
     @State private var isSearchActive: Bool = false
-    @State private var isActivityActive = false
+    @State private var activityPath: [ActivityRoute] = []
     @State private var multiplayerActivityRefreshRevision = 0
     @State private var multiplayerTarget: Entry?
     @State private var activityTarget: Entry?
     @State private var hasUnreadActivity = false
     @Binding private var sharedLink: SharedEntryLink?
     @Binding private var onboarding: PendingInvitation?
-    @State private var sharingSheet: EntrySharingSheet?
+    @State private var partialSheets = PartialSheetPresenter()
     @State private var reconciledRevocations: Set<UUID> = []
     /// The suspended Search session. Created when Search opens; destroyed when
     /// the user fully backs out (fully backing out ends Search). Never
@@ -87,11 +86,6 @@ struct MainAppView: View {
     /// True when the Add-to-collection surface should appear in place (quick
     /// action, keyboard may be mid-dismissal behind it) instead of sliding up.
     @State private var addToCollectionAppearsInPlace = false
-    // Collections sheet behind the pinned + in the nav bar. Same two-phase
-    // pattern as activeEntryMenuEntry / isEntryActionSheetVisible: `presented`
-    // mounts the overlay, `visible` animates it.
-    @State private var isCollectionsSheetPresented = false
-    @State private var isCollectionsSheetVisible = false
     /// Full-screen New Collection creation, entered directly from + while All
     /// is selected (the only relevant action in that state).
     @State private var isNewCollectionVisible = false
@@ -142,14 +136,11 @@ struct MainAppView: View {
     @StateObject private var reminderStore: ReminderStore
     /// Entry whose reminder sheet is open (two-phase, same as the entry
     /// action sheet: `entry` mounts the overlay, `visible` animates it).
-    @State private var reminderSheetRequest: EntryReminderRequest?
-    @State private var isReminderSheetVisible = false
     /// Reminder notification tap: the entry to push, resolved locally when
     /// possible and fetched only as a last resort.
     @State private var reminderDeepLinkEntry: Entry?
     @State private var isReminderDeepLinkActive = false
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let authViewModel: AuthViewModel
 
@@ -260,12 +251,30 @@ struct MainAppView: View {
         return collectionsViewModel.collections.first { $0.id == id }?.name
     }
 
-    private func dismissCollectionsSheet() {
-        withAnimation(.easeOut(duration: 0.25)) {
-            isCollectionsSheetVisible = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            isCollectionsSheetPresented = false
+    private func showCollectionsSheet(_ context: CollectionsSheetContext) {
+        partialSheets.present { sheet in
+            CollectionsSheetView(
+                context: context,
+                onNewSubCollection: {
+                    guard let parent = context.parent else { return }
+                    sheet.dismiss {
+                        newSubParent = parent
+                        withAnimation(.easeOut(duration: 0.25)) { isNewSubVisible = true }
+                    }
+                },
+                onRename: {
+                    guard let managed = context.managed else { return }
+                    sheet.dismiss {
+                        renameTarget = managed
+                        withAnimation(.easeOut(duration: 0.25)) { isRenameVisible = true }
+                    }
+                },
+                onRequestDelete: {
+                    guard let managed = context.managed else { return }
+                    sheet.dismiss { deleteCandidate = managed }
+                },
+                onDismiss: { sheet.dismiss() }
+            )
         }
     }
 
@@ -419,14 +428,7 @@ struct MainAppView: View {
     // MARK: - Reminders
 
     private func openReminderSheet(for entry: Entry, start: ReminderSheetStart = .choices) {
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder),
-            to: nil, from: nil, for: nil
-        )
-        reminderSheetRequest = EntryReminderRequest(entry: entry, start: start)
-        withAnimation(.easeOut(duration: 0.25)) {
-            isReminderSheetVisible = true
-        }
+        partialSheets.presentReminder(for: entry, start: start, store: reminderStore)
     }
 
     /// Rows no warm store holds (roots beyond the loaded pages) live only in
@@ -483,7 +485,7 @@ struct MainAppView: View {
     }
 
     private func showInvitation(_ invitation: PendingInvitation) {
-        guard let user = authViewModel.currentUserId else { return }
+        guard let user = authViewModel.currentUserId, let repository = feedViewModel.multiplayer else { return }
         var request = invitation
         if let saved = InvitationVault.pending, let proof = request.proof, saved.proof == proof,
            saved.acceptingUser == nil || saved.acceptingUser == user {
@@ -491,55 +493,67 @@ struct MainAppView: View {
         }
         request.deferred = false
         if request.proof != nil { InvitationVault.save(request) }
-        if case let .invitation(current) = sharingSheet, current.id == request.id { return }
-        showSharingSheet(.invitation(request))
+        let id = request.id
+        let presented = request
+        partialSheets.present(id: id, onDismiss: {
+            if var saved = InvitationVault.pending, saved.id == id {
+                saved.deferred = true
+                InvitationVault.save(saved)
+            }
+        }) { sheet in
+            EntryInvitationView(
+                invitation: presented, userID: user, repository: repository,
+                authorizeArrival: { await arriveAtInvitation($0, invitationID: id) },
+                onDismiss: { sheet.dismiss() }
+            )
+        }
     }
 
     private func restoreInvitation() {
-        guard let user = authViewModel.currentUserId, onboarding == nil, sharingSheet == nil,
+        guard let user = authViewModel.currentUserId, onboarding == nil, !partialSheets.isPresented,
               let saved = InvitationVault.pending, !saved.deferred,
               saved.acceptingUser == nil || saved.acceptingUser == user else { return }
         showInvitation(saved)
     }
 
-    private func showSharingSheet(_ sheet: EntrySharingSheet?) {
-        let replacing = sharingSheet != nil && sheet != nil
-        withAnimation(reduceMotion || replacing ? nil : .easeOut(duration: 0.25)) {
-            sharingSheet = sheet
-        }
-    }
-
-    private func dismissSharingSheet(_ id: UUID) {
-        guard sharingSheet?.id == id else { return }
-        if case .invitation = sharingSheet, var saved = InvitationVault.pending, saved.id == id {
-            saved.deferred = true
-            InvitationVault.save(saved)
-        }
-        showSharingSheet(nil)
-    }
-
     private func arriveAtInvitation(_ id: UUID, invitationID: UUID) async -> Bool {
-        guard sharingSheet?.id == invitationID, let user = authViewModel.currentUserId,
+        guard partialSheets.isDisplaying(invitationID), let user = authViewModel.currentUserId,
               let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled,
-              sharingSheet?.id == invitationID, authViewModel.currentUserId == user else { return false }
-        // The invitation and its retry state live in the same overlay. Removing
-        // that overlay without a dismissal animation clears it before the push.
-        withAnimation(nil) { sharingSheet = nil }
-        if isActivityActive { activityTarget = entry }
-        else { multiplayerTarget = entry }
-        scopeCoordinator.revalidateAllWarm()
-        multiplayerActivityRefreshRevision &+= 1
-        Task { await refreshActivityBell() }
+              partialSheets.isDisplaying(invitationID), authViewModel.currentUserId == user else { return false }
+        partialSheets.dismiss(invitationID) {
+            if activityPath.last == .center { pushActivityEntry(entry) }
+            else { multiplayerTarget = entry }
+            scopeCoordinator.revalidateAllWarm()
+            multiplayerActivityRefreshRevision &+= 1
+            Task { await refreshActivityBell() }
+        }
         return true
     }
 
     private func openActivityEntry(_ id: UUID) async {
+        guard activityPath.last == .center else { return }
         guard let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled else {
-            showTransientNotice("That entry is unavailable")
+            if !Task.isCancelled { showTransientNotice("That entry is unavailable") }
             return
         }
-        guard isActivityActive else { return }
+        pushActivityEntry(entry)
+    }
+
+    private func pushActivityEntry(_ entry: Entry) {
+        guard activityPath.last == .center else { return }
         activityTarget = entry
+        activityPath.append(.entry(entry.id))
+    }
+
+    private func showReference(_ link: SharedEntryLink) {
+        guard let repository = feedViewModel.multiplayer else { return }
+        partialSheets.present { sheet in
+            SharedEntryLinkView(
+                link: link, repository: repository,
+                open: { id in sheet.dismiss { Task { await openMultiplayerEntry(id) } } },
+                onDismiss: { sheet.dismiss() }
+            )
+        }
     }
 
     @ViewBuilder
@@ -552,30 +566,20 @@ struct MainAppView: View {
     }
 
     @ViewBuilder
-    private var sharingOverlay: some View {
-        if let sheet = sharingSheet {
-            EntryPartialSheetOverlay(presented: true, visible: true,
-                                     dismiss: { dismissSharingSheet(sheet.id) }) {
-                switch sheet {
-                case .share(let entry):
-                    MultiplayerShareView(entry: entry, feedViewModel: feedViewModel,
-                                         onDismiss: { dismissSharingSheet(sheet.id) })
-                case .invitation(let invitation):
-                    if let repository = feedViewModel.multiplayer, let user = authViewModel.currentUserId {
-                        EntryInvitationView(
-                            invitation: invitation, userID: user, repository: repository,
-                            authorizeArrival: { await arriveAtInvitation($0, invitationID: invitation.id) },
-                            onDismiss: { dismissSharingSheet(sheet.id) }
-                        )
-                    }
-                case .reference(let requestID, let link):
-                    if let repository = feedViewModel.multiplayer {
-                        SharedEntryLinkView(link: link, repository: repository, open: openMultiplayerEntry,
-                                            onDismiss: { dismissSharingSheet(requestID) })
-                    }
-                }
+    private func activityDestination(_ route: ActivityRoute) -> some View {
+        switch route {
+        case .center:
+            if let repository = feedViewModel.multiplayer {
+                MultiplayerActivityView(
+                    repository: repository,
+                    refreshRevision: multiplayerActivityRefreshRevision,
+                    open: openActivityEntry,
+                    onRead: refreshActivityBell,
+                    openInvitation: showInvitation
+                )
             }
-            .id(sheet.id)
+        case .entry(let id):
+            if let entry = activityTarget, entry.id == id { multiplayerDetail(entry) }
         }
     }
 
@@ -592,8 +596,9 @@ struct MainAppView: View {
             if multiplayerTarget?.id == rootID || multiplayerTarget?.root_id == rootID {
                 multiplayerTarget = nil
             }
-            if activityTarget?.id == rootID || activityTarget?.root_id == rootID {
-                activityTarget = nil
+            if let target = activityTarget, target.id == rootID || target.root_id == rootID,
+               activityPath.last == .entry(target.id) {
+                activityPath.removeLast()
             }
             multiplayerActivityRefreshRevision &+= 1
             await refreshActivityBell()
@@ -717,7 +722,7 @@ struct MainAppView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $activityPath) {
         GeometryReader { geometry in
             ZStack(alignment: .top) {
                 Style.Color.background
@@ -740,7 +745,9 @@ struct MainAppView: View {
                             }
                             isSearchActive = true
                         },
-                        onActivityTapped: feedViewModel.multiplayer == nil ? nil : { isActivityActive = true },
+                        onActivityTapped: feedViewModel.multiplayer == nil ? nil : {
+                            if activityPath.isEmpty { activityPath.append(.center) }
+                        },
                         notificationBell: hasUnreadActivity ? .unread : .standard,
                         showsBottomSeparator: false
                     )
@@ -800,10 +807,7 @@ struct MainAppView: View {
                                     isNewCollectionVisible = true
                                 }
                             } else {
-                                isCollectionsSheetPresented = true
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isCollectionsSheetVisible = true
-                                }
+                                showCollectionsSheet(collectionsSheetContext)
                             }
                         }
                     )
@@ -836,9 +840,6 @@ struct MainAppView: View {
                                 onMoreTapped: { entry in
                                     dismissPostCapture()
                                     activeEntryMenuEntry = entry
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isEntryActionSheetVisible = true
-                                    }
                                 },
                                 onResurfaceTapped: { entry in
                                     recentActivityStore.record(
@@ -1051,8 +1052,7 @@ struct MainAppView: View {
                     EdgeSwipeRecognizer(
                         canBegin: {
                             !isSettingsOpen
-                                && activeEntryMenuEntry == nil
-                                && !isCollectionsSheetPresented
+                                && !partialSheets.isPresented
                                 && !isNewCollectionVisible
                                 && !isNewSubVisible
                                 && !isRenameVisible
@@ -1188,7 +1188,6 @@ struct MainAppView: View {
             }
             .entryActionsHost(
                 menuEntry: $activeEntryMenuEntry,
-                isMenuVisible: $isEntryActionSheetVisible,
                 editEntry: $fullScreenEditEntry,
                 isEditVisible: $isFullScreenEditVisible,
                 addToCollectionEntry: $addToCollectionEntry,
@@ -1200,56 +1199,6 @@ struct MainAppView: View {
             // Collections sheet behind the nav bar's pinned +: creation is
             // relative to the current parent scope, management applies to the
             // deepest selected location.
-            .overlay(alignment: .bottom) {
-                if isCollectionsSheetPresented {
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .transaction { $0.animation = nil }
-                            .onTapGesture { dismissCollectionsSheet() }
-
-                        if isCollectionsSheetVisible {
-                            let context = collectionsSheetContext
-                            CollectionsSheetView(
-                                context: context,
-                                onNewSubCollection: {
-                                    // The sheet only launches actions —
-                                    // naming happens on the shared
-                                    // full-screen surface.
-                                    guard let parent = context.parent else { return }
-                                    dismissCollectionsSheet()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        newSubParent = parent
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isNewSubVisible = true
-                                        }
-                                    }
-                                },
-                                onRename: {
-                                    guard let managed = context.managed else { return }
-                                    dismissCollectionsSheet()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        renameTarget = managed
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isRenameVisible = true
-                                        }
-                                    }
-                                },
-                                onRequestDelete: {
-                                    guard let managed = context.managed else { return }
-                                    dismissCollectionsSheet()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        deleteCandidate = managed
-                                    }
-                                },
-                                onDismiss: { dismissCollectionsSheet() }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
-                    }
-                    .ignoresSafeArea(edges: .bottom)
-                }
-            }
             // Full-screen New Collection creation, entered directly from +
             // while All is selected — same presentation as full-screen entry
             // editing, a deliberate creation surface rather than a sheet.
@@ -1350,7 +1299,6 @@ struct MainAppView: View {
                     .transition(.move(edge: .bottom))
                 }
             }
-            .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
             // A reminder that came due while the user was elsewhere in Kebab:
             // its own quiet banner, never the system one over the app.
             .overlay(alignment: .top) {
@@ -1387,22 +1335,9 @@ struct MainAppView: View {
                     SearchView(workspace: workspace, feedViewModel: feedViewModel)
                 }
             }
-            .navigationDestination(isPresented: $isActivityActive) {
-                if let repository = feedViewModel.multiplayer {
-                    MultiplayerActivityView(
-                        repository: repository,
-                        refreshRevision: multiplayerActivityRefreshRevision,
-                        open: openActivityEntry,
-                        onRead: refreshActivityBell,
-                        openInvitation: showInvitation
-                    )
-                    .navigationDestination(isPresented: Binding(
-                        get: { activityTarget != nil },
-                        set: { if !$0 { activityTarget = nil } }
-                    )) {
-                        if let entry = activityTarget { multiplayerDetail(entry) }
-                    }
-                }
+            .navigationDestination(for: ActivityRoute.self, destination: activityDestination)
+            .onChange(of: activityPath.isEmpty) { _, closed in
+                if closed { activityTarget = nil }
             }
             .navigationDestination(isPresented: Binding(
                 get: { multiplayerTarget != nil }, set: { if !$0 { multiplayerTarget = nil } }
@@ -1418,7 +1353,7 @@ struct MainAppView: View {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
                     await refreshActivityBell()
-                    if isActivityActive { multiplayerActivityRefreshRevision &+= 1 }
+                    if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
                     await replayInvitationAccessChanges()
                     await scopeCoordinator.store(for: .all).revalidateNewest()
                 }
@@ -1517,18 +1452,20 @@ struct MainAppView: View {
             }
         }
         .environment(\.showEntryShare) { entry in
-            guard sharingSheet == nil else { return }
-            showSharingSheet(.share(entry))
+            guard !partialSheets.isPresented else { return }
+            partialSheets.present { sheet in
+                MultiplayerShareView(entry: entry, feedViewModel: feedViewModel,
+                                     onDismiss: { sheet.dismiss() })
+            }
         }
-        .accessibilityHidden(sharingSheet != nil)
-        .overlay(alignment: .bottom) { sharingOverlay }
+        .partialSheetHost(partialSheets)
         .onChange(of: onboarding, initial: true) { _, invitation in
             if let invitation { showInvitation(invitation); onboarding = nil }
         }
         .task(id: authViewModel.currentUserId) { restoreInvitation() }
-        .task(id: scenePhase == .active && sharingSheet == nil ? sharedLink : nil) {
-            guard scenePhase == .active, let sharedLink, sharingSheet == nil else { return }
-            showSharingSheet(.reference(UUID(), sharedLink))
+        .task(id: scenePhase == .active && !partialSheets.isPresented ? sharedLink : nil) {
+            guard scenePhase == .active, let sharedLink, !partialSheets.isPresented else { return }
+            showReference(sharedLink)
             self.sharedLink = nil
         }
         .environment(\.ownEntryProfile, profileStore.entryProfile)
@@ -1551,18 +1488,9 @@ struct MainAppView: View {
     }
 }
 
-private enum EntrySharingSheet: Identifiable {
-    case share(Entry)
-    case invitation(PendingInvitation)
-    case reference(UUID, SharedEntryLink)
-
-    var id: UUID {
-        switch self {
-        case .share(let entry): entry.id
-        case .invitation(let invitation): invitation.id
-        case .reference(let id, _): id
-        }
-    }
+private enum ActivityRoute: Hashable {
+    case center
+    case entry(UUID)
 }
 
 #Preview {

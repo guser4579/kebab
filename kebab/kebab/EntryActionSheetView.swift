@@ -30,14 +30,7 @@ struct EntryActionSheetView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetGrabber()
-                .padding(.top, 12)
-                .frame(maxWidth: .infinity)
-
-            header
-                .padding(.top, 20)
-
+        EntryPartialSheet(title: isComment ? "Comment actions" : "Entry actions", onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 0) {
                 if canEdit && !entry.isTombstone {
                     actionRow(
@@ -103,22 +96,8 @@ struct EntryActionSheetView: View {
                 }
             }
             .padding(.top, 12)
-            .padding(.bottom, 32)
+            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .partialSheetSurface(onDismiss: onDismiss)
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        Text(isComment ? "Comment actions" : "Entry actions")
-            .font(Style.Typography.face(16, .medium))
-            .foregroundColor(Style.Color.primaryText)
-            .lineLimit(1)
-            .padding(.horizontal, 56)
-            .frame(height: 24)
-            .frame(maxWidth: .infinity)
     }
 
     // MARK: - Rows

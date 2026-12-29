@@ -16,7 +16,6 @@ extension View {
     /// picker it opens. `onEntryMoved` runs after a collection move persists.
     func entryActionsHost(
         menuEntry: Binding<Entry?>,
-        isMenuVisible: Binding<Bool>,
         editEntry: Binding<Entry?>,
         isEditVisible: Binding<Bool>,
         addToCollectionEntry: Binding<Entry?>,
@@ -28,7 +27,6 @@ extension View {
     ) -> some View {
         modifier(EntryActionsHost(
             menuEntry: menuEntry,
-            isMenuVisible: isMenuVisible,
             editEntry: editEntry,
             isEditVisible: isEditVisible,
             addToCollectionEntry: addToCollectionEntry,
@@ -38,13 +36,6 @@ extension View {
             openReminderSheet: openReminderSheet,
             onEntryMoved: onEntryMoved
         ))
-    }
-
-    /// The reminder sheet: same contextual-sheet chrome as the entry actions.
-    /// Deliberately NOT ignoring the keyboard region — the optional note field
-    /// needs the sheet to lift.
-    func entryReminderHost(request: Binding<EntryReminderRequest?>, isVisible: Binding<Bool>) -> some View {
-        modifier(EntryReminderHost(request: request, isVisible: isVisible))
     }
 
     /// Retry / Discard for a pending entry the server permanently rejected.
@@ -76,7 +67,6 @@ extension View {
 private struct EntryActionsHost: ViewModifier {
 
     @Binding var menuEntry: Entry?
-    @Binding var isMenuVisible: Bool
     @Binding var editEntry: Entry?
     @Binding var isEditVisible: Bool
     @Binding var addToCollectionEntry: Entry?
@@ -86,6 +76,7 @@ private struct EntryActionsHost: ViewModifier {
     let openReminderSheet: (Entry) -> Void
     let onEntryMoved: (() -> Void)?
 
+    @Environment(\.partialSheets) private var partialSheets
     @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
     @EnvironmentObject private var scopeCoordinator: FeedScopeCoordinator
     @EnvironmentObject private var noticeCenter: TransientNoticeCenter
@@ -95,102 +86,8 @@ private struct EntryActionsHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) {
-                if menuEntry != nil {
-                    ZStack(alignment: .bottom) {
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .transaction { transaction in
-                                transaction.animation = nil
-                            }
-                            .onTapGesture {
-                                withAnimation(.easeOut(duration: 0.25)) {
-                                    isMenuVisible = false
-                                }
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                    menuEntry = nil
-                                }
-                            }
-
-                        if isMenuVisible, let entry = menuEntry {
-                            EntryActionSheetView(
-                                entry: entry,
-                                onDelete: {
-                                    performDelete(entry)
-                                },
-                                onToggleContentHidden: {
-                                    // Optimistic inside toggleEntryHidden: the
-                                    // row updates instantly; a genuine failure
-                                    // rolls back and surfaces quietly.
-                                    Task {
-                                        let ok = await feedViewModel.toggleEntryHidden(
-                                            id: entry.id,
-                                            currentValue: entry.isContentHidden
-                                        )
-                                        if !ok {
-                                            noticeCenter.show("Couldn\u{2019}t update entry")
-                                        }
-                                    }
-                                },
-                                onBeginTextEdit: {
-                                    let toEdit = entry
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isMenuVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        menuEntry = nil
-                                        editEntry = toEdit
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isEditVisible = true
-                                        }
-                                    }
-                                },
-                                onRemindMe: {
-                                    let target = entry
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isMenuVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        menuEntry = nil
-                                        openReminderSheet(target)
-                                    }
-                                },
-                                onAddToCollection: {
-                                    let toAdd = entry
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isMenuVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        menuEntry = nil
-                                        addToCollectionEntry = toAdd
-                                        addToCollectionAppearsInPlace = false
-                                        withAnimation(.easeOut(duration: 0.25)) {
-                                            isAddToCollectionVisible = true
-                                        }
-                                    }
-                                },
-                                canEdit: entry.share_context_id == nil || entry.user_id == feedViewModel.currentUserId,
-                                onHideFromAll: entry.share_context_id.map { contextID in
-                                    { updateShare(entry, contextID: contextID, leave: false) }
-                                },
-                                onLeaveShare: entry.user_id == feedViewModel.currentUserId ? nil :
-                                    entry.share_context_id.map { contextID in
-                                        { updateShare(entry, contextID: contextID, leave: true) }
-                                    },
-                                onDismiss: {
-                                    withAnimation(.easeOut(duration: 0.25)) {
-                                        isMenuVisible = false
-                                    }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                        menuEntry = nil
-                                    }
-                                }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
-                    }
-                    .ignoresSafeArea(edges: .bottom)
-                }
+            .onChange(of: menuEntry?.id) { _, _ in
+                if let entry = menuEntry { presentActions(entry) }
             }
             .overlay {
                 if isEditVisible, let entry = editEntry {
@@ -245,6 +142,48 @@ private struct EntryActionsHost: ViewModifier {
             }
     }
 
+    private func presentActions(_ entry: Entry) {
+        partialSheets?.present(onDismiss: { menuEntry = nil }) { sheet in
+            EntryActionSheetView(
+                entry: entry,
+                onDelete: { performDelete(entry) },
+                onToggleContentHidden: {
+                    Task {
+                        let ok = await feedViewModel.toggleEntryHidden(
+                            id: entry.id, currentValue: entry.isContentHidden
+                        )
+                        if !ok { noticeCenter.show("Couldn’t update entry") }
+                    }
+                },
+                onBeginTextEdit: {
+                    sheet.dismiss {
+                        editEntry = entry
+                        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) {
+                            isEditVisible = true
+                        }
+                    }
+                },
+                onRemindMe: { sheet.dismiss { openReminderSheet(entry) } },
+                onAddToCollection: {
+                    sheet.dismiss {
+                        addToCollectionEntry = entry
+                        addToCollectionAppearsInPlace = false
+                        withAnimation(.easeOut(duration: 0.25)) { isAddToCollectionVisible = true }
+                    }
+                },
+                canEdit: entry.share_context_id == nil || entry.user_id == feedViewModel.currentUserId,
+                onHideFromAll: entry.share_context_id.map { contextID in
+                    { updateShare(entry, contextID: contextID, leave: false) }
+                },
+                onLeaveShare: entry.user_id == feedViewModel.currentUserId ? nil :
+                    entry.share_context_id.map { contextID in
+                        { updateShare(entry, contextID: contextID, leave: true) }
+                    },
+                onDismiss: { sheet.dismiss() }
+            )
+        }
+    }
+
     private func performDelete(_ entry: Entry) {
         if entry.share_context_id != nil {
             Task {
@@ -276,78 +215,20 @@ private struct EntryActionsHost: ViewModifier {
     }
 }
 
-// MARK: - Reminder sheet
-
-struct EntryReminderRequest {
-    let id = UUID()
-    let entry: Entry
-    let start: ReminderSheetStart
-}
-
-private struct EntryReminderHost: ViewModifier {
-
-    @Binding var request: EntryReminderRequest?
-    @Binding var isVisible: Bool
-
-    @EnvironmentObject private var reminderStore: ReminderStore
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                EntryPartialSheetOverlay(presented: request != nil, visible: isVisible, dismiss: dismiss) {
-                    if let request {
-                        let entry = request.entry
-                        ReminderSheetView(
-                            entry: entry,
-                            existing: reminderStore.activeReminder(for: entry.id),
-                            start: request.start,
-                            authorization: reminderStore.authorization,
-                            onSet: { mode, fireAt, note in
-                                await reminderStore.save(entry: entry, mode: mode, fireAt: fireAt, note: note)
-                            },
-                            onRemove: { Task { await reminderStore.removeReminder(entryId: entry.id) } },
-                            onDismiss: dismiss
-                        )
-                        .id(request.id)
-                    }
-                }
-            }
-    }
-
-    private func dismiss() {
-        let dismissedID = request?.id
-        withAnimation(.easeOut(duration: 0.25)) {
-            isVisible = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            if request?.id == dismissedID {
-                request = nil
-            }
-        }
-    }
-}
-
-
-struct EntryPartialSheetOverlay<Sheet: View>: View {
-    let presented: Bool
-    let visible: Bool
-    let dismiss: () -> Void
-    @ViewBuilder let sheet: () -> Sheet
-
-    var body: some View {
-        if presented {
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.4)
-                    .ignoresSafeArea()
-                    .transaction { $0.animation = nil }
-                    .onTapGesture(perform: dismiss)
-                    .accessibilityHidden(true)
-
-                if visible {
-                    sheet().transition(.move(edge: .bottom))
-                }
-            }
-            .ignoresSafeArea(.container, edges: .bottom)
+extension PartialSheetPresenter {
+    func presentReminder(for entry: Entry, start: ReminderSheetStart, store: ReminderStore) {
+        present { sheet in
+            ReminderSheetView(
+                entry: entry,
+                existing: store.activeReminder(for: entry.id),
+                start: start,
+                authorization: store.authorization,
+                onSet: { mode, fireAt, note in
+                    await store.save(entry: entry, mode: mode, fireAt: fireAt, note: note)
+                },
+                onRemove: { Task { await store.removeReminder(entryId: entry.id) } },
+                onDismiss: { sheet.dismiss() }
+            )
         }
     }
 }

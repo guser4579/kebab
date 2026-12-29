@@ -279,6 +279,7 @@ struct ComposerView: View {
     var onOpenRichText: ((Bool) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.partialSheets) private var partialSheets
     @ScaledMetric(relativeTo: .body) private var terminalHeight: CGFloat = 132
     @State private var focused = false
     @State private var showsOptions = false
@@ -353,6 +354,9 @@ struct ComposerView: View {
             .accessibilityIdentifier("composer-capsule")
             .padding(.horizontal, Style.Spacing.x4)
             .padding(.bottom, focused ? Style.Spacing.x2 : 0)
+            // The contextual sheet and keyboard own the bottom edge while open.
+            // Keep the composer mounted so its draft and layout are retained.
+            .opacity(partialSheets?.isPresented == true ? 0 : 1)
             .modifier(ComposerAttachmentPicker(request: $attachmentRequest, importer: attachmentImport, onDismiss: resumeAfterPicker))
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 showsOptions = false

@@ -307,6 +307,107 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: timeout), .completed)
     }
 
+    func testClient115ActivityNavigationPreservesScrolledOrigin() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let activity = app.buttons["notifications-bell"]
+        tap(activity)
+        let center = app.staticTexts["Activity Center"]
+        XCTAssertTrue(center.waitForExistence(timeout: 8))
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 12))
+        app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        let choices = rows.allElementsBoundByIndex
+        let middle = app.frame.midY
+        let row = try XCTUnwrap(choices.first { $0.isHittable && abs($0.frame.midY - middle) < 95 })
+        let y = row.frame.midY
+        capture("115-activity-before-push")
+
+        for round in 0..<3 {
+            tap(row)
+            let detail = app.staticTexts["Entry"]
+            XCTAssertTrue(detail.waitForExistence(timeout: 10))
+            XCTAssertFalse(center.isHittable)
+            if round == 1 {
+                let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.006, dy: 0.47))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.81, dy: 0.47))
+                edge.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+            } else {
+                tap(app.buttons["Back"].firstMatch)
+            }
+            XCTAssertTrue(center.waitForExistence(timeout: 10))
+            XCTAssertTrue(row.isHittable)
+            XCTAssertEqual(row.frame.midY, y, accuracy: 3)
+        }
+        capture("115-activity-after-pop")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(activity.waitForExistence(timeout: 8))
+        let feedEntry = app.staticTexts["Activity navigation fixture 27"]
+        XCTAssertTrue(feedEntry.waitForExistence(timeout: 10))
+        tap(feedEntry)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(activity.waitForExistence(timeout: 8))
+        XCTAssertTrue(feedEntry.isHittable)
+    }
+
+    func testClient115UnifiedContextualSheets() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Sheet interaction fixture " + UUID().uuidString.prefix(5)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let body = app.staticTexts[String(title)]
+        scrollToBody(body)
+        tap(try XCTUnwrap(moreAction(above: body)))
+        let actions = app.staticTexts["Entry actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 8))
+        capture("115-entry-actions-light")
+        dragSheet(actions, distance: 31)
+        XCTAssertTrue(actions.exists)
+
+        tap(app.buttons["Remind me"].firstMatch)
+        let reminder = app.staticTexts["Remind me"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertFalse(actions.exists)
+        capture("115-reminder-light")
+        dragSheet(reminder, distance: 137)
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 8))
+
+        let share = app.buttons["Share entry"].firstMatch
+        tap(share)
+        let sharing = app.staticTexts["Share entry"]
+        XCTAssertTrue(sharing.waitForExistence(timeout: 8))
+        capture("115-share-light")
+        tap(app.buttons["Share by email"])
+        tap(app.textFields["Recipient’s email"])
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        capture("115-share-keyboard-light")
+        dragSheet(sharing, distance: 138)
+        XCTAssertTrue(sharing.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+
+        let collection = app.buttons["Sheet fixture"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 8))
+        tap(collection)
+        tap(app.buttons["Collection actions"])
+        let collectionActions = app.buttons["Rename collection"]
+        XCTAssertTrue(collectionActions.waitForExistence(timeout: 8))
+        capture("115-collection-actions-light")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        XCTAssertTrue(collectionActions.waitForNonExistence(timeout: 8))
+    }
+
+    private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
+        let x = title.frame.midX
+        let y = title.frame.midY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: x, dy: y))
+        let end = origin.withOffset(CGVector(dx: x, dy: min(y + distance, app.frame.maxY - 4)))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.15)
+    }
+
     private func mail() throws -> [[String: Any]] {
         let url = URL(string: "http://127.0.0.1:55543/api/v1/messages")!
         let inbox = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]

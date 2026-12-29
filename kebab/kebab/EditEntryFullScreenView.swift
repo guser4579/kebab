@@ -264,13 +264,13 @@ struct EditEntryFullScreenView: View {
     @ObservedObject var feedViewModel: FeedViewModel
     let onDismiss: () -> Void
 
+    @Environment(\.partialSheets) private var partialSheets
     @State private var text: String
     @State private var retained: [EntryAttachment]
     @StateObject private var photos: ComposerPhotoDraft
     @StateObject private var files: ComposerFileStager
     @State private var selection = ComposerSelection()
     @State private var draftRevision: Int
-    @State private var confirmsDiscard = false
     @State private var didSave = false
 
     private struct Draft: Codable {
@@ -307,7 +307,9 @@ struct EditEntryFullScreenView: View {
                                   canEdit: false, notice: message, onClose: dismiss, onSubmit: { _ in false }) {
                 if pending.failed {
                     HStack {
-                        Button("Discard edit", role: .destructive) { confirmsDiscard = true }
+                        Button("Discard edit", role: .destructive) {
+                            confirmDiscard { feedViewModel.discardEditorUpdate(pending) }
+                        }
                         Button("Retry save") {
                             if feedViewModel.retryEditorUpdate(pending, reviewed: entry) { dismiss() }
                         }
@@ -315,9 +317,6 @@ struct EditEntryFullScreenView: View {
                     .font(Style.Typography.meta())
                     .frame(minHeight: 44)
                 }
-            }
-            .confirmationDialog("Discard this unsynced edit?", isPresented: $confirmsDiscard) {
-                Button("Discard edit", role: .destructive) { feedViewModel.discardEditorUpdate(pending) }
             }
         } else {
             FullScreenEntryEditor(text: $text, photos: photos, files: files, retained: $retained,
@@ -327,6 +326,25 @@ struct EditEntryFullScreenView: View {
                 .onAppear(perform: restoreDraft)
                 .onChange(of: text) { _, _ in persistDraft() }
                 .onChange(of: retained) { _, _ in persistDraft() }
+        }
+    }
+
+    private func confirmDiscard(_ discard: @escaping () -> Void) {
+        partialSheets?.present { sheet in
+            EntryPartialSheet(title: "Discard this unsynced edit?", onDismiss: { sheet.dismiss() }) {
+                VStack(spacing: 0) {
+                    EntryPartialSheetRow(title: "Discard edit", role: .destructive, action: {
+                        sheet.dismiss(after: discard)
+                    }) {
+                        Image(systemName: "trash")
+                    } trailing: { EmptyView() }
+                    EntryPartialSheetRow(title: "Cancel", role: .cancel, action: { sheet.dismiss() }) {
+                        Image(systemName: "xmark")
+                    } trailing: { EmptyView() }
+                }
+                .padding(.top, Style.Spacing.x3)
+                .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+            }
         }
     }
 
