@@ -36,6 +36,11 @@ that bold and italic selection survived both size changes. Accessibility
 labels and checked values were verified in the simulator UI tree. Spoken
 VoiceOver feedback remains unverified.
 
+The shared-entry simulator regression also passed for ancestor context,
+direct replies, avatar fallback, and restoration of the previous focus.
+The loopback share, invitation receipt, and recipient-only claim contract
+passed.
+
 Xcode archived and signed Release source
 `a6de3f88c9491927e8d2df3513e569c9dc19a255` for `com.sean.kebab`,
 version `1.0 (106)`, team `CPAS7LJ7Q5`. The signed IPA SHA-256 is
@@ -45,5 +50,6 @@ The archive, signed export, simulator captures, and test results are in
 
 TestFlight upload is pending. Xcode could not read the Apple developer
 account from Keychain while the Mac was locked. Both upload attempts stopped
-before transmission. The signed archive is ready to upload after the
-Mac is unlocked, then distribute through `kebab-beta` and `kebab-beta-ext`.
+before transmission. The refreshed App Store Connect build list still ended
+at 105. The signed archive is ready to upload after the Mac is unlocked,
+then distribute through `kebab-beta` and `kebab-beta-ext`.

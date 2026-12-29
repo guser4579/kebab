@@ -1027,7 +1027,7 @@ final class NativeProbeTests: XCTestCase {
         let nestedSibling = app.staticTexts["Blake’s nested sibling"]
         let third = app.staticTexts["Blake’s third level reply"]
         let heading = app.staticTexts["thread-replies-heading"]
-        XCTAssertTrue(shared.waitForExistence(timeout: 8))
+        scrollToBody(shared)
         tap(shared)
         XCTAssertTrue(sibling.waitForExistence(timeout: 8))
         XCTAssertTrue(heading.exists)
@@ -1049,7 +1049,7 @@ final class NativeProbeTests: XCTestCase {
         try setVisual103("avatars/normal", port: 55560)
         app.terminate()
         app.launch()
-        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        scrollToBody(shared, timeout: 10)
         tap(shared)
         tap(commentAction("Open comment", value: "5 comments"))
         XCTAssertTrue(grandchild.waitForExistence(timeout: 8))
