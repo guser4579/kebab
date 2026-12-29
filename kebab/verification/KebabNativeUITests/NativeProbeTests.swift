@@ -935,9 +935,12 @@ final class NativeProbeTests: XCTestCase {
             let domain = "\(name)-\(suffix).local"
             paste121("https://\(domain)/Path?ref=original%2Fvalue#section", into: editor, fromMenu: fromMenu)
             XCTAssertTrue(preview.waitForExistence(timeout: 7))
-            XCTAssertTrue(preview.staticTexts[domain].exists || preview.label.contains(domain))
+            let domainLabel = preview.staticTexts[domain].firstMatch
+            XCTAssertTrue(domainLabel.waitForExistence(timeout: 7) || preview.label.contains(domain))
         }
 
+        let staleLink = app.buttons["Remove link"].firstMatch
+        if staleLink.exists { tap(staleLink) }
         clearComposerFixtureIfNeeded(compact)
         tap(compact)
         compact.typeText(root)
@@ -1069,7 +1072,8 @@ final class NativeProbeTests: XCTestCase {
             "public.png": try XCTUnwrap(image.pngData()),
             "public.url": URL(string: "https://example.local/copied-image")!
         ]], options: [.localOnly: true])
-        pasteFromMenu121(full)
+        full.typeKey("v", modifierFlags: .command)
+        allowPaste121()
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["composer-link-preview"].exists)
         capture("121-pasted-image-full-editor")
@@ -1136,10 +1140,10 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func paste121(_ text: String, into editor: XCUIElement, fromMenu: Bool) {
-        UIPasteboard.general.string = text
+        tap(editor)
+        UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
         if fromMenu { pasteFromMenu121(editor) }
         else {
-            tap(editor)
             editor.typeKey("v", modifierFlags: .command)
             allowPaste121()
         }

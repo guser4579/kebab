@@ -6,7 +6,7 @@ Reviewed Build 120 source at `7ba3a4893fc437bf1f48ce3a7af48106e2753b92` before c
 
 The feed's outer composer view applies a full-width gradient and extends it into the bottom safe area whenever Show Less is absent. This is separate from the compact composer's Liquid Glass capsule. The pill's ten-second task is owned by the feed, so it starts when the expansion is requested. A feed refresh can also clear the expansion when the expanded row temporarily leaves the visible snapshot.
 
-The Build 120 iPhone SE expanded feed and iPhone 17 focused composer captures establish the surface and spacing. Preserve the feed layout, individual composer and pill capsules, action controls, and 12-point gap. Remove the outer gradient. Start the time interval from the rendered pill once the existing expansion transaction completes. Keep feed expansion independent of the pill and of the composer surface.
+The Build 120 iPhone SE expanded feed and iPhone 17 focused composer captures establish the surface and spacing. Preserve the feed layout, individual composer and pill capsules, action controls, and 12-point gap. Remove the outer gradient and confine the feed composer’s glass to its outline, including its optical shadow. Start the time interval from the rendered pill once the existing expansion transaction completes. Keep feed expansion independent of the pill and of the composer surface.
 
 ## Link behavior
 

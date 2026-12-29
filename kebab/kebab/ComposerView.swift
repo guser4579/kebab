@@ -267,6 +267,7 @@ struct ComposerView: View {
     var placeholder = "Make an entry"
     var stagesPastedLinks = false
     var showsControls = true
+    private let confinesMaterialToCapsule: Bool
     @ObservedObject var photoDraft: ComposerPhotoDraft
     @ObservedObject private var files: ComposerFileStager
     @Binding var attachedLink: URL?
@@ -289,7 +290,8 @@ struct ComposerView: View {
     @StateObject private var voice = VoiceTranscriber()
 
     init(text: Binding<String>, maxHeight: CGFloat, placeholder: String = "Make an entry",
-         stagesPastedLinks: Bool = false, showsControls: Bool = true, photoDraft: ComposerPhotoDraft? = nil,
+         stagesPastedLinks: Bool = false, showsControls: Bool = true, confinesMaterialToCapsule: Bool = false,
+         photoDraft: ComposerPhotoDraft? = nil,
          attachedLink: Binding<URL?> = .constant(nil), requestFocus: Binding<Bool> = .constant(false),
          sendLabel: String = "Send entry",
          onSent: @escaping (String) -> Bool, onFocus: (() -> Void)? = nil,
@@ -300,6 +302,7 @@ struct ComposerView: View {
         self.placeholder = placeholder
         self.stagesPastedLinks = stagesPastedLinks
         self.showsControls = showsControls
+        self.confinesMaterialToCapsule = confinesMaterialToCapsule
         self.photoDraft = photoDraft ?? .idle
         self.files = fileStager ?? .idle
         _attachedLink = attachedLink
@@ -354,7 +357,10 @@ struct ComposerView: View {
             }
             .padding(2)
             .background {
-                Color.clear.kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
+                let capsule = RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius)
+                let glass = Color.clear.kebabGlass(in: capsule)
+                if confinesMaterialToCapsule { glass.clipShape(capsule) }
+                else { glass }
             }
             .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
                 guard showsOptions else { return nil }

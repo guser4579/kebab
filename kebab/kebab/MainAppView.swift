@@ -1018,6 +1018,7 @@ struct MainAppView: View {
                         placeholder: composerPlaceholder,
                         stagesPastedLinks: true,
                         showsControls: !isSettingsOpen,
+                        confinesMaterialToCapsule: true,
                         photoDraft: composerPhotos,
                         attachedLink: $composerLink,
                         requestFocus: $composerFocusRequest,
