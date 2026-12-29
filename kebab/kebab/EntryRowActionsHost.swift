@@ -96,12 +96,8 @@ private struct EntryActionsHost: ViewModifier {
                         initialText: entry.content,
                         feedViewModel: feedViewModel,
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                isEditVisible = false
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                editEntry = nil
-                            }
+                            FullScreenPresentation.dismiss(id: entry.id, isVisible: $isEditVisible,
+                                                           item: $editEntry, reduceMotion: reduceEditorMotion)
                         }
                     )
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
@@ -112,11 +108,8 @@ private struct EntryActionsHost: ViewModifier {
                     AddToCollectionFullScreenView(
                         entry: entry,
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                isAddToCollectionVisible = false
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                addToCollectionEntry = nil
+                            FullScreenPresentation.dismiss(id: entry.id, isVisible: $isAddToCollectionVisible,
+                                                           item: $addToCollectionEntry, reduceMotion: reduceEditorMotion) {
                                 addToCollectionAppearsInPlace = false
                             }
                         },
@@ -137,7 +130,7 @@ private struct EntryActionsHost: ViewModifier {
                     )
                     // Quick-action path appears in place (a quiet fade in its
                     // final position); the ellipsis path keeps its slide.
-                    .transition(addToCollectionAppearsInPlace ? .opacity : .move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : (addToCollectionAppearsInPlace ? .opacity : .move(edge: .bottom)))
                 }
             }
     }
@@ -158,7 +151,7 @@ private struct EntryActionsHost: ViewModifier {
                 onBeginTextEdit: {
                     sheet.dismiss {
                         editEntry = entry
-                        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) {
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
                             isEditVisible = true
                         }
                     }
@@ -168,7 +161,9 @@ private struct EntryActionsHost: ViewModifier {
                     sheet.dismiss {
                         addToCollectionEntry = entry
                         addToCollectionAppearsInPlace = false
-                        withAnimation(.easeOut(duration: 0.25)) { isAddToCollectionVisible = true }
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
+                            isAddToCollectionVisible = true
+                        }
                     }
                 },
                 canEdit: entry.share_context_id == nil || entry.user_id == feedViewModel.currentUserId,

@@ -228,7 +228,7 @@ struct CollectionNavBarView: View {
             Text(label)
                 .font(Style.Typography.pill(selected: isSelected))
                 .foregroundColor(
-                    isSelected ? Style.Color.composerSendForeground : Style.Color.secondary
+                    isSelected ? Style.Color.selectedForeground : Style.Color.secondary
                 )
                 .lineLimit(1)
                 .padding(.horizontal, Style.Spacing.x3)
@@ -237,7 +237,7 @@ struct CollectionNavBarView: View {
                 // elevated controls.
                 .background(
                     Capsule().fill(
-                        isSelected ? Style.Color.composerSend : Style.Color.composerBackground
+                        isSelected ? Style.Color.selectedBackground : Style.Color.elevatedSurface
                     )
                 )
                 .contentShape(Capsule())

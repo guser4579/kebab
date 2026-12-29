@@ -1,5 +1,25 @@
 import SwiftUI
 
+enum FullScreenPresentation {
+    @MainActor
+    static func dismiss<Item: Identifiable>(
+        id: Item.ID,
+        isVisible: Binding<Bool>,
+        item: Binding<Item?>,
+        reduceMotion: Bool,
+        afterCleanup: @escaping () -> Void = {}
+    ) {
+        guard isVisible.wrappedValue, item.wrappedValue?.id == id else { return }
+        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion), completionCriteria: .removed) {
+            isVisible.wrappedValue = false
+        } completion: {
+            guard !isVisible.wrappedValue, item.wrappedValue?.id == id else { return }
+            item.wrappedValue = nil
+            afterCleanup()
+        }
+    }
+}
+
 extension View {
     /// Out of sight and out of reach behind a full-screen editor. It vanishes on
     /// the tap, inside that tap's slide animation, and only the return fades.

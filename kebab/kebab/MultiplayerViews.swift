@@ -198,6 +198,10 @@ struct SharedEntryLinkView: View {
 }
 
 struct MultiplayerActivityView: View {
+    private enum LoadState {
+        case loading, ready, failed
+    }
+
     let repository: MultiplayerRepository
     var refreshRevision: Int = 0
     let open: (UUID) async -> Void
@@ -213,7 +217,8 @@ struct MultiplayerActivityView: View {
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
     @State private var requestError: String?
-    @State private var status = "Loading activity…"
+    @State private var loadState = LoadState.loading
+    @State private var refreshID = UUID()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -239,8 +244,7 @@ struct MultiplayerActivityView: View {
                             .padding(.horizontal, Style.Layout.entryContentPadding)
                     }
                     if rows.isEmpty && accessRequests.isEmpty && linkRequests.isEmpty && savedInvitation == nil {
-                        Text(status).foregroundStyle(Style.Color.secondary)
-                            .padding(Style.Layout.entryContentPadding)
+                        emptyStatus
                     }
                     if let requestError {
                         Text(requestError)
@@ -340,26 +344,58 @@ struct MultiplayerActivityView: View {
         }
     }
 
+    private var emptyStatus: some View {
+        VStack(alignment: .leading, spacing: Style.Spacing.base) {
+            switch loadState {
+            case .loading:
+                HStack(spacing: Style.Spacing.x2) {
+                    ProgressView().accessibilityHidden(true)
+                    Text("Loading activity…")
+                }
+            case .ready:
+                Text("No sharing activity yet")
+            case .failed:
+                Text("Couldn’t load activity")
+                Button {
+                    loadState = .loading
+                    Task { await refresh() }
+                } label: {
+                    Text("Retry")
+                        .foregroundStyle(Style.Color.linkAccent)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Retry loading activity")
+            }
+        }
+        .font(Style.Typography.body())
+        .foregroundStyle(Style.Color.secondary)
+        .padding(Style.Layout.entryContentPadding)
+    }
+
     private func refresh() async {
+        guard let viewer = repository.supabase.auth.currentSession?.user.id else { return }
+        let request = UUID()
+        refreshID = request
+        func isCurrent() -> Bool {
+            !Task.isCancelled && refreshID == request &&
+                repository.supabase.auth.currentSession?.user.id == viewer
+        }
         async let incoming = try? repository.incomingAccessRequests()
         async let incomingLinks = try? repository.incomingLinkRequests()
         let local = InvitationVault.pending
-        savedInvitation = local?.acceptingUser == nil ||
-            local?.acceptingUser == repository.supabase.auth.currentSession?.user.id ? local : nil
-        do {
-            rows = try await repository.activity()
-            status = "No sharing activity yet"
-        } catch {
-            guard !Task.isCancelled else { return }
-            status = "Couldn’t load activity. Pull to retry."
-        }
-        if let requests = await incoming, !Task.isCancelled {
+        savedInvitation = local?.acceptingUser == nil || local?.acceptingUser == viewer ? local : nil
+        let activity = try? await repository.activity()
+        guard isCurrent() else { return }
+        if let activity { rows = activity }
+        loadState = activity == nil ? .failed : .ready
+        if let requests = await incoming, isCurrent() {
             accessRequests = requests
         }
-        if let requests = await incomingLinks, !Task.isCancelled {
+        if let requests = await incomingLinks, isCurrent() {
             linkRequests = requests
         }
-
     }
 
     private func decide(_ request: SharedEntryLinkRequest, approve: Bool) async {

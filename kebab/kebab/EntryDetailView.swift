@@ -53,13 +53,13 @@ struct EntryDetailView: View {
 
     private func openReplyEditor(focused: Bool) {
         replyEditor.selection.returnsToKeyboard = focused
-        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isReplyEditorOpen = true }
+        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isReplyEditorOpen = true }
     }
 
     private func closeReplyEditor() {
         if replyEditor.selection.returnsToKeyboard { composerFocusRequest = true }
         else { dismissEditorKeyboard() }
-        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isReplyEditorOpen = false }
+        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isReplyEditorOpen = false }
     }
 
     private func sendReply(_ content: String) -> Bool {
@@ -149,7 +149,7 @@ struct EntryDetailView: View {
                 onBeginTextEdit: {
                     sheet.dismiss {
                         fullScreenEditEntry = sheetEntry
-                        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) {
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
                             isFullScreenEditVisible = true
                         }
                     }
@@ -251,12 +251,8 @@ struct EntryDetailView: View {
                         initialText: editEntry.content,
                         feedViewModel: feedViewModel,
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                isFullScreenEditVisible = false
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                fullScreenEditEntry = nil
-                            }
+                            FullScreenPresentation.dismiss(id: editEntry.id, isVisible: $isFullScreenEditVisible,
+                                                           item: $fullScreenEditEntry, reduceMotion: reduceEditorMotion)
                         }
                     )
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
@@ -268,7 +264,7 @@ struct EntryDetailView: View {
                         entry: displayedRootEntry,
                         title: onRemoveFromCollection != nil ? "Move entry" : "Add to collection",
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
+                            withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
                                 isAddToCollectionVisible = false
                             }
                         },
@@ -289,7 +285,7 @@ struct EntryDetailView: View {
                             }
                         }
                     )
-                    .transition(.move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             .background(Style.Color.background)
@@ -409,7 +405,7 @@ struct EntryDetailView: View {
     }
 
     private func showCollectionPicker() {
-        withAnimation(.easeOut(duration: 0.25)) { isAddToCollectionVisible = true }
+        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isAddToCollectionVisible = true }
     }
 
     private func applyReply(_ row: Entry) {

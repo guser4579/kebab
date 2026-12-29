@@ -263,6 +263,7 @@ struct SearchResultRowView: View {
     let onReacquisitionShown: () -> Void
 
     @State private var reacquireOpacity: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -370,12 +371,11 @@ struct SearchResultRowView: View {
     /// the result just visited. No motion, no scroll changes.
     private func runReacquisitionIfTargeted() {
         guard reacquisitionEntryId == item.entry.id, reacquireOpacity == 0 else { return }
+        onReacquisitionShown()
+        guard !reduceMotion else { return }
         reacquireOpacity = 0.55
-        withAnimation(.easeOut(duration: 1.0).delay(0.15)) {
+        withAnimation(.easeOut(duration: 1.0)) {
             reacquireOpacity = 0
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
-            onReacquisitionShown()
         }
     }
 }

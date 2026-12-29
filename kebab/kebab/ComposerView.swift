@@ -438,7 +438,7 @@ struct ComposerView: View {
             if text.isEmpty {
                 Text(placeholder)
                     .font(Style.Typography.composerPlaceholder())
-                    .foregroundStyle(Style.Color.secondary)
+                    .foregroundStyle(Style.Color.tertiary)
                     .lineLimit(1)
                     .padding(.leading, leading)
                     .padding(.top, 11)
@@ -491,10 +491,10 @@ struct ComposerView: View {
     private func sendButton(enabled: Bool) -> some View {
         Button(action: sendIfNeeded) {
             Circle()
-                .fill(enabled ? Style.Color.composerSend : Style.Color.secondary.opacity(0.2))
+                .fill(enabled ? Style.Color.composerSend : Style.Color.disabledBackground)
                 .frame(width: Style.Layout.actionButtonSize, height: Style.Layout.actionButtonSize)
                 .overlay {
-                    Icon("arrow-up").foregroundStyle(enabled ? Style.Color.composerSendForeground : Style.Color.secondary)
+                    Icon("arrow-up").foregroundStyle(enabled ? Style.Color.composerSendForeground : Style.Color.disabledForeground)
                 }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())

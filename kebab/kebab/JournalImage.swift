@@ -74,8 +74,8 @@ struct JournalImageObject: Equatable {
         return URLSession(configuration: config)
     }()
 
-    func load(using client: SupabaseClient) async -> UIImage? {
-        await loadResult(using: client, profileAvatar: false).image
+    func load(using client: SupabaseClient) async -> LoadResult {
+        await loadResult(using: client, profileAvatar: false)
     }
 
     func loadAvatar(using client: SupabaseClient) async -> LoadResult {
@@ -152,40 +152,63 @@ struct JournalImageObject: Equatable {
     }
 }
 
+enum JournalImagePhase {
+    case loading
+    case result(JournalImageObject.LoadResult)
+}
+
 struct JournalImage<Content: View>: View {
     let reference: String
-    @ViewBuilder let content: (UIImage?) -> Content
+    @ViewBuilder let content: (JournalImagePhase, @escaping () -> Void) -> Content
     @Environment(\.supabase) private var client
-    @State private var loaded: (key: URL, image: UIImage)?
+    @State private var attempt = 0
+    @State private var loaded: (request: Request, result: JournalImageObject.LoadResult)?
+
+    private struct Request: Equatable {
+        let key: URL?
+        let viewer: UUID?
+        let attempt: Int
+    }
 
     var body: some View {
         let object = client.flatMap { AttachmentStorage(supabase: $0).imageObject(reference) }
         let local = URL(string: reference).flatMap { $0.isFileURL ? $0 : nil }
         let key = object?.cacheURL ?? local
+        let request = Request(key: key, viewer: client?.auth.currentSession?.user.id, attempt: attempt)
         let cached = key.flatMap { ImageCache.shared.object(forKey: $0 as NSURL) }
-        content(loaded?.key == key ? loaded?.image ?? cached : cached)
-            .task(id: key) {
-                guard let key else { loaded = nil; return }
-                let image: UIImage?
+        let phase: JournalImagePhase = if let cached { .result(.image(cached)) }
+            else if let loaded, loaded.request == request { .result(loaded.result) }
+            else if key == nil { .result(.missing) }
+            else { .loading }
+        content(phase) { attempt += 1 }
+            .task(id: request) {
+                let result: JournalImageObject.LoadResult
                 if let object, let client {
-                    image = await object.load(using: client)
+                    result = await object.load(using: client)
                 } else if let local {
-                    image = await CachedAsyncImage.fetch(local)
+                    result = await CachedAsyncImage.fetch(local).map(JournalImageObject.LoadResult.image) ?? .missing
                 } else { return }
-                guard !Task.isCancelled, let image else { return }
-                loaded = (key, image)
+                guard !Task.isCancelled, client?.auth.currentSession?.user.id == request.viewer else { return }
+                loaded = (request, result)
             }
     }
 }
 
 struct JournalThumbnail: View {
     let reference: String
+    var showsFailure = false
 
     var body: some View {
-        JournalImage(reference: reference) { image in
-            if let image {
+        JournalImage(reference: reference) { phase, _ in
+            switch phase {
+            case .result(.image(let image)):
                 Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
+            case .result where showsFailure:
+                Image(systemName: "photo.badge.exclamationmark")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Style.Color.icon)
+                    .accessibilityHidden(true)
+            default:
                 Color.clear
             }
         }

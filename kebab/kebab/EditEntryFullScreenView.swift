@@ -125,7 +125,7 @@ struct FullScreenEntryEditor<Context: View>: View {
                     Spacer(minLength: 0)
                     Button(action: submit) {
                         Icon(actionLabel == "Save" ? "tick-02" : "arrow-up")
-                            .foregroundStyle(canSubmit ? Style.Color.composerSend : Style.Color.secondary.opacity(0.35))
+                            .foregroundStyle(canSubmit ? Style.Color.composerSend : Style.Color.disabledForeground)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }

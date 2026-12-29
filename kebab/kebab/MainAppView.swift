@@ -107,13 +107,13 @@ struct MainAppView: View {
     private func openComposer(focused: Bool) {
         dismissPostCapture()
         composerSelection.returnsToKeyboard = focused
-        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isComposerEditorOpen = true }
+        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isComposerEditorOpen = true }
     }
 
     private func closeComposer() {
         if composerSelection.returnsToKeyboard { composerFocusRequest = true }
         else { dismissEditorKeyboard() }
-        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isComposerEditorOpen = false }
+        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isComposerEditorOpen = false }
     }
     // Post-capture state: the just-captured entry gets a transient action
     // strip (Comment / Add to collection / Edit) and a brief settling
@@ -259,14 +259,14 @@ struct MainAppView: View {
                     guard let parent = context.parent else { return }
                     sheet.dismiss {
                         newSubParent = parent
-                        withAnimation(.easeOut(duration: 0.25)) { isNewSubVisible = true }
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isNewSubVisible = true }
                     }
                 },
                 onRename: {
                     guard let managed = context.managed else { return }
                     sheet.dismiss {
                         renameTarget = managed
-                        withAnimation(.easeOut(duration: 0.25)) { isRenameVisible = true }
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isRenameVisible = true }
                     }
                 },
                 onRequestDelete: {
@@ -803,7 +803,7 @@ struct MainAppView: View {
                             // From All the only relevant action is creating a
                             // collection — go straight to the full-screen flow.
                             if case .all = collectionsSheetContext {
-                                withAnimation(.easeOut(duration: 0.25)) {
+                                withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
                                     isNewCollectionVisible = true
                                 }
                             } else {
@@ -1207,7 +1207,7 @@ struct MainAppView: View {
                     NewCollectionFullScreenView(
                         collectionsViewModel: collectionsViewModel,
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
+                            withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
                                 isNewCollectionVisible = false
                             }
                         },
@@ -1218,7 +1218,7 @@ struct MainAppView: View {
                             feedViewModel.activeCollectionFilter = .all(parentId: created.id)
                         }
                     )
-                    .transition(.move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             // Full-screen New Sub-collection launched from the contextual sheet.
@@ -1227,12 +1227,8 @@ struct MainAppView: View {
                     NewCollectionFullScreenView(
                         collectionsViewModel: collectionsViewModel,
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                isNewSubVisible = false
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                newSubParent = nil
-                            }
+                            FullScreenPresentation.dismiss(id: parent.id, isVisible: $isNewSubVisible,
+                                                           item: $newSubParent, reduceMotion: reduceEditorMotion)
                         },
                         title: "New sub-collection",
                         parentId: parent.id,
@@ -1242,7 +1238,7 @@ struct MainAppView: View {
                             feedViewModel.activeCollectionFilter = .single(id: created.id)
                         }
                     )
-                    .transition(.move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             // Lightweight transient notice (delete failures): a floating
@@ -1252,13 +1248,16 @@ struct MainAppView: View {
                     Text(notice)
                         .font(Style.Typography.meta())
                         .foregroundColor(Style.Color.primaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, Style.Spacing.x2)
                         .padding(.horizontal, Style.Spacing.x4)
-                        .frame(height: 36)
+                        .frame(minHeight: 36)
                         .background(
                             Capsule()
                                 .fill(Style.Color.composerBackground)
                                 .overlay(Capsule().stroke(Style.Color.separator, lineWidth: 1))
                         )
+                        .padding(.horizontal, Style.Layout.entryContentPadding)
                         .padding(.bottom, 96)
                         .transition(.opacity)
                         .allowsHitTesting(false)
@@ -1271,12 +1270,8 @@ struct MainAppView: View {
                     NewCollectionFullScreenView(
                         collectionsViewModel: collectionsViewModel,
                         onDismiss: {
-                            withAnimation(.easeOut(duration: 0.25)) {
-                                isRenameVisible = false
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                renameTarget = nil
-                            }
+                            FullScreenPresentation.dismiss(id: target.id, isVisible: $isRenameVisible,
+                                                           item: $renameTarget, reduceMotion: reduceEditorMotion)
                         },
                         title: target.parentId == nil ? "Rename collection" : "Rename sub-collection",
                         existingSiblingNames: target.parentId == nil ? [] :
@@ -1296,7 +1291,7 @@ struct MainAppView: View {
                             scopeCoordinator.revalidateAllWarm()
                         }
                     )
-                    .transition(.move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             // A reminder that came due while the user was elsewhere in Kebab:

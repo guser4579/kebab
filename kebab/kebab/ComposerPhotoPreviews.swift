@@ -79,7 +79,7 @@ struct ComposerPhotoPreview: View {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .medium))
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.white, .black.opacity(0.76))
+                .foregroundStyle(Style.Color.mediaControlForeground, Style.Color.mediaControlBackground)
                 .padding(4)
                 .frame(width: 44, height: 44, alignment: alignment)
                 .contentShape(Rectangle())

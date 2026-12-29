@@ -11,7 +11,7 @@ process.env.KEBAB_LOCAL_GATEWAY_PORT = "55540";
 const { call, createEntry, login } = await import("./multiplayer_live_test.mjs");
 const local = "http://127.0.0.1:55540";
 const port = Number(process.env.KEBAB_SIMULATOR_PHOTO_PORT ?? 55562);
-assert([55562, 55564].includes(port));
+assert([55562, 55564, 55568].includes(port));
 const postgres = (sql, variables = []) => execFileSync("psql", [
   "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
   "-U", "postgres", "-d", "postgres", ...variables.flatMap(value => ["-v", value])
@@ -23,6 +23,7 @@ function serve() {
   const photos = new Map();
   const tokens = new Map();
   let offline = false;
+  let mediaMode = "normal";
   createServer(async (req, res) => {
     try {
       const path = new URL(req.url, local).pathname;
@@ -30,14 +31,25 @@ function serve() {
         offline = path.endsWith("/down");
         return res.end("OK");
       }
+      const mediaFixture = /^\/__test\/media\/(normal|slow|fail)$/.exec(path);
+      if (port === 55568 && mediaFixture) {
+        mediaMode = mediaFixture[1];
+        return res.end("OK");
+      }
       if (offline) return req.socket.destroy();
 
       const tokenPrefix = "/storage/v1/object/sign/composer-simulator/";
       if (path.startsWith(tokenPrefix)) {
         const token = path.slice(tokenPrefix.length);
-        const photo = photos.get(tokens.get(token));
+        const key = tokens.get(token);
+        const photo = photos.get(key);
         tokens.delete(token);
         if (!photo) return res.writeHead(404).end();
+        if (port === 55568) {
+          if (key.endsWith("-2.jpg")) return res.writeHead(404).end();
+          if (mediaMode === "fail") return res.writeHead(503).end();
+          if (mediaMode === "slow") await new Promise(resolve => setTimeout(resolve, 3000));
+        }
         return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(photo);
       }
 
@@ -133,7 +145,7 @@ async function uploadPhotos(author, mutation, photos) {
   return attachments;
 }
 
-async function seedShared(photos, layoutFixture = false) {
+async function seedShared(photos, layoutFixture = false, fixtureTitle) {
   assert(layoutFixture ? photos.length === 3 : [1, 3].includes(photos.length),
     "Pass three JPEG fixture paths, or one for a single-photo post.");
   const recipients = postgres(
@@ -141,9 +153,9 @@ async function seedShared(photos, layoutFixture = false) {
   ).split("\n").filter(Boolean);
   assert(recipients.length >= 2, "Seed the local visual-104 fixtures first.");
   const author = await login("composer-gallery-" + randomUUID() + "@kebab.example");
-  const content = layoutFixture
+  const content = fixtureTitle ?? (layoutFixture
     ? "**Gallery notes**\n\nOne more line.\n\n- [ ] Pack a pen"
-    : photos.length === 1 ? "Shared single photo" : "Build 110 signed shared photos";
+    : photos.length === 1 ? "Shared single photo" : "Build 110 signed shared photos");
   const rpc = (name, body) => call("/rest/v1/rpc/" + name, {jwt: author.jwt, method: "POST", body});
   const mutation = randomUUID();
   const attachments = await uploadPhotos(author, mutation, photos);
@@ -175,3 +187,7 @@ async function seedShared(photos, layoutFixture = false) {
 if (process.argv[2] === "--serve") serve();
 else if (process.argv[2] === "--seed-shared") await seedShared(process.argv.slice(3));
 else if (process.argv[2] === "--seed-gallery-layout") await seedShared(process.argv.slice(3), true);
+else if (process.argv[2] === "--seed-premium-gallery") {
+  assert.equal(port, 55568);
+  await seedShared(process.argv.slice(3), false, "Build 117 photo recovery fixture");
+}

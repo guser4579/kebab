@@ -537,6 +537,7 @@ struct EntryPartialSheet<SheetContent: View>: View {
     let title: String
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> SheetContent
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -548,9 +549,11 @@ struct EntryPartialSheet<SheetContent: View>: View {
             Text(title)
                 .font(Style.Typography.face(16, .medium))
                 .foregroundColor(Style.Color.primaryText)
-                .lineLimit(1)
-                .padding(.horizontal, 56)
-                .frame(height: 24)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, typeSize.isAccessibilitySize ? Style.Spacing.x4 : 56)
+                .frame(minHeight: 24)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
                 .accessibilityAddTraits(.isHeader)
@@ -605,15 +608,17 @@ struct EntryPartialSheetPrimary: View {
         Button(action: action) {
             Text(title)
                 .font(Style.Typography.authButton())
-                .foregroundColor(Style.Color.composerSendForeground)
+                .foregroundColor(disabled ? Style.Color.disabledForeground : Style.Color.composerSendForeground)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(Style.Spacing.x2)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(Capsule().fill(Style.Color.composerSend))
+                .frame(minHeight: 48)
+                .background(disabled ? Style.Color.disabledBackground : Style.Color.composerSend, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.4 : 1)
         .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 }

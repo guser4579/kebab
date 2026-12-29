@@ -17,30 +17,44 @@ enum Style {
     // amber/pink counters are the only other color. Every token resolves per
     // color scheme so the static API works unchanged in all views.
     enum Color {
+        private static func uiColor(light: String, dark: String) -> UIColor {
+            let light = UIColor(hex: light)
+            let dark = UIColor(hex: dark)
+            return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+        }
+
         private static func dynamic(light: String, dark: String) -> SwiftUI.Color {
-            SwiftUI.Color(UIColor { trait in
-                trait.userInterfaceStyle == .light
-                    ? UIColor(hex: light)
-                    : UIColor(hex: dark)
-            })
+            SwiftUI.Color(uiColor(light: light, dark: dark))
         }
 
         /// Background (app)
         static let background = dynamic(light: "F4F3F0", dark: "111112")
         /// Primary text (entries + header title)
-        static let primaryText = dynamic(light: "161718", dark: "F0EFEC")
-        /// Secondary/meta text, icon/meta tint, composer placeholder, composer mic idle
-        static let secondary = dynamic(light: "696864", dark: "84837F")
+        static let primaryText = SwiftUI.Color(primaryTextUIColor)
+        /// Secondary text and informational icons, including on elevated surfaces.
+        static let secondary = SwiftUI.Color(secondaryUIColor)
+        /// Input hints and similarly subordinate but still readable content.
+        static let tertiary = SwiftUI.Color(tertiaryUIColor)
         /// Separator/divider
         static let separator = dynamic(light: "E7E5E1", dark: "232324")
-        /// Composer background
-        static let composerBackground = dynamic(light: "FFFFFF", dark: "1A1A1B")
+        /// Elevated surfaces and the tint for Liquid Glass.
+        static let elevatedSurface = SwiftUI.Color(composerBackgroundUIColor)
+        static let composerBackground = elevatedSurface
         /// Composer send / primary action fill — ink in light, bone in dark
-        static let composerSend = dynamic(light: "161718", dark: "F0EFEC")
+        static let composerSend = SwiftUI.Color(composerSendUIColor)
         /// Glyph/label on top of a composerSend fill
         static let composerSendForeground = dynamic(light: "FFFFFF", dark: "111112")
         /// Link-card title text + link glyph tint — the single azure moment per screen
         static let linkAccent = dynamic(light: "0068B4", dark: "2AA2FF")
+        static let reminder = linkAccent
+        static let icon = secondary
+        static let selectedBackground = composerSend
+        static let selectedForeground = composerSendForeground
+        static let disabledBackground = dynamic(light: "E5E2DA", dark: "30302E")
+        static let disabledForeground = dynamic(light: "625F58", dark: "ADA9A0")
+        static let sheetScrim = SwiftUI.Color.black.opacity(0.4)
+        static let mediaControlBackground = SwiftUI.Color.black.opacity(0.76)
+        static let mediaControlForeground = SwiftUI.Color.white
         /// Destructive actions (e.g. delete)
         static let destructive = dynamic(light: "C42B44", dark: "FF6478")
         /// Success feedback surface (transient toasts) — pale green in light,
@@ -48,9 +62,9 @@ enum Style {
         /// of glowing against it.
         static let successBackground = dynamic(light: "E6F0E4", dark: "1E271F")
         /// Success feedback content (text + check) on successBackground.
-        static let successForeground = dynamic(light: "3D7A47", dark: "9DCB9F")
+        static let successForeground = dynamic(light: "316C3D", dark: "9DCB9F")
         /// Resurface indicator
-        static let resurface = dynamic(light: "D9822B", dark: "F0A868")
+        static let resurface = dynamic(light: "9C4F12", dark: "F0A868")
         /// Fire indicator
         static let fire = dynamic(light: "E36D9A", dark: "F49CC0")
 
@@ -98,26 +112,11 @@ enum Style {
         }
 
         // UIKit-facing dynamics for the UITextView-backed editors.
-        static let composerBackgroundUIColor = UIColor { trait in
-            trait.userInterfaceStyle == .light
-                ? UIColor(hex: "FFFFFF")
-                : UIColor(hex: "1A1A1B")
-        }
-        static let secondaryUIColor = UIColor { trait in
-            trait.userInterfaceStyle == .light
-                ? UIColor(hex: "696864")
-                : UIColor(hex: "84837F")
-        }
-        static let primaryTextUIColor = UIColor { trait in
-            trait.userInterfaceStyle == .light
-                ? UIColor(hex: "161718")
-                : UIColor(hex: "F0EFEC")
-        }
-        static let composerSendUIColor = UIColor { trait in
-            trait.userInterfaceStyle == .light
-                ? UIColor(hex: "161718")
-                : UIColor(hex: "F0EFEC")
-        }
+        static let composerBackgroundUIColor = uiColor(light: "FFFFFF", dark: "1A1A1B")
+        static let secondaryUIColor = uiColor(light: "605E58", dark: "A5A29B")
+        static let tertiaryUIColor = uiColor(light: "68655E", dark: "938F86")
+        static let primaryTextUIColor = uiColor(light: "161718", dark: "F0EFEC")
+        static let composerSendUIColor = primaryTextUIColor
     }
 
     // MARK: - Typography
@@ -332,6 +331,17 @@ enum Style {
     // MARK: - Animation
 
     enum Animation {
+        static let sheet = SwiftUI.Animation.easeInOut(duration: 0.25)
+        static let sheetReturn = SwiftUI.Animation.spring(duration: 0.3, bounce: 0.12)
+
+        static func fullScreen(reduceMotion: Bool) -> SwiftUI.Animation? {
+            reduceMotion ? nil : .easeOut(duration: 0.25)
+        }
+
+        static func feedback(reduceMotion: Bool) -> SwiftUI.Animation? {
+            reduceMotion ? nil : .easeOut(duration: 0.2)
+        }
+
         /// Mic ↔ send transition: no spring, easeInOut 0.2–0.25s
         static let composerStateDuration: Double = 0.22
         static var composerState: SwiftUI.Animation {
@@ -408,7 +418,20 @@ extension View {
     /// Kebab's Liquid Glass: content shows through, with a subtle tint that
     /// keeps text on it legible in dark mode without going opaque.
     func kebabGlass<S: Shape>(in shape: S) -> some View {
-        glassEffect(.regular.tint(Style.Color.composerBackground.opacity(0.5)), in: shape)
+        modifier(KebabGlass(shape: shape))
+    }
+}
+
+private struct KebabGlass<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(Style.Color.elevatedSurface, in: shape)
+        } else {
+            content.glassEffect(.regular.tint(Style.Color.elevatedSurface.opacity(0.5)), in: shape)
+        }
     }
 }
 

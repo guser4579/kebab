@@ -20,7 +20,7 @@ struct ReminderAffordanceView: View {
         } label: {
             Text(title)
                 .font(Style.Typography.meta())
-                .foregroundStyle(Style.Color.linkAccent)
+                .foregroundStyle(Style.Color.reminder)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: Style.Icon.grid, alignment: .leading)
                 .contentShape(Rectangle())

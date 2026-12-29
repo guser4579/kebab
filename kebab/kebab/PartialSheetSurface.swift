@@ -12,11 +12,6 @@ enum BottomEdgeSurface {
     }
 }
 
-enum PartialSheetMotion {
-    static let transition: Animation = .easeInOut(duration: 0.25)
-    static let returnToRest: Animation = .spring(duration: 0.3, bounce: 0.12)
-}
-
 /// Owns the only contextual sheet slot for the signed-in app. It keeps the
 /// outgoing sheet mounted until its transition ends. An interruption replaces
 /// the pending request and supersedes the outgoing sheet's deferred action.
@@ -62,7 +57,7 @@ final class PartialSheetPresenter {
     func dismiss(_ id: UUID, after completion: (() -> Void)? = nil) {
         guard let current, current.id == id, isVisible else { return }
         resignKeyboard()
-        withAnimation(reduceMotion ? nil : PartialSheetMotion.transition, completionCriteria: .removed) {
+        withAnimation(reduceMotion ? nil : Style.Animation.sheet, completionCriteria: .removed) {
             isVisible = false
         } completion: { [weak self] in
             guard let self, self.current?.id == id else { return }
@@ -89,7 +84,7 @@ final class PartialSheetPresenter {
 
     private func show(_ request: Request) {
         resignKeyboard()
-        withAnimation(reduceMotion ? nil : PartialSheetMotion.transition) {
+        withAnimation(reduceMotion ? nil : Style.Animation.sheet) {
             current = request
             isVisible = true
         }
@@ -125,7 +120,7 @@ private struct PartialSheetHost: ViewModifier {
 
             ZStack(alignment: .bottom) {
                 if presenter.isVisible {
-                    Color.black.opacity(0.4)
+                    Style.Color.sheetScrim
                         .ignoresSafeArea()
                         .onTapGesture { presenter.dismissCurrent() }
                         .accessibilityHidden(true)

@@ -525,6 +525,96 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(body.waitForNonExistence(timeout: 8))
     }
 
+    func testClient117ActivityFailureHasVisibleRetry() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        try setVisual103("activity/slow-failure", port: 55566)
+        defer { try? setVisual103("activity/normal", port: 55566) }
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["Loading activity…"].waitForExistence(timeout: 3))
+        capture("117-activity-loading-dark")
+        let retry = app.buttons["Retry loading activity"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 12))
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        capture("117-activity-retry-dark")
+        try setVisual103("activity/normal", port: 55566)
+        tap(retry)
+        let row = app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertFalse(retry.exists)
+        capture("117-activity-recovered-dark")
+    }
+
+    func testClient117PostedPhotoFailureAndRecovery() throws {
+        try setVisual103("media/fail", port: 55568)
+        defer { try? setVisual103("media/normal", port: 55568) }
+        try launch(as: "blake", gateway: 55568, fixture: "visual-104", appearance: "light")
+        let body = app.staticTexts["Build 117 photo recovery fixture"].firstMatch
+        scrollToBody(body)
+        tap(body)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+
+        let tile = app.buttons["posted-image-0"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 8))
+        tap(tile)
+        let retry = app.buttons["Retry photo"]
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+        capture("117-photo-retry-light")
+
+        try setVisual103("media/slow", port: 55568)
+        tap(retry)
+        let loading = app.descendants(matching: .any).matching(identifier: "photo-loading").firstMatch
+        XCTAssertTrue(loading.waitForExistence(timeout: 3))
+        capture("117-photo-loading-light")
+        XCTAssertTrue(loading.waitForNonExistence(timeout: 12))
+        XCTAssertFalse(retry.exists)
+        capture("117-photo-recovered-light")
+        tap(close)
+
+        let gallery = app.scrollViews["posted-image-gallery"].firstMatch
+        gallery.swipeLeft()
+        gallery.swipeLeft()
+        let last = app.buttons["posted-image-2"].firstMatch
+        XCTAssertTrue(last.isHittable)
+        tap(last)
+        let unavailable = app.staticTexts["Photo unavailable"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 10))
+        XCTAssertFalse(retry.exists)
+        capture("117-photo-unavailable-light")
+        tap(close)
+        XCTAssertTrue(app.staticTexts["Entry"].isHittable)
+    }
+
+    func testClient117SearchReturnsToTheQuery() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let term = "Retrieval" + UUID().uuidString.prefix(5)
+        let title = "Keep this \(term) for later"
+        tap(draft)
+        draft.typeText(title)
+        tap(app.buttons["Send entry"].firstMatch)
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
+        tap(app.buttons["Search"].firstMatch)
+        let search = app.textFields["search-thoughts-field"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        tap(search)
+        search.typeText(String(term))
+        let hit = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", String(term))).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 15))
+        capture("117-search-live-query")
+        tap(hit)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertEqual(search.value as? String, String(term))
+        let clear = app.buttons["Clear search"]
+        XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
+        tap(clear)
+        XCTAssertFalse(clear.exists)
+    }
+
     private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
         let x = title.frame.midX
         let y = title.frame.midY

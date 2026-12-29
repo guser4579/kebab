@@ -73,10 +73,11 @@ private struct SearchHeaderView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 18, weight: .medium))
                         .foregroundColor(Style.Color.secondary)
-                        .frame(width: 24, height: 44)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Back")
 
                 searchField
             }
@@ -100,7 +101,7 @@ private struct SearchHeaderView: View {
             text: $field.query,
             prompt: Text("Search your thoughts")
                 .font(Style.Typography.body())
-                .foregroundColor(Style.Color.secondary)
+                .foregroundColor(Style.Color.tertiary)
         )
         .font(Style.Typography.body())
         .foregroundColor(Style.Color.primaryText)
@@ -111,6 +112,8 @@ private struct SearchHeaderView: View {
         .focused(isFieldFocused)
         .submitLabel(.search)
         .onSubmit { onSubmit() }
+        .accessibilityLabel("Search your thoughts")
+        .accessibilityIdentifier("search-thoughts-field")
         .padding(.leading, Style.Spacing.x4)
         .padding(.trailing, Style.Spacing.x4 + Style.Icon.grid)
         .padding(.vertical, Style.Spacing.x3)
@@ -125,8 +128,12 @@ private struct SearchHeaderView: View {
                 } label: {
                     Icon("close", glyphSize: Style.Icon.glyphSmall)
                         .foregroundColor(Style.Color.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .padding(.trailing, Style.Spacing.x4)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+                .padding(.trailing, Style.Spacing.base)
             }
         }
     }

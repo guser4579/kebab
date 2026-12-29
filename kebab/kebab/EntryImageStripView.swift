@@ -54,7 +54,7 @@ struct EntryImageStripView: View {
             Rectangle()
                 .fill(Style.Color.separator)
                 .overlay {
-                    JournalThumbnail(reference: attachments[index].url)
+                    JournalThumbnail(reference: attachments[index].url, showsFailure: true)
                 }
                 .frame(width: tileWidth, height: tileHeight)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
@@ -116,10 +116,11 @@ private struct ImageViewerView: View {
                 dismiss()
             } label: {
                 Icon("close")
-                    .foregroundColor(.white)
-                    .frame(width: 40, height: 40)
-                    .glassEffect(.regular.tint(.black.opacity(0.4)), in: Circle())
-                    .contentShape(Circle())
+                    .foregroundStyle(Style.Color.mediaControlForeground)
+                    .frame(width: 36, height: 36)
+                    .background(Style.Color.mediaControlBackground, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -130,14 +131,41 @@ private struct ImageViewerView: View {
     }
 
     private func page(at index: Int) -> some View {
-        JournalImage(reference: attachments[index].url) { image in
-            if let image {
+        JournalImage(reference: attachments[index].url) { phase, retry in
+            switch phase {
+            case .result(.image(let image)):
                 ZoomableImageView(image: image, isCurrent: index == currentIndex, onDismissDrag: handleDismissDrag)
-            } else {
-                ProgressView().tint(Style.Color.secondary)
+            case .loading:
+                ProgressView("Loading photo…")
+                    .tint(Style.Color.mediaControlForeground)
+                    .foregroundStyle(Style.Color.mediaControlForeground)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("photo-loading")
+            case .result(.retryable):
+                photoStatus("Couldn’t load photo", retry: retry)
+            case .result(.missing):
+                photoStatus("Photo unavailable")
             }
         }
+    }
+
+    private func photoStatus(_ title: String, retry: (() -> Void)? = nil) -> some View {
+        VStack(spacing: Style.Spacing.x3) {
+            Text(title)
+                .font(Style.Typography.body())
+                .multilineTextAlignment(.center)
+            if let retry {
+                Button("Retry photo", action: retry)
+                    .font(Style.Typography.authButton())
+                    .padding(.horizontal, Style.Spacing.x4)
+                    .frame(minHeight: 44)
+                    .background(Style.Color.mediaControlForeground.opacity(0.16), in: Capsule())
+                    .buttonStyle(.plain)
+            }
+        }
+        .foregroundStyle(Style.Color.mediaControlForeground)
+        .padding(Style.Spacing.x4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func handleDismissDrag(_ event: DismissDragEvent) {

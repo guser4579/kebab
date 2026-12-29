@@ -22,7 +22,7 @@ private struct DraggableSheetModifier: ViewModifier {
                 if !dragging {
                     startedInHeader = nil
                     if !isDismissing, dragOffset != 0 {
-                        withAnimation(reduceMotion ? nil : PartialSheetMotion.returnToRest) { dragOffset = 0 }
+                        withAnimation(reduceMotion ? nil : Style.Animation.sheetReturn) { dragOffset = 0 }
                     }
                 }
             }

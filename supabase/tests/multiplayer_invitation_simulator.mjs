@@ -60,6 +60,7 @@ execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p",
   stdio: ["pipe", "ignore", "ignore"]
 });
 let offline = false;
+let failActivity = false;
 
 const share = buildShareEmailHandler({
   async prepare(authorization, body, invitation) {
@@ -103,6 +104,16 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
+    const activityFixture = /^\/__test\/activity\/(slow-failure|normal)$/.exec(pathname);
+    if (extendedActivity && activityFixture) {
+      failActivity = activityFixture[1] === "slow-failure";
+      return res.end("OK");
+    }
+    if (extendedActivity && failActivity && pathname === "/rest/v1/rpc/multiplayer_activity_with_identity") {
+      await new Promise(resolve => setTimeout(resolve, 2200));
+      res.writeHead(503, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ code: "PGRST000", message: "Temporary fixture outage" }));
+    }
     let editorUpdate;
     if (extendedActivity && pathname === "/rest/v1/rpc/kebab_editor_update_107") {
       const chunks = [];

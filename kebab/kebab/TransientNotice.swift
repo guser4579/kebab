@@ -5,6 +5,7 @@
 
 import Combine
 import SwiftUI
+import UIKit
 
 /// Lightweight transient messages (e.g. "Failed to delete") rendered as a
 /// floating capsule above the composer — never a modal. Owned by MainAppView
@@ -14,22 +15,21 @@ import SwiftUI
 final class TransientNoticeCenter: ObservableObject {
 
     @Published private(set) var message: String?
-    /// Invalidates a stale auto-clear when a newer notice replaces the text.
-    private var generation = 0
+    private var clearTask: Task<Void, Never>?
 
-    func show(_ message: String, announce: Bool = false) {
+    func show(_ message: String, announce: Bool = true) {
         if announce { AccessibilityNotification.Announcement(message).post() }
-        generation += 1
-        let current = generation
-        withAnimation(.easeOut(duration: 0.2)) {
+        clearTask?.cancel()
+        withAnimation(Style.Animation.feedback(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
             self.message = message
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-            if self.generation == current {
-                withAnimation(.easeOut(duration: 0.25)) {
-                    self.message = nil
-                }
+        clearTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2.4)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            withAnimation(Style.Animation.feedback(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
+                self.message = nil
             }
+            self.clearTask = nil
         }
     }
 }

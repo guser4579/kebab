@@ -234,11 +234,19 @@ struct EntryIdentityHeader: View {
 struct IdentityMetadata: View {
     let person: EntryIdentity.Person?
     let metadata: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(alignment: .center, spacing: Style.Spacing.x2) {
-            name
-            time
-                .layoutPriority(1)
+        if typeSize.isAccessibilitySize && !metadata.isEmpty {
+            VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                name
+                time
+            }
+        } else {
+            HStack(alignment: .center, spacing: Style.Spacing.x2) {
+                name
+                time.layoutPriority(1)
+            }
         }
     }
 
@@ -247,7 +255,7 @@ struct IdentityMetadata: View {
             .font(Style.Typography.body().weight(.semibold))
             .foregroundStyle(Style.Color.primaryText)
             .opacity(person == nil ? 0 : 1)
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             .truncationMode(.tail)
             .overlay(alignment: .leading) {
                 if person == nil {
@@ -263,7 +271,7 @@ struct IdentityMetadata: View {
         Text(metadata)
             .font(Style.Typography.meta())
             .foregroundStyle(Style.Color.secondary)
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
     }
 }
 
