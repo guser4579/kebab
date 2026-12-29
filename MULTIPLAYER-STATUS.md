@@ -9,6 +9,70 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 116
+
+Build 115 gave the top and bottom separate corner rules, then applied them
+independently to its fill, centered stroke, and mask. Pixel sampling on
+iPhone 17 found that the straight border was three pixels, but the Reminder
+sheet's lower curves grew to about six pixels with the keyboard visible.
+The system keyboard's own rim is a separate surface below the existing gutter.
+
+Build 116 resolves the display's resting inset corner radius at the
+sheet host and uses it for all four corners. It keeps the app's 8-point
+side and bottom gutter and uses a 32-point minimum on displays with
+squarer edges. The keyboard and drag translate the sheet without
+recalculating the radius. One continuous path clips the opaque fill and
+centered stroke together, leaving a single 1-point inner border. The shared
+layout rounds its height to the display's pixel grid, including at scaled
+text sizes. The sheet has no separate shadow, material outline, or
+screen-specific shape override.
+
+Entry and comment actions, Share, Reminder and Edit Reminder, invitations
+and private-reference requests, collection actions, profile photo, and
+unsynced-edit confirmation use this same surface and presenter.
+The existing delete action lives in the Entry Actions sheet. Native
+pickers and full-page legal readers retain their system presentation.
+Build 116 preserves the existing invitation contract, navigation, type,
+and hosted deployment.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Complete Debug and Release | 301 Debug and 300 Release tests passed across 24 suites each. |
+| Focused native scenarios | Twelve native scenarios passed on iPhone 17 and iPhone SE. Coverage includes share by email and link, Entry Actions and delete, collection and profile photo, discard confirmation, reminder edits, invitation replacement, signup, HTTPS handoff, Reduce Motion, and Activity Center navigation. |
+| Pixel audit on iPhone 17 | In Reminder with its keyboard visible, measured curve medians were 3.00 px on all four corners. Share before and after keyboard, Entry Actions, Edit Reminder, Invitation, and Reduce Motion captures were compared at native 3× resolution. |
+| Pixel audit on iPhone SE | At Accessibility Large, dark Reminder curve medians were 1.94 px on all four corners with or without the keyboard. Share and Entry Actions were also checked at native 2× resolution. |
+| Gesture and keyboard review | The short drag returned the sheet to its starting position. A committed drag dismissed the sheet and keyboard together. After Share's keyboard closed, the sheet returned to its original gutter. |
+
+The [pixel audit](kebab/verification/measure_sheet_perimeter.py)
+compares the four reflected outlines and samples the border directly in
+the original simulator PNGs. Across the measured states, reflected corners matched within one physical
+pixel and the straight border measured one point. The sample bands sit
+outside the system home indicator's rendering. Physical-device TestFlight installation remains
+unverified.
+
+[Build 115 and 116 Reminder corner comparison](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-116-Evidence.YoIDby/Visual/Build116/Reminder-Corners-Before-After.png) ·
+[iPhone 17 pixel measurements](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-116-Evidence.YoIDby/Pixels-Light17-Build116.json) ·
+[iPhone SE pixel measurements](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-116-Evidence.YoIDby/Pixels-DarkSE-Build116.json) ·
+[Gesture and keyboard sequence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-116-Evidence.YoIDby/Visual/Build116/Sheet-Gesture-Sequence.png) ·
+[Invitation and Reduce Motion captures](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-116-Evidence.YoIDby/Visual/Build116/Invitation).
+
+### Signed archive and TestFlight
+
+- Signed Release archive
+  `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-116-Evidence.YoIDby/Kebab-1.0-116.xcarchive`,
+  built from `9a7a326b25eafe111ad16eef09570bb7b5c15c01` on `codex/polish-116`.
+  Verified `com.sean.kebab` version `1.0 (116)`, Apple team `CPAS7LJ7Q5`,
+  hosted multiplayer, and the signed `applinks:guser4579.github.io` entitlement.
+  IPA SHA-256 `ef45374691642f0c6a53083c7bd71b7bd8b438b5cfec339973526d71d9ec4df3`.
+- App Store Connect accepted the upload at 17:27 UTC on December 29, 2026.
+  Build 116 passed TestFlight Beta App Review and is **Testing** in both
+  `kebab-beta` and `kebab-beta-ext`.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
+  Both group screenshots are in the evidence directory.
+
 ## Client 115
 
 Entry and comment actions, Share, invitations and private-reference

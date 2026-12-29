@@ -23,7 +23,12 @@ def measure(path, scale):
     image = Image.open(path).convert("RGB")
     width, height = image.size
     pixel = image.load()
-    middle = range(width // 5, 4 * width // 5, 12)
+    # The system draws its home indicator over the center of the resting
+    # sheet on some simulator handoffs. Sample the flat edge on either side.
+    middle = [
+        *range(width // 5, 7 * width // 25, 8),
+        *range(18 * width // 25, 4 * width // 5, 8),
+    ]
     for fill, stroke in PALETTES:
         palette = {fill, stroke}
         rows = [
