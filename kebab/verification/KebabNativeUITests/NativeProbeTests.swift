@@ -1298,6 +1298,13 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(keyboard.exists)
         XCTAssertFalse(send.exists)
         check("109-compact-idle", keyboardVisible: false)
+        let portraitFrame = app.frame
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        // Kebab's iPhone interface stays portrait when the device rotates.
+        check("109-compact-device-rotated", keyboardVisible: false)
+        XCTAssertEqual(app.frame, portraitFrame)
+        XCUIDevice.shared.orientation = .portrait
         tap(draft)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
         XCTAssertFalse(send.exists)
@@ -1320,6 +1327,43 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 6))
         XCTAssertTrue((draft.value as? String)?.hasSuffix("Seven lines") == true)
         check("109-compact-after-keyboard-return", keyboardVisible: true)
+        clearComposerFixtureIfNeeded(draft)
+    }
+
+    func testClient109AttachmentLimitKeepsDraftAndAnchor() throws {
+        try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        tap(draft)
+        draft.typeText("Photo limit fixture")
+        openRichText()
+
+        let rail = app.descendants(matching: .any)["composer-formatting-bar"].firstMatch
+        let plus = rail.buttons["full-screen-attachments-toggle"]
+        let previews = app.buttons.matching(identifier: "Remove photo")
+        let keyboard = app.keyboards.firstMatch
+        for count in 1...4 {
+            tap(plus)
+            selectComposerPhoto()
+            let staged = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in previews.count == count }, object: app)
+            XCTAssertEqual(XCTWaiter.wait(for: [staged], timeout: 8), .completed)
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        }
+        tap(plus)
+        selectComposerPhoto()
+        let notice = app.staticTexts["You can attach up to four photos."]
+        XCTAssertTrue(notice.waitForExistence(timeout: 8))
+        XCTAssertEqual(previews.count, 4)
+        XCTAssertEqual(app.textViews["full-screen-text-editor"].value as? String, "Photo limit fixture")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        let railFrame = rail.frame
+        tap(plus)
+        assertMenuAnchored(to: railFrame)
+        capture("109-editor-menu-with-attachment-limit")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).tap()
+        XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
+        for _ in 1...4 { tap(previews.firstMatch) }
+        tap(app.buttons["Close editor"])
         clearComposerFixtureIfNeeded(draft)
     }
 
@@ -1393,7 +1437,12 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
 
         editor.typeKey("a", modifierFlags: .command)
+        // The simulator can switch its software keyboard during a hardware
+        // shortcut. Let the rail and menu finish following the keyboard.
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        let selectedRailFrame = rail.frame
         tap(plus)
+        assertMenuAnchored(to: selectedRailFrame)
         tap(optionsPanel.buttons["composer-option-files"])
         let cancel = app.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 6))
@@ -1402,7 +1451,9 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(editor.value as? String, "Field notes")
 
         tap(plus)
-        tap(optionsPanel.buttons["composer-option-camera"])
+        let camera = optionsPanel.buttons["composer-option-camera"]
+        XCTAssertTrue(camera.waitForExistence(timeout: 6))
+        tap(camera)
         let dismissCamera = app.buttons["DismissImagePickerButton"].firstMatch
         if dismissCamera.waitForExistence(timeout: 6) {
             tap(dismissCamera)
@@ -1417,14 +1468,18 @@ final class NativeProbeTests: XCTestCase {
         let preview = app.buttons["Remove photo"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 8))
         XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
-        editor.typeText("Replaced selection")
-        XCTAssertEqual(editor.value as? String, "Replaced selection")
+        // XCTest sends a separate native edit for each typed character.
+        editor.typeText("X")
+        XCTAssertEqual(editor.value as? String, "X")
         editor.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(editor.value as? String, "Field notes")
         rail.scrollViews.firstMatch.swipeRight()
         XCTAssertTrue(checklist.isSelected)
         XCTAssertTrue(preview.exists)
         capture("109-editor-after-pickers")
+        editor.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(editor.value as? String, "Field notes")
+        XCTAssertFalse(checklist.isSelected, "Undo history should include the formatting applied before opening the pickers.")
         tap(preview)
         tap(app.buttons["Close editor"])
         XCTAssertTrue(draft.waitForExistence(timeout: 6))
@@ -1784,7 +1839,12 @@ final class NativeProbeTests: XCTestCase {
         }
         waitFor(reduce, value: "1", timeout: 5)
         try launch(as: "avery", fixture: "visual-100")
-        checkMenu("100-composer-reduce-motion")
+        let anchor = compactCapsuleFrame()
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        assertMenuAnchored(to: anchor)
+        capture("109-composer-reduce-motion")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.10)).tap()
+        XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
     }
 
 }
