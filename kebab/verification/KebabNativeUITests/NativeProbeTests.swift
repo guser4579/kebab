@@ -1679,7 +1679,8 @@ final class NativeProbeTests: XCTestCase {
         tap(plus)
         selectComposerPhoto(count: 3)
         assertPhotoPreviews(3)
-        XCTAssertTrue(send.isEnabled)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in send.isEnabled }, object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
         try setVisual103("network/down", port: 55564)
         app.terminate()
         app.launch()
@@ -1788,6 +1789,15 @@ final class NativeProbeTests: XCTestCase {
         let commentText = app.staticTexts[String(comment)]
         XCTAssertTrue(commentText.waitForExistence(timeout: 12))
         XCTAssertTrue(commentAction("Open comment").waitForExistence(timeout: 15))
+        if app.keyboards.firstMatch.exists {
+            // The compact reply composer retains focus after Send.
+            tap(try XCTUnwrap(moreAction(above: commentText)))
+            let edit = app.buttons["Edit comment"].firstMatch
+            XCTAssertTrue(edit.waitForExistence(timeout: 6))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+            XCTAssertTrue(edit.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
+        }
         _ = try assertScrollingGallery(alignedTo: commentText, count: 2, screenshot: "112-comment-gallery")
         tap(commentText)
         XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 6))
@@ -1859,7 +1869,8 @@ final class NativeProbeTests: XCTestCase {
 
         let next = app.buttons["Next"]
         let set = app.buttons["Set reminder"]
-        let note = app.textFields["Add a note for later"]
+        let note = app.textFields.matching(NSPredicate(format: "placeholderValue == %@ OR value == %@",
+                                                        "Add a note for later", "Keep this note")).firstMatch
         let time = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Time")).firstMatch
         let date = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Date")).firstMatch
         let editChoice = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Edit current reminder")).firstMatch
