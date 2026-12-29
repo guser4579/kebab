@@ -9,6 +9,101 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 118
+
+Build 118 fixes invitation sharing for supported editor attachments and
+restores retrieval of older private and authorized shared entries.
+[Build 118 investigation and design decisions](BUILD-118-INVESTIGATION.md).
+
+- Share uses one global capsule for both success and failure. A failed
+  attempt keeps the actions available. Unsupported or missing media receives
+  a specific reattachment message.
+- Contextual sheets use a 24-point contour, a translucent tinted material,
+  one inset border, and an opaque fallback for Reduce Transparency. Existing
+  dismissal and keyboard behavior use the shared presenter. Reminder presets
+  stack at accessibility sizes and author names can wrap in full.
+- Long feed entries keep their own scope's reading position on expansion and
+  collapse. A glass Show Less pill sits just above capture. Entry Detail
+  opens the full entry. After posting, the entry's three-dot menu handles the
+  edit, collection and reminder commands.
+- Jump to newest has a fixed target above the lazy list. Buffered arrivals
+  are applied without animating the row mutation.
+- Search uses a keyset-paged corpus independent of feed pagination. It
+  indexes old and current entries, nested replies, rendered rich text,
+  checklists, filenames and collection names. Recent work and populated
+  Random, Lists, Resurfaced, Photos and Files shortcuts are available on the
+  landing. The private corpus survives offline relaunch. Shared results are
+  revalidated and kept in memory rather than written to the Search cache.
+
+### Hosted change
+
+Applied `20261231190000_multiplayer_invitation_media_118.sql` on
+`bjhyaqjimicxtgulvnrl`. The hosted ledger records
+`20261229184915` as
+`kebab_multiplayer_invitation_media_118_09afdcb3a8fe`.
+The migration extends the invitation normalizer and adds a paged read RPC.
+It creates no buckets, table rows or object copies at deployment. When an
+author shares an eligible thread, the normalizer verifies each existing
+owner-bound object and registers its metadata in the same transaction that
+grants the share context. Original bytes and thumbnails stay in the private
+`entry-files` bucket. Recipients obtain signed URLs through existing
+membership policies. Reusable invitations continue to open the root thread,
+including its attachments and attached replies.
+
+The release used a read-only hosted inventory followed by two local migration
+replays. No full database dump was taken in this release. The hosted test
+used three disposable accounts and verified their cleanup. It covered
+single and multiple photos, video original and thumbnail authorization,
+email acceptance by the provider, duplicate link claims, exact entry/reply
+projection, outsider denial, hidden contexts, deleted entries and cross-account
+Search isolation. Expiration was tested locally.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Full suites | 305 Debug and 304 Release tests passed across 26 suites in each configuration on the archive source. |
+| Native feed and Search | 14 distinct native scenarios passed on iPhone 17 and iPhone SE. iPhone 17 repeated the cold jump with slow loads and exercised the jump again after returning from Entry Detail. The expanded row stayed visible. Search opened an old result, preserved its query on Back, handled a rapid edit and empty result, and found the same private entry after an offline relaunch. |
+| Native sharing | The failure and success toasts were captured in the same position. Native tests opened an attachment-bearing preview and displayed the signed photo after acceptance. Canonical HTTPS handoff, offline invitation relaunch, Reduce Motion, and Activity Center Back and swipe-back passed. |
+| Accessibility and sheets | iPhone SE at Accessibility Large showed a complete long byline and stacked reminder preset dates. Light and dark captures included keyboard-visible and keyboard-hidden sheets, canceled drag, committed dismissal, and outside tap. |
+
+[Error toast](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-error-toast.png) ·
+[Success toast](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-success-toast.png) ·
+[Glassy Share sheet](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-glass-share.png) ·
+[Sheet with keyboard](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/116-reminder-keyboard-dark.png) ·
+[Expanded feed](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-expanded-feed.png) ·
+[Full Entry Detail](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-expanded-detail.png) ·
+[Search landing](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-search-landing.png) ·
+[Older Search result offline](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-offline-older-result.png) ·
+[Attachment preview](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-attachment-preview.png) ·
+[Long byline on iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-long-byline-se.png) ·
+[Reminder presets on iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-reminder-presets-se.png) ·
+[Cold jump before](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-cold-before-jump.png) ·
+[Cold jump after](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Visual/Review/118-cold-after-jump.png).
+
+Legacy public-bucket images and external attachment descriptors require
+reattachment through the current editor before sharing. This keeps older
+public object references outside the private signing path. The hosted video
+test checked exact signed fixture bytes and permission boundaries. Physical
+TestFlight installation and on-device video playback remain unverified.
+The Robinhood and Search screenshots mentioned in the brief were unavailable.
+The investigation records the written direction, Kebab reference, and
+Refero screens used.
+
+### Signed archive and TestFlight
+
+- Branch `codex/premium-118`. Release source
+  `22a8dc3b24b200386266474d586f9de2ff5127b0`.
+- [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Kebab-1.0-118.xcarchive) and
+  [validated IPA](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/export/kebab.ipa).
+  Verified `com.sean.kebab` 1.0 (118), Apple Distribution team
+  `CPAS7LJ7Q5`, TestFlight beta reports, hosted multiplayer and the existing
+  associated domain. IPA SHA-256
+  `853448beeb5cd23d3fee87bb2659f30ddcc87a25ecc45d6e036ee07719d98284`.
+  [IPA verification record](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/ipa-verification.json).
+- Xcode's upload attempt stopped before transfer because the Mac was
+  locked and Apple credentials were unavailable to the uploader.
+
 ## Client 117
 
 Build 117 applies the [premium audit](PREMIUM-AUDIT.md) to the existing Kebab
