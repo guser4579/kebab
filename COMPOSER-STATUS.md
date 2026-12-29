@@ -1,3 +1,73 @@
+# Carousel end alignment and reminder editing in build 112
+
+Branch `codex/composer-112` starts at `deb61cce818383b15cc643c6d3661d1a38f2d538`.
+
+Multi-photo galleries start at the body-text edge. The viewport spans the
+row, so an early swipe still brings the first photo to the left screen
+edge. The shared card layout aligns the last photo at maximum scroll to
+the ellipsis artwork’s visible right edge. The trailing space is part of
+the scrolling content and leaves a 22-point gutter on the current card.
+Ancestor rows with a hidden action use the same alignment. Tile dimensions,
+spacing, corners, photo viewer, and the inline single-photo layout are
+preserved.
+
+Tapping blue reminder metadata opens the current reminder’s timing step
+with the saved date and time. The note is prefilled at the next step.
+Random reminders open their existing confirmation and keep the saved time
+private. The three-dot action and post-capture shortcut still open the
+preset choices. The feed, search and lenses, entry detail, and focused
+thread use the same sheet host and the existing save and remove actions.
+
+The complete Debug and Release suites passed with 297 and 296 tests,
+respectively. The three-account hosted regression passed for sharing,
+signed media, Activity Center, reply ordering, Realtime access, idempotency,
+author edits, and tombstones. All three hosted fixtures were cleaned up.
+Hosted verification used the existing backend.
+
+Simulator QA covered feed, detail, shared posts, comments, nested replies,
+focus changes, and inline single photos at regular and accessibility text
+sizes, including iPhone SE at Accessibility Large. Pixel checks on the shared, comment, focused reply, and dark feed
+screenshots put the last tile and dot on the same pixel column, with
+44 px of gutter on iPhone SE and 66 px on iPhone 17. Accessibility checks used native labels, control state, and
+frames. Spoken VoiceOver and physical-device installation remain unverified.
+
+Other native checks passed for compact and full-screen attachment previews,
+picker round trips, Reduce Motion, and focused-thread Back. The offline
+photo draft recovered after relaunch and synced on reconnect. The reminder
+scenario confirmed the prefilled date, time, and note, tested dismissal
+by tapping outside and by dragging down, saved a new time, recovered it
+after an offline relaunch, and cleared the reminder from the focused
+thread.
+
+[Shared gallery at rest](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/SE-Shared-Gallery-Initial.png)
+· [Shared gallery at the end](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/SE-Shared-Gallery-Trailing.png)
+· [Comment gallery at the end](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/Light-Comment-Gallery-Trailing.png)
+· [Focused reply gallery at the end](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/Light-Focused-Reply-Gallery-Trailing.png)
+· [Dark feed gallery at the end](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/Dark-Feed-Gallery-Trailing.png)
+· [Pixel alignment measurements](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/Optical-Alignment.txt)
+
+[Reminder editor on iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/SE-Reminder-Edit-Initial.png)
+· [Updated reminder](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/SE-Reminder-Saved.png)
+· [Reminder editor in a focused thread](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/SE-Thread-Reminder-Edit.png)
+· [Recovered photo draft](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Visual/Dark-Offline-Draft-Restored.png)
+
+The signed Release archive used source
+`18e676bff6f5ce2c0f5ac88017afaa35719b4e3c` for `com.sean.kebab` version
+`1.0 (112)` with Apple Distribution team `CPAS7LJ7Q5`. The exported
+IPA SHA-256 is `781d62e0fa80bd0dbd4dc0b9be2fbdc0dd25e0756b2affe90647763eab4eaaab`.
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Kebab-1.0-112.xcarchive)
+· [Signature verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/ipa-verification.json)
+
+Apple accepted the upload at 13:19:07 UTC on December 29, 2026.
+App Store Connect shows version `1.0 (112)` as **Testing** in both groups.
+The internal group received the build automatically. The external group
+assignment cleared TestFlight Beta App Review with What to Test notes.
+
+[kebab-beta builds](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [kebab-beta-ext builds](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Internal group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Build-112-Internal.png)
+· [External group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-112-Evidence.8jBQl1/Build-112-External.png)
+
 # Posted gallery alignment in build 111
 
 Branch `codex/composer-111` starts at `69b6c5e04c4446d9aed255d3ee087411fc53dc15`.
