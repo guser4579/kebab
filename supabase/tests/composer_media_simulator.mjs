@@ -11,13 +11,16 @@ process.env.KEBAB_LOCAL_GATEWAY_PORT = "55540";
 const { call, createEntry, login } = await import("./multiplayer_live_test.mjs");
 const local = "http://127.0.0.1:55540";
 const port = Number(process.env.KEBAB_SIMULATOR_PHOTO_PORT ?? 55562);
-assert([55562, 55564, 55568].includes(port));
+assert([55562, 55564, 55568, 55570].includes(port));
 const postgres = (sql, variables = []) => execFileSync("psql", [
   "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
   "-U", "postgres", "-d", "postgres", ...variables.flatMap(value => ["-v", value])
 ], { input: sql, encoding: "utf8" }).trim();
 
 const imageObject = /^\/storage\/v1\/object\/(sign\/)?(entry-files|entry-images)\/([0-9a-f-]{36})\/([0-9a-f-]{36}-\d+\.jpg)$/;
+
+// The clipboard probe also posts a PDF and its existing JPEG thumbnail.
+const qaDocument = /^\/storage\/v1\/object\/(sign\/)?(entry-files)\/([0-9a-f-]{36})\/([0-9a-f-]{36}(?:\.pdf|-thumb\.jpg))$/;
 
 function serve() {
   const photos = new Map();
@@ -32,7 +35,7 @@ function serve() {
         return res.end("OK");
       }
       const mediaFixture = /^\/__test\/media\/(normal|slow|fail)$/.exec(path);
-      if (port === 55568 && mediaFixture) {
+      if ([55568, 55570].includes(port) && mediaFixture) {
         mediaMode = mediaFixture[1];
         return res.end("OK");
       }
@@ -50,10 +53,11 @@ function serve() {
           if (mediaMode === "fail") return res.writeHead(503).end();
           if (mediaMode === "slow") await new Promise(resolve => setTimeout(resolve, 3000));
         }
-        return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(photo);
+        const mime = key.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
+        return res.writeHead(200, { "Content-Type": mime }).end(photo);
       }
 
-      const match = imageObject.exec(path);
+      const match = imageObject.exec(path) ?? (port === 55570 ? qaDocument.exec(path) : null);
       if (match && req.method === "POST") {
         const [, sign, bucket, folder, filename] = match;
         const key = bucket + "/" + folder + "/" + filename;
@@ -70,6 +74,9 @@ function serve() {
 
         if (!sign) {
           if (userID !== folder) return res.writeHead(403).end();
+          if (port === 55570 && mediaMode === "fail" && filename.endsWith(".pdf")) {
+            return res.writeHead(400).end(JSON.stringify({ statusCode: "400", message: "QA file upload rejection" }));
+          }
           const chunks = [];
           for await (const chunk of req) chunks.push(chunk);
           let bytes = Buffer.concat(chunks);

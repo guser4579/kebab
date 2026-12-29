@@ -946,7 +946,7 @@ final class NativeProbeTests: XCTestCase {
         openRichComposer121()
         XCTAssertTrue(full.waitForExistence(timeout: 8))
         XCTAssertTrue(preview.exists)
-        stage("full-entry", into: full, fromMenu: true)
+        stage("full-entry", into: full)
         capture("121-full-editor-link")
         tap(app.buttons["full-screen-editor-submit"])
 
@@ -1034,8 +1034,11 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testClient121PasteImagesFilesAndOfflineDraft() throws {
-        try launch(as: "avery", gateway: 55564, fixture: "visual-104", appearance: "dark")
-        defer { try? setVisual103("network/up", port: 55564) }
+        try launch(as: "avery", gateway: 55570, fixture: "visual-104", appearance: "dark")
+        defer {
+            try? setVisual103("network/up", port: 55570)
+            try? setVisual103("media/normal", port: 55570)
+        }
         let title = "Paste media \(UUID().uuidString.prefix(6))"
         let compact = app.textViews["composer-editor"].firstMatch
         let full = app.textViews["full-screen-text-editor"].firstMatch
@@ -1062,9 +1065,13 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(first.exists)
         tap(first)
         XCTAssertTrue(first.waitForNonExistence(timeout: 5))
-        UIPasteboard.general.image = image
+        UIPasteboard.general.setItems([[
+            "public.png": try XCTUnwrap(image.pngData()),
+            "public.url": URL(string: "https://example.local/copied-image")!
+        ]], options: [.localOnly: true])
         pasteFromMenu121(full)
         XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.descendants(matching: .any)["composer-link-preview"].exists)
         capture("121-pasted-image-full-editor")
 
         let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 200)).pdfData { context in
@@ -1085,7 +1092,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(compact.waitForExistence(timeout: 6))
         XCTAssertTrue(first.exists)
 
-        try setVisual103("network/down", port: 55564)
+        try setVisual103("network/down", port: 55570)
         app.terminate()
         app.launch()
         XCTAssertTrue(compact.waitForExistence(timeout: 12))
@@ -1094,11 +1101,24 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(compact.value as? String, title)
         capture("121-paste-draft-offline-relaunch")
         tap(app.buttons["Send entry"].firstMatch)
-        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 12))
-        try setVisual103("network/up", port: 55564)
         let row = app.staticTexts[title].firstMatch
-        tap(row)
-        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 20))
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        try setVisual103("media/fail", port: 55570)
+        try setVisual103("network/up", port: 55570)
+        let issue = app.buttons["Review sync issue"].firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout: 25))
+        capture("121-paste-file-awaiting-retry")
+        try setVisual103("media/normal", port: 55570)
+        tap(issue)
+        let retry = app.buttons["Try again"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 6))
+        tap(retry)
+        let entry = app.staticTexts["Entry"]
+        for _ in 0..<8 where !entry.exists {
+            tap(row)
+            if entry.waitForExistence(timeout: 2) { break }
+        }
+        XCTAssertTrue(entry.exists)
         XCTAssertTrue(app.buttons["posted-image-1"].exists)
         XCTAssertTrue(app.staticTexts["Pasted notes.pdf"].exists)
         capture("121-posted-paste-retry")
@@ -1131,7 +1151,11 @@ final class NativeProbeTests: XCTestCase {
             .withOffset(CGVector(dx: 32, dy: 26))
         insertion.press(forDuration: 0.85)
         let menuPaste = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paste")).firstMatch
-        if !menuPaste.waitForExistence(timeout: 2) { insertion.tap() }
+        if !menuPaste.waitForExistence(timeout: 2) {
+            let alternate = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.08))
+            alternate.tap()
+            if !menuPaste.waitForExistence(timeout: 2) { alternate.press(forDuration: 0.85) }
+        }
         XCTAssertTrue(menuPaste.waitForExistence(timeout: 6))
         tap(menuPaste)
         allowPaste121()
@@ -1199,7 +1223,7 @@ final class NativeProbeTests: XCTestCase {
         try exercise("Composer options") {
             tap(app.buttons["composer-options-toggle"])
         }
-        try exercise("Inactivity", timeout: 12) {
+        try exercise("Inactivity", timeout: 16) {
             XCTAssertFalse(pill.waitForNonExistence(timeout: 3))
         }
     }

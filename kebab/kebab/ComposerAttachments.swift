@@ -258,7 +258,9 @@ nonisolated enum PastedLink {
         guard let url, !Markup.plainText(content).split(separator: "\n").contains(where: {
             from(string: String($0)) == url
         }) else { return content }
-        return content.isEmpty ? url.absoluteString : content + "\n\n" + url.absoluteString
+        var paragraph = ComposerDocument()
+        paragraph.replace(NSRange(location: 0, length: 0), with: url.absoluteString)
+        return content.isEmpty ? paragraph.content : content + "\n\n" + paragraph.content
     }
 
     /// The URL the pasteboard is currently offering, or nil when its content

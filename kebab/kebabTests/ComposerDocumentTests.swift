@@ -104,6 +104,8 @@ struct ComposerDocumentTests {
         let text = "**A note**"
         let saved = PastedLink.appending(url, to: text)
         #expect(saved == text + "\n\n" + raw)
+        let punctuation = try #require(PastedLink.from(string: "https://example.org/~a~~b~~c?x=1"))
+        #expect(Markup.plainText(PastedLink.appending(punctuation, to: "")) == punctuation.absoluteString)
         #expect(PastedLink.appending(url, to: saved) == saved)
         #expect(PastedLink.from(string: "Notes: " + raw) == nil)
         #expect(PastedLink.from(string: "https://user:pass@example.org") == nil)
