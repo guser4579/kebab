@@ -9,6 +9,67 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 115
+
+Entry and comment actions, Share, invitations and private-reference
+requests, Reminder, collection actions, profile photo actions, and the
+unsynced-edit confirmation now use one contextual sheet presenter. It uses
+the same enter and exit timing, outside-tap and swipe dismissal, spring-back
+for a canceled drag, and the system Reduce Motion setting. A replacement
+waits for the outgoing sheet to finish. The sheet uses symmetric, concentric
+lower corners and one inset border. The sheet follows its keyboard while
+the underlying composer stays in place and keeps its draft. Platform
+pickers, full-page legal readers, and system alerts remain native.
+
+Feed and Activity Center timestamps use Build 113’s Inter Regular 14-point
+secondary style, vertically centered beside the author. Activity Center
+and its entry detail share one native navigation path. Back and swipe-back
+return to the existing Activity Center scroll position. Entry detail
+opened from All still returns to All.
+
+Build 115 uses the existing hosted schema, invitation rules, seven-day
+links, preview, authentication, and link hosting. Verification used local fixtures and read-only checks of the hosted landing
+and Apple association. The app continues to use the Build 114 deployment. The public landing returned HTTP 200
+and Apple’s association CDN returned the signed Kebab app identifier.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Complete Debug and Release | 301 Debug and 300 Release tests passed across 24 suites each. |
+| Native Activity Center | Three push/pop cycles, one using an interactive edge swipe. The same row returned within 3 points of its original position. All → entry → All also passed. |
+| Native sheets and visual QA | Eleven distinct native scenarios passed across iPhone 17 and iPhone SE. Visual review covered light and dark mode, Accessibility Large, Reduce Motion, and keyboard alignment. Gestures covered canceled and committed drags, outside taps, an unsynced edit kept on dismissal and then explicitly discarded, collection and profile actions, and reminder save, cancel and clear. |
+| Native invitation regression | Share by email and copy, invitation replacement, account creation with pending invitation preserved through relaunch, offline acceptance recovery, and canonical HTTPS handoff on the simulator passed. |
+| Local backend and web | The reusable invitation SQL contract and seven web and Edge tests passed locally. |
+
+Simulator evidence is in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-115-Evidence.TELm8c/Visual/Final`.
+The review set includes Share with and without its keyboard, Activity
+Center before push and after pop, the expired invitation with Reduce Motion,
+the invitation on iPhone SE at Accessibility Large, profile photo actions,
+and the unsynced-edit confirmation.
+Native behavior was exercised on simulators with local test accounts.
+Physical-device TestFlight installation was unavailable during verification.
+
+### Signed archive and TestFlight
+
+- App source commit `96e098ecd3f7c2f7f9c03820f134d14fd84e53de` on
+  `codex/polish-115`.
+- Signed Release archive
+  `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-115-Evidence.TELm8c/Kebab-1.0-115.xcarchive`.
+  The exported and archived signatures passed verification for
+  `com.sean.kebab` version `1.0 (115)`, Apple team `CPAS7LJ7Q5`, hosted
+  multiplayer, and the signed `applinks:guser4579.github.io` entitlement.
+  IPA SHA-256 `a3e9eb309a4f8fec0a5df7374162c6c4095c1f551c05c21008a2b618e2846f3d`.
+- App Store Connect accepted the upload at 17:02 UTC on December 29, 2026.
+  Build 115 is processed and **Testing** in both `kebab-beta` and
+  `kebab-beta-ext`. The external build passed TestFlight Beta App Review.
+  This release was for TestFlight only.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
+  The evidence directory contains `Build-115-Internal.jpg` and
+  `Build-115-External.jpg`.
+
 ## Client 114
 
 Build 114 supersedes the original invitation contract. Share by email and Copy Link
