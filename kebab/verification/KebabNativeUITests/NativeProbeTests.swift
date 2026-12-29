@@ -1673,6 +1673,12 @@ final class NativeProbeTests: XCTestCase {
         let plus = app.buttons["composer-options-toggle"].firstMatch
         let send = app.buttons["Send entry"].firstMatch
         clearComposerFixtureIfNeeded(draft)
+        // A previous interrupted run can leave ready attachments in this draft.
+        for _ in 0..<4 {
+            let remove = attachmentPreviews.buttons["composer-remove-photo-1"]
+            guard remove.exists else { break }
+            tap(remove)
+        }
         let title = "Kebab gallery " + UUID().uuidString.prefix(6)
         tap(draft)
         draft.typeText(String(title))
@@ -1961,8 +1967,17 @@ final class NativeProbeTests: XCTestCase {
         draft.typeText("Check this reminder in thread context")
         tap(app.buttons["Send comment"])
         let comment = app.staticTexts["Check this reminder in thread context"]
+        let openComment = commentAction("Open comment")
+        XCTAssertTrue(openComment.waitForExistence(timeout: 15))
+        if app.keyboards.firstMatch.exists {
+            tap(try XCTUnwrap(moreAction(above: comment)))
+            let edit = app.buttons["Edit comment"].firstMatch
+            XCTAssertTrue(edit.waitForExistence(timeout: 6))
+            backdrop.tap()
+            XCTAssertTrue(edit.waitForNonExistence(timeout: 6))
+        }
         scrollToBody(comment)
-        tap(comment)
+        tap(openComment)
         XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 8))
         tap(reminder)
         assertDirectEdit(date: originalDate, time: updatedTime)
