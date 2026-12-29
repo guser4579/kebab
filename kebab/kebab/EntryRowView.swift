@@ -104,7 +104,7 @@ struct EntryRowView: View {
     }
 
     private var hasLinkCard: Bool {
-        entry.linkAttachment != nil && !entry.isContentHidden
+        entry.displayedRootLink != nil && !entry.isContentHidden
     }
 
     private var entryContent: some View {
@@ -150,7 +150,7 @@ struct EntryRowView: View {
 
                 EntryMediaStack(entry: entry, insets: insets)
 
-                if let link = entry.linkAttachment, !entry.isContentHidden {
+                if let link = entry.displayedRootLink, !entry.isContentHidden {
                     SourceCardView(attachment: link, footerOnlyOpensLink: true)
 
                     Color.clear

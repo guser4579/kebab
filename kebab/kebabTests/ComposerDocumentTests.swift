@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import Foundation
 import Testing
 @testable import kebab
@@ -82,6 +83,37 @@ struct ComposerDocumentTests {
         #expect(Checklist.hasChecklist(draft.content))
         #expect(ComposerDocument(Checklist.toggling(draft.content, lineIndex: 0)).lines[0].kind
                 == .checklist(checked: false))
+    }
+
+    @Test("A pasted rich selection uses existing inline markup across lines")
+    func styledPaste() {
+        var document = ComposerDocument("Before after")
+        document.replace(NSRange(location: 7, length: 0), with: "bold\nitalic ",
+                         styles: Array(repeating: .bold, count: 5) + Array(repeating: .italic, count: 7))
+
+        #expect(document.text == "Before bold\nitalic after")
+        #expect(document.lines[0].styles.suffix(4).allSatisfy { $0 == .bold })
+        #expect(document.lines[1].styles.prefix(7).allSatisfy { $0 == .italic })
+        #expect(ComposerDocument(document.content) == document)
+    }
+
+    @Test("A staged URL survives as one unchanged body paragraph")
+    func stageLinkInDiscussionBody() throws {
+        let raw = "https://example.org/Note?a=UPPER%2FCase#original"
+        let url = try #require(PastedLink.from(string: raw))
+        let text = "**A note**"
+        let saved = PastedLink.appending(url, to: text)
+        #expect(saved == text + "\n\n" + raw)
+        #expect(PastedLink.appending(url, to: saved) == saved)
+        #expect(PastedLink.from(string: "Notes: " + raw) == nil)
+        #expect(PastedLink.from(string: "https://user:pass@example.org") == nil)
+    }
+
+    @Test("Clipboard attachments prefer an actual image without treating rich text as a file")
+    func pasteRepresentations() {
+        #expect(ComposerPasteItem.attachmentType(in: ["public.url", "public.png"]) == .png)
+        #expect(ComposerPasteItem.attachmentType(in: ["com.adobe.pdf"]) == .pdf)
+        #expect(ComposerPasteItem.attachmentType(in: ["public.rtf", "public.plain-text", "public.html"]) == nil)
     }
 
     @Test("Rich reply drafts restore per owner and thread and clear after acceptance")

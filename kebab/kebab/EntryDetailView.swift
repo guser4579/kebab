@@ -215,8 +215,8 @@ struct EntryDetailView: View {
                 ComposerView(
                     text: replyText,
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
-                    placeholder: "Add comment", photoDraft: replyEditor.photos,
-                    requestFocus: $composerFocusRequest, sendLabel: "Send comment", onSent: sendReply,
+                    placeholder: "Add comment", stagesPastedLinks: true, photoDraft: replyEditor.photos,
+                    attachedLink: $replyEditor.link, requestFocus: $composerFocusRequest, sendLabel: "Send comment", onSent: sendReply,
                     fileStager: replyEditor.files, selection: replyEditor.selection,
                     onOpenRichText: { openReplyEditor(focused: $0) }
                 )
@@ -239,7 +239,7 @@ struct EntryDetailView: View {
             .overlay {
                 if isReplyEditorOpen {
                     FullScreenEntryEditor(text: replyText, photos: replyEditor.photos, files: replyEditor.files,
-                        retained: .constant([]), stagedLink: .constant(nil), selection: replyEditor.selection,
+                        retained: .constant([]), stagedLink: $replyEditor.link, selection: replyEditor.selection,
                         title: "New comment", actionLabel: "Send comment",
                         onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))

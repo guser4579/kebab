@@ -114,8 +114,10 @@ struct MainAppView: View {
     /// Each warm feed scope owns its expanded row independently.
     @State private var expandedFeedEntries: [FeedScope: UUID] = [:]
     @State private var feedCollapsePrompt: FeedCollapsePrompt?
+    @State private var completedFeedExpansion: UUID?
 
     private struct FeedCollapsePrompt: Equatable {
+        let id = UUID()
         let scope: FeedScope
         let entryID: UUID
     }
@@ -568,6 +570,20 @@ struct MainAppView: View {
 
     private func dismissCollapsePill() {
         feedCollapsePrompt = nil
+        completedFeedExpansion = nil
+    }
+
+    private func expandFeedEntry(_ entryID: UUID, in scope: FeedScope) {
+        let prompt = FeedCollapsePrompt(scope: scope, entryID: entryID)
+        var transaction = Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)
+        transaction.addAnimationCompletion(criteria: .logicallyComplete) {
+            guard feedCollapsePrompt == prompt else { return }
+            completedFeedExpansion = prompt.id
+        }
+        withTransaction(transaction) {
+            expandedFeedEntries[scope] = entryID
+            feedCollapsePrompt = prompt
+        }
     }
 
     @ViewBuilder private var collapseEntryPill: some View {
@@ -590,6 +606,11 @@ struct MainAppView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("collapse-expanded-entry")
             .transition(.identity)
+            .task(id: completedFeedExpansion) {
+                guard completedFeedExpansion == prompt.id else { return }
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                if feedCollapsePrompt == prompt { dismissCollapsePill() }
+            }
         }
     }
 
@@ -737,17 +758,8 @@ struct MainAppView: View {
                                 feedViewModel: feedViewModel,
                                 containerHeight: geometry.size.height,
                                 settlingEntryId: settlingEntryId,
-                                expandedEntryID: Binding(
-                                    get: { expandedFeedEntries[scope] },
-                                    set: { entryID in
-                                        expandedFeedEntries[scope] = entryID
-                                        if let entryID {
-                                            feedCollapsePrompt = FeedCollapsePrompt(scope: scope, entryID: entryID)
-                                        } else if feedCollapsePrompt?.scope == scope {
-                                            dismissCollapsePill()
-                                        }
-                                    }
-                                ),
+                                expandedEntryID: expandedFeedEntries[scope],
+                                onExpand: { expandFeedEntry($0, in: scope) },
                                 onFeedInteraction: { [prompt = feedCollapsePrompt] in
                                     if let prompt, prompt.scope == scope, feedCollapsePrompt == prompt {
                                         dismissCollapsePill()
@@ -928,7 +940,9 @@ struct MainAppView: View {
                         // drop and tombstone the row in every warm scope.
                         // For the feed's own optimistic path this is a no-op
                         // second removal.
-                        feedViewModel.onEntryDeleted = { [weak scopeCoordinator, weak reminderStore, weak searchCorpusStore] id in
+                        feedViewModel.onEntryDeleted = { [weak scopeCoordinator, weak reminderStore, weak searchCorpusStore,
+                                                          expanded = $expandedFeedEntries, prompt = $feedCollapsePrompt,
+                                                          settled = $completedFeedExpansion] id in
                             searchCorpusStore?.finishDeletion(id: id)
                             scopeCoordinator?.noteDeletedEverywhere(id: id)
                             // No orphan delivery, no dead deep link: the
@@ -936,6 +950,13 @@ struct MainAppView: View {
                             // the confirmed path — a reminder for an entry
                             // that survived a failed delete is still correct.
                             reminderStore?.handleEntryDeleted(id: id)
+                            if expanded.wrappedValue.values.contains(id) {
+                                expanded.wrappedValue = expanded.wrappedValue.filter { $0.value != id }
+                            }
+                            if prompt.wrappedValue?.entryID == id {
+                                prompt.wrappedValue = nil
+                                settled.wrappedValue = nil
+                            }
                         }
                         // The server refused: the corpus dropped rows that
                         // still exist. Refetch authoritative truth rather than
@@ -1016,19 +1037,6 @@ struct MainAppView: View {
                     var transaction = Transaction()
                     transaction.scrollContentOffsetAdjustmentBehavior = .disabled
                     withTransaction(transaction) { composerHeight = height }
-                }
-                .background {
-                    if !showsCollapsePill {
-                        LinearGradient(
-                            gradient: Gradient(stops: [
-                                .init(color: Style.Color.background.opacity(0), location: 0),
-                                .init(color: Style.Color.background.opacity(0.85), location: 1.0)
-                            ]),
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .ignoresSafeArea(.container, edges: .bottom)
-                    }
                 }
                 .overlay(alignment: .top) {
                     collapseEntryPill
@@ -1195,12 +1203,6 @@ struct MainAppView: View {
             .onDisappear(perform: dismissCollapsePill)
             .onChange(of: currentFeedScope) { dismissCollapsePill() }
             .onChange(of: isSettingsOpen) { dismissCollapsePill() }
-            .onChange(of: partialSheets.isPresented) { dismissCollapsePill() }
-            .task(id: feedCollapsePrompt) {
-                guard let prompt = feedCollapsePrompt else { return }
-                do { try await Task.sleep(for: .seconds(10)) } catch { return }
-                if feedCollapsePrompt == prompt { dismissCollapsePill() }
-            }
             .navigationDestination(isPresented: $isReminderDeepLinkActive) {
                 if let entry = reminderDeepLinkEntry {
                     EntryDetailView(entry: entry, feedViewModel: feedViewModel)

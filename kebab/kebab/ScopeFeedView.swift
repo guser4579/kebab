@@ -12,7 +12,8 @@ struct ScopeFeedView: View {
     @ObservedObject var feedViewModel: FeedViewModel
     let containerHeight: CGFloat
     let settlingEntryId: UUID?
-    @Binding var expandedEntryID: UUID?
+    let expandedEntryID: UUID?
+    let onExpand: (UUID) -> Void
     let onFeedInteraction: () -> Void
     let onMoreTapped: (Entry) -> Void
     let onResurfaceTapped: (Entry) -> Void
@@ -83,7 +84,7 @@ struct ScopeFeedView: View {
                         // hairline into empty space below it.
                         showBottomSeparator: entry.id != entries.last?.id,
                         feedExpansion: .init(isExpanded: expandedEntryID == entry.id) {
-                            expandedEntryID = entry.id
+                            onExpand(entry.id)
                         },
                         onMoreTapped: { onMoreTapped(entry) },
                         onResurfaceTapped: { onResurfaceTapped(entry) },
@@ -105,9 +106,6 @@ struct ScopeFeedView: View {
                 Button("Retry older entries") { Task { await store.loadOlderIfNeeded() } }
                     .buttonStyle(.bordered)
             }
-        }
-        .onChange(of: entries.contains(where: { $0.id == expandedEntryID })) { _, isPresent in
-            if !isPresent { expandedEntryID = nil }
         }
         .onChange(of: store.hasLoadedOnce, initial: true) { _, loaded in
             EditorPrewarm.trackKeyboard()

@@ -807,7 +807,7 @@ final class NativeProbeTests: XCTestCase {
         func expand() -> CGFloat {
             let showMore = app.buttons["Show more"].firstMatch
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.74))
-            for _ in 0..<6 where !showMore.isHittable {
+            for _ in 0..<20 where !showMore.isHittable {
                 start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
                             withVelocity: .slow, thenHoldForDuration: 0.15)
             }
@@ -849,6 +849,298 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(newest.frame.minY, topWithComposer, accuracy: 1.0 / 3)
         XCTAssertFalse(app.buttons["Show more"].exists)
         capture("120-expanded-feed-keyboard")
+    }
+
+    func testClient121LightPillDurationAndBackground() throws {
+        try verifyPillDuration(appearance: "light")
+    }
+
+    func testClient121DarkPillDurationAndBackground() throws {
+        try verifyPillDuration(appearance: "dark")
+    }
+
+    func testClient121PillDurationWithReduceMotion() throws {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let accessibility = settings.staticTexts["Accessibility"].firstMatch
+        for _ in 0..<5 where !accessibility.isHittable { settings.swipeUp() }
+        XCTAssertTrue(accessibility.waitForExistence(timeout: 7))
+        accessibility.tap()
+        let motion = settings.staticTexts["Motion"].firstMatch
+        XCTAssertTrue(motion.waitForExistence(timeout: 6))
+        motion.tap()
+        let reduceMotion = settings.switches["Reduce Motion"]
+        XCTAssertTrue(reduceMotion.waitForExistence(timeout: 6))
+        let originallyEnabled = reduceMotion.value as? String == "1"
+        let toggle = reduceMotion.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+        if !originallyEnabled { toggle.tap() }
+        defer {
+            if !originallyEnabled {
+                settings.activate()
+                if reduceMotion.value as? String == "1" { toggle.tap() }
+            }
+        }
+        waitFor(reduceMotion, value: "1", timeout: 6)
+        try verifyPillDuration(appearance: "dark")
+    }
+
+    private func verifyPillDuration(appearance: String) throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
+        let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
+        let more = app.buttons["Show more"].firstMatch
+        let pill = app.buttons["collapse-expanded-entry"]
+        let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.74))
+        for _ in 0..<20 where !more.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+
+        XCTAssertTrue(more.isHittable)
+        let collapsedHeight = body.frame.height
+        capture("121-composer-collapsed-\(appearance)")
+        let tapped = ContinuousClock.now
+        tap(more)
+        XCTAssertTrue(pill.waitForExistence(timeout: 4))
+        XCTAssertEqual(composer.frame.minY - pill.frame.maxY, 12, accuracy: 0.5)
+        capture("121-composer-expanded-\(appearance)")
+        let untilFourteen = tapped.advanced(by: .seconds(14)) - ContinuousClock.now
+        if untilFourteen > .zero {
+            let components = untilFourteen.components
+            let seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
+            XCTAssertFalse(pill.waitForNonExistence(timeout: seconds))
+        }
+        XCTAssertTrue(pill.exists)
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 7))
+        XCTAssertGreaterThanOrEqual(tapped.duration(to: .now), .seconds(15))
+        XCTAssertGreaterThan(body.frame.height, collapsedHeight + 80)
+        capture("121-composer-timed-out-\(appearance)")
+        tap(app.textViews["composer-editor"].firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 7))
+        XCTAssertFalse(pill.exists)
+        capture("121-composer-keyboard-\(appearance)")
+    }
+
+    func testClient121PasteLinksInCaptureAndThreadEditors() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let suffix = UUID().uuidString.prefix(6).lowercased()
+        let root = "Paste capture \(suffix)"
+        let comment = "Paste comment \(suffix)"
+        let reply = "Paste reply \(suffix)"
+        let compact = app.textViews["composer-editor"].firstMatch
+        let full = app.textViews["full-screen-text-editor"].firstMatch
+        let preview = app.descendants(matching: .any)["composer-link-preview"].firstMatch
+
+        func stage(_ name: String, into editor: XCUIElement, fromMenu: Bool = false) {
+            let domain = "\(name)-\(suffix).local"
+            paste121("https://\(domain)/Path?ref=original%2Fvalue#section", into: editor, fromMenu: fromMenu)
+            XCTAssertTrue(preview.waitForExistence(timeout: 7))
+            XCTAssertTrue(preview.staticTexts[domain].exists || preview.label.contains(domain))
+        }
+
+        clearComposerFixtureIfNeeded(compact)
+        tap(compact)
+        compact.typeText(root)
+        stage("capture", into: compact)
+        capture("121-compact-link")
+        openRichComposer121()
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.exists)
+        stage("full-entry", into: full, fromMenu: true)
+        capture("121-full-editor-link")
+        tap(app.buttons["full-screen-editor-submit"])
+
+        let rootBody = app.staticTexts[root].firstMatch
+        scrollToBody(rootBody)
+        tap(rootBody)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 7))
+        XCTAssertTrue(postedLink121("full-entry-\(suffix).local").waitForExistence(timeout: 7))
+        clearComposerFixtureIfNeeded(compact)
+        stage("comment", into: compact)
+        compact.typeText(comment)
+        openRichComposer121()
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.exists)
+        stage("full-comment", into: full)
+        tap(app.buttons["full-screen-editor-submit"])
+
+        let commentBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", comment)).firstMatch
+        XCTAssertTrue(commentBody.waitForExistence(timeout: 9))
+        XCTAssertTrue(postedLink121("full-comment-\(suffix).local").exists)
+        tap(app.buttons["More comment actions"].firstMatch)
+        let edit = app.buttons["Edit comment"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        tap(edit)
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        stage("edit-comment", into: full)
+        tap(app.buttons["Close editor"])
+        tap(app.buttons["More comment actions"].firstMatch)
+        XCTAssertTrue(edit.waitForExistence(timeout: 7))
+        tap(edit)
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.staticTexts["edit-comment-\(suffix).local"].exists)
+        tap(app.buttons["full-screen-editor-submit"])
+        XCTAssertTrue(postedLink121("edit-comment-\(suffix).local").waitForExistence(timeout: 9))
+
+        let entryOrigin = app.coordinate(withNormalizedOffset: .zero)
+        entryOrigin.withOffset(CGVector(dx: commentBody.frame.minX + 10, dy: commentBody.frame.minY + 8)).tap()
+        XCTAssertTrue(app.staticTexts["No replies yet"].waitForExistence(timeout: 8))
+        stage("reply", into: compact)
+        compact.typeText(reply)
+        openRichComposer121()
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.exists)
+        stage("full-reply", into: full)
+        tap(app.buttons["full-screen-editor-submit"])
+        XCTAssertTrue(postedLink121("full-reply-\(suffix).local").waitForExistence(timeout: 9))
+
+        let replyBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", reply)).firstMatch
+        XCTAssertTrue(replyBody.waitForExistence(timeout: 8))
+        let replyActions = app.buttons.matching(identifier: "More comment actions").allElementsBoundByIndex
+            .last { $0.frame.midY < replyBody.frame.minY && $0.isHittable }
+        tap(try XCTUnwrap(replyActions))
+        XCTAssertTrue(edit.waitForExistence(timeout: 7))
+        tap(edit)
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        stage("edit-reply", into: full)
+        tap(app.buttons["full-screen-editor-submit"])
+        XCTAssertTrue(postedLink121("edit-reply-\(suffix).local").waitForExistence(timeout: 9))
+    }
+
+    func testClient121PasteLinkInPostedEntryEdit() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let suffix = UUID().uuidString.prefix(6).lowercased()
+        let body = "Edit pasted source \(suffix)"
+        let compact = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(compact)
+        tap(compact)
+        compact.typeText(body)
+        tap(app.buttons["Send entry"].firstMatch)
+        let row = app.staticTexts[body].firstMatch
+        scrollToBody(row)
+        tap(try XCTUnwrap(moreAction(above: row)))
+        let edit = app.buttons["Edit entry"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 7))
+        tap(edit)
+        let full = app.textViews["full-screen-text-editor"].firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        let domain = "edit-entry-\(suffix).local"
+        paste121("https://\(domain)/SomePath#Original", into: full, fromMenu: true)
+        let preview = app.descendants(matching: .any)["composer-link-preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        tap(app.buttons["full-screen-editor-submit"])
+        XCTAssertTrue(postedLink121(domain).waitForExistence(timeout: 12))
+        capture("121-posted-entry-edit-link")
+    }
+
+    func testClient121PasteImagesFilesAndOfflineDraft() throws {
+        try launch(as: "avery", gateway: 55564, fixture: "visual-104", appearance: "dark")
+        defer { try? setVisual103("network/up", port: 55564) }
+        let title = "Paste media \(UUID().uuidString.prefix(6))"
+        let compact = app.textViews["composer-editor"].firstMatch
+        let full = app.textViews["full-screen-text-editor"].firstMatch
+        let preview = attachmentPreviews
+        let first = preview.buttons["composer-remove-photo-1"]
+        clearComposerFixtureIfNeeded(compact)
+        tap(compact)
+        compact.typeText(title)
+
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 220, height: 160)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 220, height: 160))
+            UIColor.systemYellow.setFill()
+            context.fill(CGRect(x: 24, y: 26, width: 170, height: 110))
+        }
+        UIPasteboard.general.image = image
+        compact.typeKey("v", modifierFlags: .command)
+        allowPaste121()
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        capture("121-pasted-image-compact")
+
+        openRichComposer121()
+        XCTAssertTrue(full.waitForExistence(timeout: 8))
+        XCTAssertTrue(first.exists)
+        tap(first)
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        UIPasteboard.general.image = image
+        pasteFromMenu121(full)
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        capture("121-pasted-image-full-editor")
+
+        let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 200, height: 200)).pdfData { context in
+            context.beginPage()
+            ("QA paste file" as NSString).draw(at: CGPoint(x: 12, y: 12), withAttributes: nil)
+        }
+        let provider = NSItemProvider()
+        provider.suggestedName = "Pasted notes.pdf"
+        provider.registerDataRepresentation(forTypeIdentifier: "com.adobe.pdf", visibility: .all) { completion in
+            completion(pdf, nil)
+            return nil
+        }
+        UIPasteboard.general.setItemProviders([provider], localOnly: true, expirationDate: nil)
+        full.typeKey("v", modifierFlags: .command)
+        allowPaste121()
+        XCTAssertTrue(preview.buttons["Remove Pasted notes.pdf"].waitForExistence(timeout: 10))
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(compact.waitForExistence(timeout: 6))
+        XCTAssertTrue(first.exists)
+
+        try setVisual103("network/down", port: 55564)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(compact.waitForExistence(timeout: 12))
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Remove Pasted notes.pdf"].exists)
+        XCTAssertEqual(compact.value as? String, title)
+        capture("121-paste-draft-offline-relaunch")
+        tap(app.buttons["Send entry"].firstMatch)
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 12))
+        try setVisual103("network/up", port: 55564)
+        let row = app.staticTexts[title].firstMatch
+        tap(row)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["posted-image-1"].exists)
+        XCTAssertTrue(app.staticTexts["Pasted notes.pdf"].exists)
+        capture("121-posted-paste-retry")
+    }
+
+    private func postedLink121(_ domain: String) -> XCUIElement {
+        app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", domain)).firstMatch
+    }
+
+    private func openRichComposer121() {
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        let richText = app.buttons["composer-option-richText"].firstMatch
+        XCTAssertTrue(richText.waitForExistence(timeout: 7))
+        tap(richText)
+    }
+
+    private func paste121(_ text: String, into editor: XCUIElement, fromMenu: Bool) {
+        UIPasteboard.general.string = text
+        if fromMenu { pasteFromMenu121(editor) }
+        else {
+            tap(editor)
+            editor.typeKey("v", modifierFlags: .command)
+            allowPaste121()
+        }
+    }
+
+    private func pasteFromMenu121(_ editor: XCUIElement) {
+        tap(editor)
+        let insertion = editor.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 32, dy: 26))
+        insertion.press(forDuration: 0.85)
+        let menuPaste = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paste")).firstMatch
+        if !menuPaste.waitForExistence(timeout: 2) { insertion.tap() }
+        XCTAssertTrue(menuPaste.waitForExistence(timeout: 6))
+        tap(menuPaste)
+        allowPaste121()
+    }
+
+    private func allowPaste121() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow Paste"].firstMatch
+        if allow.waitForExistence(timeout: 2) { allow.tap() }
     }
 
     func testClient120FeedPillDismissalKeepsExpansion() throws {

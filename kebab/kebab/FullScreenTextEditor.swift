@@ -7,7 +7,7 @@ struct FullScreenTextEditor: View {
     @Binding var focused: Bool
     @Binding var requestsFocus: Bool
     var selection: ComposerSelection? = nil
-    var onPasteImages: (([UIImage]) -> Void)? = nil
+    var pasteImporter: ComposerAttachmentImport? = nil
     var onPasteLink: ((URL) -> Void)? = nil
     var focusOnOpen = true
     @ObservedObject var formatting: FormattingBarModel
@@ -16,7 +16,7 @@ struct FullScreenTextEditor: View {
         GrowingTextView(text: $text, isFocused: $focused, requestFocus: $requestsFocus,
                         maxHeight: .greatestFiniteMagnitude, isRoomy: true, formatting: formatting,
                         accessibilityID: "full-screen-text-editor", selection: selection, leadingInset: 0, trailingInset: 0, onUserEdit: {},
-                        onPasteImages: onPasteImages, onPasteLink: onPasteLink)
+                        pasteImporter: pasteImporter, onPasteLink: onPasteLink)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .onAppear { requestsFocus = focusOnOpen }
     }

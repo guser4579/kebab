@@ -106,6 +106,40 @@ final class ComposerFileStager: ObservableObject {
         track(id: id, kind: kind, name: name, staged: { try await work.value })
     }
 
+    /// An item provider's file disappears when its callback returns. Copy
+    /// directly into the ordinary outbox location while the file is valid.
+    func add(pastedFile provider: NSItemProvider, type: UTType) {
+        notice = nil
+        if let refusal = FileLimits.refusal(existingCount: files.count, size: nil) {
+            notify(refusal.message)
+            return
+        }
+        let supplied = provider.suggestedName.map { ($0 as NSString).lastPathComponent }
+        let base = supplied.flatMap { $0.isEmpty ? nil : $0 } ?? "Attachment"
+        let ext = type.preferredFilenameExtension ?? "bin"
+        let name = (base as NSString).pathExtension.isEmpty ? base + "." + ext : base
+        let id = UUID()
+        let kind = FileKind.of(filename: name)
+        files.append(ComposerFile(id: id, name: name, kind: kind))
+        let store = store
+        track(id: id, kind: kind, name: name) {
+            try await withCheckedThrowingContinuation { continuation in
+                _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                    continuation.resume(with: Result {
+                        guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
+                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                        guard Int64(size) <= FileLimits.maxBytes else { throw PasteFailure.tooLarge }
+                        let copied = try store.stageCopy(of: url, id: id, name: name)
+                        guard copied <= FileLimits.maxBytes else { throw PasteFailure.tooLarge }
+                        return copied
+                    })
+                }
+            }
+        }
+    }
+
+    private enum PasteFailure: Error { case tooLarge }
+
     /// A video from the Photos picker: compress, then stage.
     func add(pickedVideo item: PhotosPickerItem) {
         notice = nil
@@ -233,6 +267,10 @@ final class ComposerFileStager: ObservableObject {
         files.removeAll { $0.id == id }
         tasks[id] = nil
         guard !(error is CancellationError) else { return }
+        if (error as? PasteFailure) == .tooLarge {
+            notify(FileLimits.Refusal.tooLarge.message)
+            return
+        }
         notify((error as? VideoCompressor.Failure) == .tooLong
             ? "That video\u{2019}s too long for kebab. Try trimming it."
             : "Couldn\u{2019}t attach that file.")

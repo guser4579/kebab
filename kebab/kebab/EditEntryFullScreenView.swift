@@ -61,8 +61,8 @@ struct FullScreenEntryEditor<Context: View>: View {
             }
             attachmentPreviews
             FullScreenTextEditor(text: $text, focused: $focused, requestsFocus: $requestsFocus,
-                                 selection: selection, onPasteImages: attachmentImport.addImages,
-                                 onPasteLink: title == "New entry" ? { stagedLink = $0 } : nil,
+                                 selection: selection, pasteImporter: attachmentImport,
+                                 onPasteLink: { stagedLink = $0 },
                                  focusOnOpen: canEdit,
                                  formatting: formatting)
                 .disabled(!canEdit)
@@ -163,6 +163,8 @@ struct FullScreenEntryEditor<Context: View>: View {
                     attachmentTile(name: "link", remove: { self.stagedLink = nil }) {
                         Label(stagedLink.rootDomainDisplay, systemImage: "link")
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("composer-link-preview")
                 }
             }
             .padding(.horizontal, Style.Layout.entryContentPadding)
@@ -267,6 +269,7 @@ struct EditEntryFullScreenView: View {
     @Environment(\.partialSheets) private var partialSheets
     @State private var text: String
     @State private var retained: [EntryAttachment]
+    @State private var link: URL?
     @StateObject private var photos: ComposerPhotoDraft
     @StateObject private var files: ComposerFileStager
     @State private var selection = ComposerSelection()
@@ -277,6 +280,7 @@ struct EditEntryFullScreenView: View {
         let text: String
         let attachments: [EntryAttachment]
         let revision: Int
+        let link: URL?
     }
 
     private var draftKey: String { "composer.edit.\(entry.user_id).\(entry.id)" }
@@ -320,12 +324,13 @@ struct EditEntryFullScreenView: View {
             }
         } else {
             FullScreenEntryEditor(text: $text, photos: photos, files: files, retained: $retained,
-                                  stagedLink: .constant(nil), selection: selection, title: "Edit", actionLabel: "Save",
+                                  stagedLink: $link, selection: selection, title: "Edit", actionLabel: "Save",
                                   notice: draftRevision == entry.revision ? nil : "This entry changed since you started editing.",
                                   onClose: close, onSubmit: save) { EmptyView() }
                 .onAppear(perform: restoreDraft)
                 .onChange(of: text) { _, _ in persistDraft() }
                 .onChange(of: retained) { _, _ in persistDraft() }
+                .onChange(of: link) { _, _ in persistDraft() }
         }
     }
 
@@ -358,13 +363,14 @@ struct EditEntryFullScreenView: View {
             text = draft.text
             retained = draft.attachments
             draftRevision = draft.revision
+            link = draft.link
         }
     }
 
     private func persistDraft() {
         guard feedViewModel.currentUserId == entry.user_id,
               feedViewModel.pendingEditorUpdate(entry.id) == nil else { return }
-        let draft = Draft(text: text, attachments: retained, revision: draftRevision)
+        let draft = Draft(text: text, attachments: retained, revision: draftRevision, link: link)
         if let data = try? JSONEncoder().encode(draft) { UserDefaults.standard.set(data, forKey: draftKey) }
     }
 
@@ -374,7 +380,7 @@ struct EditEntryFullScreenView: View {
     }
 
     private func close() {
-        if !didSave && hasPhotoChanges {
+        if !didSave && hasAttachmentDraft {
             persistDraft()
             dismiss()
             return
@@ -386,12 +392,14 @@ struct EditEntryFullScreenView: View {
         dismiss()
     }
 
-    private var hasPhotoChanges: Bool {
-        !photos.slots.isEmpty || photos.restoreFailed
+    private var hasAttachmentDraft: Bool {
+        link != nil || !files.files.isEmpty || !photos.slots.isEmpty || photos.restoreFailed
             || retained.filter { $0.attachmentType == .image } != entry.imageAttachments
     }
 
-    private func save(_ content: String) async -> Bool {
+    private func save(_ draftText: String) async -> Bool {
+        let newLink = retained.contains { $0.attachmentType == .link && $0.url == link?.absoluteString } ? nil : link
+        let content = PastedLink.appending(newLink, to: draftText)
         let unchanged = retained == (entry.attachments ?? []) && photos.slots.isEmpty && files.files.isEmpty
             && content == initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         if unchanged {
@@ -413,6 +421,12 @@ final class ReplyEditorDraft: ObservableObject {
     let files: ComposerFileStager
     let selection = ComposerSelection()
     let parent: UUID
+    private var linkKey: String?
+    @Published var link: URL? {
+        didSet {
+            if let linkKey { UserDefaults.standard.set(link?.absoluteString, forKey: linkKey) }
+        }
+    }
 
     init(parent: UUID) {
         self.parent = parent
@@ -421,6 +435,11 @@ final class ReplyEditorDraft: ObservableObject {
     }
 
     func configure(owner: UUID?, notice: @escaping (String) -> Void) {
+        let key = owner.map { ComposerReplyDraft.key(owner: $0, parent: parent) + ".link" }
+        if key != linkKey {
+            linkKey = key
+            link = key.flatMap(UserDefaults.standard.string(forKey:)).flatMap(URL.init(string:))
+        }
         photos.onNotice = notice
         files.onNotice = notice
         photos.configure(owner: owner)
@@ -428,13 +447,18 @@ final class ReplyEditorDraft: ObservableObject {
         selection.configureAttachments(owner: owner, scope: parent.uuidString)
     }
 
-    func send(_ content: String, parent: Entry, feed: FeedViewModel) -> Bool {
+    func send(_ text: String, parent: Entry, feed: FeedViewModel) -> Bool {
         guard !photos.blocksSend, !files.isStaging else { return false }
+        let content = PastedLink.appending(link, to: text)
+        let queued: Bool
         if photos.slots.isEmpty, files.files.isEmpty {
-            return feed.queueReply(content: content, parentId: parent.id, rootId: parent.root_id ?? parent.id,
-                                   depth: parent.depth + 1, shareContextID: parent.share_context_id)
+            queued = feed.queueReply(content: content, parentId: parent.id, rootId: parent.root_id ?? parent.id,
+                                     depth: parent.depth + 1, shareContextID: parent.share_context_id)
+        } else {
+            queued = feed.queueAttachmentReply(content: content, parent: parent, photos: photos,
+                                               files: files, order: selection.attachmentOrder)
         }
-        return feed.queueAttachmentReply(content: content, parent: parent, photos: photos,
-                                         files: files, order: selection.attachmentOrder)
+        if queued { link = nil }
+        return queued
     }
 }

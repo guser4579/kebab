@@ -181,6 +181,18 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
         attachments?.first { $0.attachmentType == .link }
     }
 
+    /// Root capture still owns canonical link attachments and their metadata.
+    /// The editor can add an ordinary URL paragraph through the existing
+    /// authorized body update, including on shared roots.
+    var displayedRootLink: EntryAttachment? {
+        let existing = linkAttachment
+        guard parent_id == nil, revision > 0,
+              let paragraph = content.split(separator: "\n").last,
+              let url = URL(string: Markup.plainText(String(paragraph)))?.webDestination,
+              existing?.url != url.absoluteString else { return existing }
+        return EntryAttachment(type: "link", url: url.absoluteString, title: nil, favicon_url: nil, image_url: nil)
+    }
+
     var imageAttachments: [EntryAttachment] {
         attachments?.filter { $0.attachmentType == .image } ?? []
     }

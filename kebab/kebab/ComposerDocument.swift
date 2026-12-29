@@ -193,7 +193,7 @@ nonisolated struct ComposerDocument: Equatable {
     /// Adopts native text edits without converting pasted text into a
     /// technical editing mode. Inserted text is unstyled; existing text
     /// preserves both attributes and paragraph metadata when moved or split.
-    mutating func replace(_ range: NSRange, with replacement: String) {
+    mutating func replace(_ range: NSRange, with replacement: String, styles: [Markup.InlineStyle]? = nil) {
         let starts = offsets
         let first = lineIndex(at: range.location)
         let last = lineIndex(at: NSMaxRange(range))
@@ -208,7 +208,13 @@ nonisolated struct ComposerDocument: Equatable {
             leading.kind = trailing.kind
             leading.indent = trailing.indent
         }
-        var revised = chunks.map { Line($0) }
+        var styleOffset = 0
+        var revised = chunks.map { chunk in
+            let start = styleOffset
+            let end = start + chunk.utf16.count
+            styleOffset = end + 1
+            return Line(chunk, styles: styles.map { Array($0[start..<end]) })
+        }
         revised[0].text = prefix + revised[0].text
         revised[0].styles.insert(contentsOf: leading.styles.prefix(prefixLength), at: 0)
         revised[0].kind = leading.kind

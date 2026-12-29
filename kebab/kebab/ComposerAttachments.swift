@@ -31,6 +31,28 @@ struct ComposerAttachmentImport {
         for image in images { addPhoto { await PendingImage.staged(fromImage: image) } }
     }
 
+    @discardableResult
+    func importPasteItems(_ providers: [NSItemProvider]) -> Bool {
+        var handled = false
+        for provider in providers {
+            guard let type = ComposerPasteItem.attachmentType(in: provider.registeredTypeIdentifiers) else { continue }
+            handled = true
+            if type.conforms(to: .image) {
+                addPhoto {
+                    if let data = await ComposerPasteItem.imageData(from: provider, type: type),
+                       let image = await PendingImage.staged(fromData: data) { return image }
+                    if let image = await ComposerPasteItem.image(from: provider) {
+                        return await PendingImage.staged(fromImage: image)
+                    }
+                    return nil
+                }
+            } else {
+                addFile { files.add(pastedFile: provider, type: type) }
+            }
+        }
+        return handled
+    }
+
     func importPhotos(_ items: [PhotosPickerItem], replacing photoID: UUID? = nil) {
         for item in items {
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
@@ -76,6 +98,35 @@ struct ComposerAttachmentImport {
         let count = files.files.count
         stage()
         if files.files.count > count { selection?.recordAttachment(files.files.last?.id) }
+    }
+}
+
+nonisolated enum ComposerPasteItem {
+    static func attachmentType(in identifiers: [String]) -> UTType? {
+        let types = identifiers.compactMap { UTType($0) }
+        if let image = types.first(where: { $0.conforms(to: .image) }) { return image }
+        return types.first {
+            $0.conforms(to: .data) && $0.preferredFilenameExtension != nil &&
+                !$0.conforms(to: .text) && !$0.conforms(to: .url) && !$0.conforms(to: .rtfd) &&
+                $0 != .data && $0 != .propertyList
+        }
+    }
+
+    static func imageData(from provider: NSItemProvider, type: UTType) async -> Data? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                continuation.resume(returning: data)
+            }
+        }
+    }
+
+    static func image(from provider: NSItemProvider) async -> UIImage? {
+        guard provider.canLoadObject(ofClass: UIImage.self) else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: UIImage.self) { image, _ in
+                continuation.resume(returning: image as? UIImage)
+            }
+        }
     }
 }
 
@@ -195,18 +246,26 @@ struct PendingImage: Identifiable, Equatable {
     }
 }
 
-/// One place that decides whether pasteboard content is a link, shared by the
-/// Paste affordance and the text views' paste interception — both routes
-/// produce the same staged-link attachment, never two representations.
-enum PastedLink {
+/// A bare web URL uses the existing staged-link preview. Text that includes
+/// prose retains the native Paste behavior.
+nonisolated enum PastedLink {
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Comments and editor mutations already support URL paragraphs through
+    /// the authenticated body. Keep the original URL and avoid inserting
+    /// a second copy when it already has its own paragraph.
+    static func appending(_ url: URL?, to content: String) -> String {
+        guard let url, !Markup.plainText(content).split(separator: "\n").contains(where: {
+            from(string: String($0)) == url
+        }) else { return content }
+        return content.isEmpty ? url.absoluteString : content + "\n\n" + url.absoluteString
+    }
 
     /// The URL the pasteboard is currently offering, or nil when its content
     /// isn't a bare URL. Prose that merely *contains* a URL deliberately
     /// returns nil: that pastes as ordinary text and is still parsed at send.
-    /// Reads the pasteboard — only for paths where the system already
-    /// mediated the paste (the text views' edit-menu paste overrides); the
-    /// Paste chip routes system-provided payloads through `from(string:)`.
-    static func current() -> URL? {
+    /// Reads only after an explicit native Paste command.
+    @MainActor static func current() -> URL? {
         let pasteboard = UIPasteboard.general
         if let string = pasteboard.string {
             return from(string: string)
@@ -226,7 +285,7 @@ enum PastedLink {
         if let direct = URL(string: trimmed), direct.scheme != nil {
             return direct.webDestination
         }
-        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
+        if let detector,
            let match = detector.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
            match.range == NSRange(trimmed.startIndex..., in: trimmed),
            let detected = match.url?.webDestination {
@@ -304,10 +363,13 @@ struct ComposerLinkChip: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Remove link")
         }
         .padding(.leading, 10)
         .padding(.trailing, 4)
         .frame(height: 32)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer-link-preview")
         .background(
             Capsule()
                 .fill(Style.Color.composerBackground)

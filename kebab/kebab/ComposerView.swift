@@ -22,8 +22,7 @@ struct GrowingTextView: UIViewRepresentable {
     let trailingInset: CGFloat
     var onFocus: (() -> Void)?
     let onUserEdit: () -> Void
-    /// Routes pasted images into the attachment pipeline (root composer only).
-    var onPasteImages: (([UIImage]) -> Void)?
+    var pasteImporter: ComposerAttachmentImport?
     /// Routes a pasted bare URL into the staged-link attachment.
     var onPasteLink: ((URL) -> Void)?
 
@@ -52,7 +51,7 @@ struct GrowingTextView: UIViewRepresentable {
         textView.onWindowAttached = { [weak textView, weak coordinator = context.coordinator] in
             if let textView { coordinator?.requestFocus(for: textView) }
         }
-        textView.onPasteImages = onPasteImages
+        textView.pasteImporter = pasteImporter
         textView.onPasteLink = onPasteLink
         textView.accessibilityLabel = accessibilityLabel
         textView.accessibilityIdentifier = accessibilityID
@@ -64,7 +63,7 @@ struct GrowingTextView: UIViewRepresentable {
 
     func updateUIView(_ textView: ComposerDocumentTextView, context: Context) {
         context.coordinator.parent = self
-        textView.onPasteImages = onPasteImages
+        textView.pasteImporter = pasteImporter
         textView.onPasteLink = onPasteLink
         context.coordinator.editor.adopt(text)
         if textView.textContainerInset.left != leadingInset
@@ -330,6 +329,16 @@ struct ComposerView: View {
             let state = sendState
             VStack(alignment: .leading, spacing: 0) {
                 photoPreviews
+                if !files.files.isEmpty {
+                    ComposerFileStrip(stager: files)
+                        .padding(.horizontal, Style.Spacing.x3)
+                        .padding(.top, Style.Spacing.x2)
+                }
+                if let attachedLink {
+                    ComposerLinkChip(url: attachedLink) { self.attachedLink = nil }
+                        .padding(.horizontal, Style.Spacing.x3)
+                        .padding(.top, Style.Spacing.x2)
+                }
                 HStack(alignment: .bottom, spacing: 0) {
                     if onOpenRichText != nil { plusButton }
                     draftField
@@ -453,7 +462,7 @@ struct ComposerView: View {
                             showsDocumentFormatting: false, accessibilityLabel: placeholder, selection: selection,
                             leadingInset: leading, trailingInset: Style.Spacing.base,
                             onFocus: onFocus, onUserEdit: voice.stop,
-                            onPasteLink: stagesPastedLinks ? { attachedLink = $0 } : nil)
+                            pasteImporter: attachmentImport, onPasteLink: stagesPastedLinks ? { attachedLink = $0 } : nil)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

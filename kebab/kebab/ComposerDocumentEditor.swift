@@ -1,10 +1,12 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// A text view with ordinary selectable text. List markers occupy the
 /// paragraph gutter and never become characters the caret can land in.
 final class ComposerDocumentTextView: UITextView {
-    var onPasteImages: (([UIImage]) -> Void)?
+    var pasteImporter: ComposerAttachmentImport?
+    var onPasteRichText: ((NSAttributedString) -> Bool)?
     var onPasteLink: ((URL) -> Void)?
     var onToggleCheckbox: ((Int) -> Void)?
     var onMetricsChange: (() -> Void)?
@@ -50,19 +52,44 @@ final class ComposerDocumentTextView: UITextView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(paste(_:)), onPasteImages != nil, UIPasteboard.general.hasImages { return true }
+        if action == #selector(paste(_:)), pasteImporter != nil {
+            let board = UIPasteboard.general
+            if board.hasImages || board.types.contains(UTType.fileURL.identifier) ||
+                ComposerPasteItem.attachmentType(in: board.types) != nil { return true }
+        }
         return super.canPerformAction(action, withSender: sender)
     }
 
     override func paste(_ sender: Any?) {
-        if let onPasteImages, UIPasteboard.general.hasImages,
-           let images = UIPasteboard.general.images, !images.isEmpty {
-            onPasteImages(images)
-        } else if let onPasteLink, let url = PastedLink.current() {
-            onPasteLink(url)
-        } else {
-            super.paste(sender)
+        let board = UIPasteboard.general
+        if let importer = pasteImporter {
+            if board.types.contains(UTType.fileURL.identifier),
+               let files = board.urls?.filter(\.isFileURL), !files.isEmpty {
+                importer.importFiles(files)
+                return
+            }
+            if (board.hasImages || ComposerPasteItem.attachmentType(in: board.types) != nil),
+               importer.importPasteItems(board.itemProviders) { return }
+            if board.hasImages, let images = board.images, !images.isEmpty {
+                importer.addImages(images)
+                return
+            }
         }
+        if let onPasteLink, let url = PastedLink.current() {
+            onPasteLink(url)
+            return
+        }
+        if let onPasteRichText, board.types.contains(UTType.rtf.identifier),
+           let data = board.data(forPasteboardType: UTType.rtf.identifier),
+           let richText = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
+                                                  documentAttributes: nil),
+           onPasteRichText(richText) { return }
+        super.paste(sender)
+    }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        if pasteImporter?.importPasteItems(itemProviders) == true { return }
+        super.paste(itemProviders: itemProviders)
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -186,6 +213,7 @@ final class ComposerDocumentEditor {
         self.view = view
         view.onToggleCheckbox = { [weak self] index in self?.toggleCheckbox(index) }
         view.onMetricsChange = { [weak self] in self?.render() }
+        view.onPasteRichText = { [weak self] in self?.pasteRichText($0) ?? false }
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view.text = document.text
@@ -272,6 +300,30 @@ final class ComposerDocumentEditor {
             publish()
         }
         render()
+    }
+
+    private func pasteRichText(_ text: NSAttributedString) -> Bool {
+        guard showsFormatting, let view, view.markedTextRange == nil else { return false }
+        let selection = view.selectedRange
+        guard !text.string.isEmpty, NSMaxRange(selection) <= document.text.utf16.count else { return false }
+
+        var styles = Array(repeating: Markup.InlineStyle(), count: text.length)
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            var style = Markup.InlineStyle()
+            if let font = attributes[.font] as? UIFont {
+                if font.fontDescriptor.symbolicTraits.contains(.traitBold) { style.insert(.bold) }
+                if font.fontDescriptor.symbolicTraits.contains(.traitItalic) { style.insert(.italic) }
+            }
+            if let strike = attributes[.strikethroughStyle] as? Int, strike != 0 {
+                style.insert(.strikethrough)
+            }
+            styles.replaceSubrange(range.location..<NSMaxRange(range), with: repeatElement(style, count: range.length))
+        }
+        guard styles.contains(where: { !$0.isEmpty }) else { return false }
+        var updated = document
+        updated.replace(selection, with: text.string, styles: styles)
+        commit(updated, selection: NSRange(location: selection.location + text.length, length: 0))
+        return true
     }
 
     func perform(_ action: FormattingAction) {
