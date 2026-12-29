@@ -107,6 +107,17 @@ final class FeedViewModel: ObservableObject {
     @Published private(set) var sendingReplyIDs: Set<UUID> = []
     let replyConfirmed = PassthroughSubject<Entry, Never>()
     let sharedEntryChanged = PassthroughSubject<Entry, Never>()
+    let sharedAccessRevoked = PassthroughSubject<UUID, Never>()
+
+    func invalidateSharedThread(_ rootID: UUID) {
+        threadStates[rootID, default: ThreadState()].revision += 1
+        sharedAccessRevoked.send(rootID)
+    }
+
+    func evictDownloadedAttachments(from entries: [Entry]) {
+        let storage = AttachmentStorage(supabase: supabase)
+        for entry in entries { storage.evictDownloadedAttachments(for: entry) }
+    }
     private var sharedRevisions: [UUID: Int] = [:]
     let multiplayer: MultiplayerRepository?
     let sharedChecklist: SharedChecklistStore?

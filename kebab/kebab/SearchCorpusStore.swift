@@ -211,6 +211,15 @@ final class SearchCorpusStore: ObservableObject {
         markStale()
     }
 
+    func invalidateSharedThread(_ rootID: UUID) -> [Entry] {
+        let removed = entries.filter { $0.id == rootID || $0.root_id == rootID }
+        let ids = Set(removed.map(\.id))
+        adopt(entries: entries.filter { !ids.contains($0.id) },
+              membership: membership.filter { !ids.contains($0.key) }, persist: true)
+        markStale()
+        return removed
+    }
+
     func removeEntry(id: UUID) {
         deleting.insert(id)
         guard entryById[id] != nil else { return }

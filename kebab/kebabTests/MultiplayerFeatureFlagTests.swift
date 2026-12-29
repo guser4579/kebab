@@ -147,6 +147,13 @@ struct MultiplayerFeatureFlagTests {
         let link = MultiplayerLink.make()
         #expect(link.token.utf8.count == 43)
         #expect(MultiplayerLink(url: link.url) == link)
+        #expect(link.url.host == "guser4579.github.io")
+        #expect(link.url.path == "/kebab")
+        #expect(link.url.query == nil)
+        let old = try #require(URL(string: "https://kebab.example/invite/\(link.token)"))
+        #expect(MultiplayerLink(url: old) == link)
+        let malformed = try #require(URL(string: "https://guser4579.github.io/kebab/#invalid"))
+        #expect(PendingInvitation(url: malformed)?.proof == nil)
         #expect(MultiplayerLink(url: try #require(URL(string: "kebab-multiplayer://invite/\(link.token)"))) == link)
         for raw in [
             "https://other.example/invite/\(link.token)",

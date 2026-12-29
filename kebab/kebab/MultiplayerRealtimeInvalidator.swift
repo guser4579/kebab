@@ -7,6 +7,7 @@ struct MultiplayerRealtimeInvalidator {
     let supabase: SupabaseClient
     enum Signal {
         case checklist(UUID)
+        case accessChanged(UUID)
         case general(UUID?)
     }
 
@@ -35,8 +36,13 @@ struct MultiplayerRealtimeInvalidator {
             for await event in inserts {
                 guard !Task.isCancelled,
                       supabase.auth.currentSession?.user.id == userID else { break }
-                let subject = event.record["kind"]?.stringValue == "content_changed"
-                    ? event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:)) : nil
+                let kind = event.record["kind"]?.stringValue
+                let target = event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:))
+                if kind == "membership_changed", let target {
+                    onInvalidation(.accessChanged(target))
+                    continue
+                }
+                let subject = kind == "content_changed" ? target : nil
                 if let subject, event.record["checklist_only"]?.boolValue == true {
                     onInvalidation(.checklist(subject))
                 } else {

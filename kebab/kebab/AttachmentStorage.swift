@@ -228,6 +228,18 @@ final class AttachmentStorage {
         return key
     }
 
+    /// Discards local bytes after the server withdraws access to a thread.
+    func evictDownloadedAttachments(for entry: Entry) {
+        for attachment in entry.attachments ?? [] {
+            if let file = attachment.file {
+                FileCache.shared.evict(path: file.path)
+                if let thumbnail = file.thumb_url { imageObject(thumbnail)?.evict() }
+            } else if attachment.attachmentType == .image {
+                imageObject(attachment.url)?.evict()
+            }
+        }
+    }
+
     /// Physically removes the Storage objects behind a set of attachments. Call
     /// this ONLY once the database rows that referenced them are confirmed
     /// deleted — the bytes are the last copy, and a row that still exists must

@@ -353,6 +353,12 @@ struct CommentDetailView: View {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
         }
+        .onReceive(feedViewModel.sharedAccessRevoked) { rootID in
+            guard rootID == self.rootId else { return }
+            feedViewModel.evictDownloadedAttachments(from: [displayedComment] + threadEntries + [contextRoot].compactMap { $0 })
+            setThread([])
+            dismiss()
+        }
         .onReceive(feedViewModel.entryWrites.updates) { update in
             if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {
                 var rows = threadEntries

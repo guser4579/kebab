@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { deepLinkForInviteToken, inviteTokenFromLocation, inviteTokenFromPath } from "./public/assets/invite.js";
+import { canonicalInvitationURL, deepLinkForInviteToken, inviteTokenFromLocation, inviteTokenFromPath } from "./public/assets/invite.js";
 import { createInviteServer } from "./server.mjs";
 
 const token = "5sVgNe44dNQ8qE8Eo8uBRK8cyVfAisWMhfXeJxKjXz4";
@@ -29,6 +29,10 @@ for (const invalidPath of [
 ]) {
   assert.equal(inviteTokenFromPath(invalidPath), null, invalidPath);
 }
+
+assert.equal(canonicalInvitationURL(token), `https://guser4579.github.io/kebab/#${token}`);
+assert.equal(inviteTokenFromLocation(new URL(`https://guser4579.github.io/kebab/other#${token}`)), null);
+assert.throws(() => canonicalInvitationURL("bad"), TypeError);
 
 const deepLink = new URL(deepLinkForInviteToken(token));
 assert.equal(deepLink.protocol, "kebab-multiplayer:");

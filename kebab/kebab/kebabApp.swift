@@ -78,7 +78,7 @@ struct RootView: View {
     let multiplayerEnabled: Bool
     let hostedProductionQABootstrapEnabled: Bool
     @StateObject private var authViewModel: AuthViewModel
-    @State private var onboarding: MultiplayerLink?
+    @State private var onboarding: PendingInvitation?
     @State private var sharedLink: SharedEntryLink?
 
     init(
@@ -90,6 +90,8 @@ struct RootView: View {
         self.multiplayerEnabled = multiplayerEnabled
         self.hostedProductionQABootstrapEnabled = hostedProductionQABootstrapEnabled
         _authViewModel = StateObject(wrappedValue: AuthViewModel(supabase: supabase))
+        let saved = multiplayerEnabled ? InvitationVault.pending : nil
+        _onboarding = State(initialValue: saved?.deferred == false ? saved : nil)
     }
 
     var body: some View {
@@ -103,19 +105,31 @@ struct RootView: View {
             } else {
                 AuthView(viewModel: authViewModel)
                     .safeAreaInset(edge: .top) {
-                        if sharedLink != nil {
-                            Text("Sign in to open the shared entry")
-                                .font(Style.Typography.meta())
-                                .foregroundStyle(Style.Color.primaryText)
-                                .padding(Style.Spacing.x3)
+                        if multiplayerEnabled {
+                            VStack(spacing: Style.Spacing.x2) {
+                                if onboarding != nil || sharedLink != nil {
+                                    Text(signedOutLinkMessage)
+                                        .font(Style.Typography.meta())
+                                        .foregroundStyle(Style.Color.primaryText)
+                                }
+                                if onboarding == nil {
+                                    PasteButton(payloadType: String.self) { links in
+                                        if let text = links.first,
+                                           let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                                            openLink(url)
+                                        }
+                                    }
+                                    .accessibilityLabel("Paste invitation link")
+                                }
+                            }
+                            .padding(Style.Spacing.x3)
                         }
                     }
             }
         }
-        .onOpenURL { url in
-            guard multiplayerEnabled else { return }
-            if let link = SharedEntryLink(url: url) { sharedLink = link }
-            else if let link = MultiplayerLink(url: url) { onboarding = link }
+        .onOpenURL(perform: openLink)
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            if let url = activity.webpageURL { openLink(url) }
         }
         .task(id: authViewModel.hasResolvedInitialSession) {
 #if DEBUG
@@ -123,6 +137,27 @@ struct RootView: View {
                 hostedProductionQAEnabled: hostedProductionQABootstrapEnabled
             )
 #endif
+        }
+    }
+
+    private var signedOutLinkMessage: String {
+        if let onboarding {
+            return onboarding.proof == nil ? "This invitation is unavailable." : "Sign in to see your invitation"
+        }
+        return "Sign in to open the shared entry"
+    }
+
+    private func openLink(_ url: URL) {
+        guard multiplayerEnabled else { return }
+        if let link = SharedEntryLink(url: url) {
+            sharedLink = link
+        } else if var request = PendingInvitation(url: url) {
+            if let saved = InvitationVault.pending, saved.proof == request.proof {
+                request = saved
+                request.deferred = false
+            }
+            if request.proof != nil { InvitationVault.save(request) }
+            onboarding = request
         }
     }
 }

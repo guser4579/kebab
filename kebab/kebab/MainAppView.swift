@@ -67,7 +67,11 @@ struct MainAppView: View {
     @State private var presentedSharedLink: SharedEntryLink?
     @State private var hasUnreadActivity = false
     @Binding private var sharedLink: SharedEntryLink?
-    @Binding private var onboarding: MultiplayerLink?
+    @Binding private var onboarding: PendingInvitation?
+    @State private var presentedInvitation: PendingInvitation?
+    @State private var presentedInvitationID: UUID?
+    @State private var invitationArrival: Entry?
+    @State private var reconciledRevocations: Set<UUID> = []
     /// The suspended Search session. Created when Search opens; destroyed when
     /// the user fully backs out (fully backing out ends Search). Never
     /// persisted — a true cold launch starts fresh.
@@ -147,11 +151,12 @@ struct MainAppView: View {
     @State private var reminderDeepLinkEntry: Entry?
     @State private var isReminderDeepLinkActive = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let authViewModel: AuthViewModel
 
     init(supabase: SupabaseClient, authViewModel: AuthViewModel, multiplayerEnabled: Bool = false,
-         onboarding: Binding<MultiplayerLink?> = .constant(nil),
+         onboarding: Binding<PendingInvitation?> = .constant(nil),
          sharedLink: Binding<SharedEntryLink?> = .constant(nil)) {
         self.supabase = supabase
         _onboarding = onboarding
@@ -479,18 +484,87 @@ struct MainAppView: View {
         }
     }
 
-    private func continueOnboarding() async {
-        guard let link = onboarding, let repository = feedViewModel.multiplayer else { return }
+    private func showInvitation(_ invitation: PendingInvitation) {
+        guard let user = authViewModel.currentUserId else { return }
+        var request = invitation
+        if let saved = InvitationVault.pending, let proof = request.proof, saved.proof == proof,
+           saved.acceptingUser == nil || saved.acceptingUser == user {
+            request = saved
+        }
+        request.deferred = false
+        if request.proof != nil { InvitationVault.save(request) }
+        guard presentedInvitation?.id != request.id else { return }
+        presentedInvitationID = request.id
+        presentedInvitation = request
+    }
+
+    private func openPastedInvitation(_ text: String) {
+        let request = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines))
+            .flatMap(PendingInvitation.init(url:)) ?? PendingInvitation(proof: nil)
+        showInvitation(request)
+    }
+
+    private func restoreInvitation() async {
+        guard let repository = feedViewModel.multiplayer, let user = authViewModel.currentUserId,
+              onboarding == nil, presentedInvitation == nil else { return }
+        if let saved = InvitationVault.pending {
+            if !saved.deferred, saved.acceptingUser == nil || saved.acceptingUser == user {
+                showInvitation(saved)
+            }
+            return
+        }
+        guard let offers = try? await repository.incomingInvitations(), offers.count == 1,
+              let offer = offers.first, !Task.isCancelled, authViewModel.currentUserId == user,
+              presentedInvitation == nil, InvitationVault.pending == nil else { return }
+        showInvitation(PendingInvitation(proof: InvitationProof(id: offer.id)))
+    }
+
+    private func prepareInvitationArrival(_ id: UUID, invitationID: UUID) async -> Bool {
+        guard presentedInvitationID == invitationID, let user = authViewModel.currentUserId,
+              let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled,
+              presentedInvitationID == invitationID, authViewModel.currentUserId == user else { return false }
+        invitationArrival = entry
+        return true
+    }
+
+    private func reconcileInvitationAccess(_ rootID: UUID) async {
+        guard !reconciledRevocations.contains(rootID), let user = authViewModel.currentUserId else { return }
         do {
-            let id = try await repository.claim(link, mutationID: UUID())
-            guard onboarding == link else { return }
-            await openMultiplayerEntry(id)
-            scopeCoordinator.revalidateAllWarm()
-            onboarding = nil
+            guard try await feedViewModel.authorizedEntry(id: rootID) == nil,
+                  !Task.isCancelled, authViewModel.currentUserId == user else { return }
+            reconciledRevocations.insert(rootID)
+            let removed = searchCorpusStore.invalidateSharedThread(rootID)
+            feedViewModel.evictDownloadedAttachments(from: removed)
+            scopeCoordinator.removeEverywhere(id: rootID)
+            feedViewModel.invalidateSharedThread(rootID)
+            if multiplayerTarget?.id == rootID || multiplayerTarget?.root_id == rootID {
+                multiplayerTarget = nil
+            }
+            multiplayerActivityRefreshRevision &+= 1
+            await refreshActivityBell()
         } catch {
-            guard onboarding == link else { return }
-            if (error as NSError).domain != NSURLErrorDomain { onboarding = nil }
-            showTransientNotice("Couldn’t open the sharing link")
+            // Transport failure is not an authorization decision.
+        }
+    }
+
+    private func replayInvitationAccessChanges() async {
+        guard let repository = feedViewModel.multiplayer,
+              let roots = try? await repository.invitationAccessChanges(), !Task.isCancelled else { return }
+        for id in roots { await reconcileInvitationAccess(id) }
+    }
+
+    private func invitationDismissed() {
+        if var saved = InvitationVault.pending, saved.id == presentedInvitationID {
+            saved.deferred = true
+            InvitationVault.save(saved)
+        }
+        presentedInvitationID = nil
+        if let entry = invitationArrival {
+            invitationArrival = nil
+            multiplayerTarget = entry
+            scopeCoordinator.revalidateAllWarm()
+            multiplayerActivityRefreshRevision &+= 1
+            Task { await refreshActivityBell() }
         }
     }
 
@@ -1279,7 +1353,9 @@ struct MainAppView: View {
                         repository: repository,
                         refreshRevision: multiplayerActivityRefreshRevision,
                         open: openMultiplayerEntry,
-                        onRead: refreshActivityBell
+                        onRead: refreshActivityBell,
+                        openInvitation: { showInvitation($0) },
+                        pasteInvitation: openPastedInvitation
                     )
                 }
             }
@@ -1287,23 +1363,25 @@ struct MainAppView: View {
                 get: { multiplayerTarget != nil }, set: { if !$0 { multiplayerTarget = nil } }
             )) {
                 if let entry = multiplayerTarget {
-                    if entry.parent_id != nil, let root = entry.root_id {
-                        CommentDetailView(comment: entry, rootId: root, feedViewModel: feedViewModel)
-                    } else {
-                        EntryDetailView(entry: entry, feedViewModel: feedViewModel)
+                    Group {
+                        if entry.parent_id != nil, let root = entry.root_id {
+                            CommentDetailView(comment: entry, rootId: root, feedViewModel: feedViewModel)
+                        } else {
+                            EntryDetailView(entry: entry, feedViewModel: feedViewModel)
+                        }
                     }
+                    .id(entry.id)
                 }
-            }
-            .task(id: scenePhase == .active ? onboarding : nil) {
-                if scenePhase == .active { await continueOnboarding() }
             }
             .task(id: scenePhase) {
                 guard feedViewModel.multiplayer != nil, scenePhase == .active else { return }
+                await replayInvitationAccessChanges()
                 await refreshActivityBell()
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
                     await refreshActivityBell()
                     if isActivityActive { multiplayerActivityRefreshRevision &+= 1 }
+                    await replayInvitationAccessChanges()
                     await scopeCoordinator.store(for: .all).revalidateNewest()
                 }
             }
@@ -1384,6 +1462,11 @@ struct MainAppView: View {
                     Task { await feedViewModel.sharedChecklist?.receiveSignal(for: id) }
                     return
                 }
+                if case let .accessChanged(rootID) = signal {
+                    reconciledRevocations.remove(rootID)
+                    Task { await reconcileInvitationAccess(rootID) }
+                    return
+                }
                 guard case let .general(subjectID) = signal else { return }
                 multiplayerActivityRefreshRevision &+= 1
                 Task {
@@ -1395,6 +1478,20 @@ struct MainAppView: View {
                 scopeCoordinator.revalidateAllWarm()
             }
         }
+        .sheet(item: $presentedInvitation, onDismiss: invitationDismissed) { invitation in
+            if let repository = feedViewModel.multiplayer, let user = authViewModel.currentUserId {
+                EntryInvitationView(
+                    invitation: invitation, userID: user, repository: repository,
+                    authorizeArrival: { await prepareInvitationArrival($0, invitationID: invitation.id) },
+                    onResolved: { onboarding = nil }
+                )
+                .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+            }
+        }
+        .onChange(of: onboarding, initial: true) { _, invitation in
+            if let invitation { showInvitation(invitation); onboarding = nil }
+        }
+        .task(id: authViewModel.currentUserId) { await restoreInvitation() }
         // Route from the stack so a copied link can present above a pushed thread.
         .sheet(item: $presentedSharedLink) { link in
             if let repository = feedViewModel.multiplayer {

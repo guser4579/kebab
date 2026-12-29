@@ -9,6 +9,7 @@ import { runClient102 } from "./multiplayer_client_102_test.mjs";
 import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
 import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
+import { runInvitation113 } from "./multiplayer_invitation_113_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
@@ -536,6 +537,48 @@ try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
   if (process.argv.includes("--client-107-editor")) {
     await runComposer107();
+  } else if (process.argv.includes("--client-113")) {
+    const photo = process.env.KEBAB_EDITOR_TEST_JPEG ? await readFile(process.env.KEBAB_EDITOR_TEST_JPEG) : null;
+    await runInvitation113({
+      request, signIn, verifyMedia,
+      memberEmail: `delivered+member-113-${fixtureTag}@resend.dev`,
+      newEmail: `delivered+new-113-${fixtureTag}@resend.dev`,
+      onStage: value => { stage = value; },
+      async send(owner, body) {
+        for (let retry = 0; retry < 2; retry++) {
+          const result = await request("/functions/v1/multiplayer-share-email", {
+            method: "POST", jwt: owner.jwt, body: { ...body, invitation: 113 }
+          });
+          assert.equal(result.accepted, true);
+        }
+      },
+      verifyAvatar: photo ? async ({ owner, member, outsider, proof }) => {
+        const path = `${owner.id}/avatar-${randomUUID()}.jpg`;
+        const profile = { display_name: "Avery", avatar_url: path };
+        assert((await storageObject(owner, "entry-images", path, {
+          method: "POST", bytes: photo, type: "image/jpeg"
+        })).ok);
+        const profiles = await request(`/rest/v1/profiles?id=eq.${owner.id}&select=id`, { jwt: owner.jwt });
+        if (profiles.length) {
+          await request(`/rest/v1/profiles?id=eq.${owner.id}`, {
+            jwt: owner.jwt, method: "PATCH", body: profile
+          });
+        } else {
+          await request("/rest/v1/profiles", {
+            jwt: owner.jwt, method: "POST", body: { ...profile, id: owner.id, email: owner.email }
+          });
+        }
+        for (const user of [outsider, member]) {
+          const response = await fetch(origin + "/functions/v1/multiplayer-share-email/avatar", {
+            method: "POST", redirect: "error",
+            headers: { apikey: keys.publishable, Authorization: `Bearer ${user.jwt}`, "Content-Type": "application/json" },
+            body: JSON.stringify(proof)
+          });
+          if (user === member) await exactBytes(response, photo);
+          else await expectStatus(response, 404);
+        }
+      } : undefined
+    });
   } else if (process.argv.includes("--native-focus")) {
     stage = "native focused thread and realtime reply";
     await runHostedFocus({ request, signIn, observeShare, origin, publishable: keys.publishable });
@@ -547,8 +590,8 @@ try {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
   const testFrame = error instanceof Error
-    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|client_102|hosted)_test[.]mjs:\d+/.test(line))
-       ?.match(/multiplayer_(?:client_100|client_102|hosted)_test[.]mjs:\d+/)?.[0]
+    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|client_102|invitation_113|hosted)_test[.]mjs:\d+/.test(line))
+       ?.match(/multiplayer_(?:client_100|client_102|invitation_113|hosted)_test[.]mjs:\d+/)?.[0]
     : undefined;
   console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {

@@ -376,6 +376,7 @@ struct EntryDetailView: View {
             while !Task.isCancelled {
                 do {
                     guard let fresh = try await feedViewModel.authorizedEntry(id: displayedRootEntry.id) else {
+                        feedViewModel.evictDownloadedAttachments(from: [displayedRootEntry] + threadEntries)
                         setThread([])
                         dismiss()
                         return
@@ -396,6 +397,12 @@ struct EntryDetailView: View {
                 }
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
+        }
+        .onReceive(feedViewModel.sharedAccessRevoked) { rootID in
+            guard rootID == displayedRootEntry.id else { return }
+            feedViewModel.evictDownloadedAttachments(from: [displayedRootEntry] + threadEntries)
+            setThread([])
+            dismiss()
         }
         .onReceive(feedViewModel.entryWrites.updates) { update in
             if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {

@@ -32,7 +32,7 @@ test("Direct grants and delivered invitations return the same success response",
   assert.deepEqual(await (await handler(share())).json(), { accepted: true });
   deliveryID = null;
   assert.deepEqual(await (await handler(share())).json(), { accepted: true });
-  assert.deepEqual(delivered, [{ id, email, opaqueToken: requestBody.p_opaque_token }]);
+  assert.deepEqual(delivered, [{ id, email, opaqueToken: requestBody.p_opaque_token, invitation: false }]);
   assert.deepEqual(recorded, [id]);
 });
 

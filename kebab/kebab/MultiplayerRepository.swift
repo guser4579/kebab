@@ -9,9 +9,10 @@ nonisolated struct MultiplayerActivity: Decodable, Identifiable {
     let read_at: Date?
     let actor: EntryIdentity.Person?
 
-    var title: String {
+    func title(viewer: UUID?) -> String {
         switch kind {
         case "entry_shared": "An entry was shared with you"
+        case "invite_accepted": actor?.person_id == viewer ? "You joined a shared entry" : "Your invitation was accepted"
         case "reply_added": "New comment on a shared entry"
         case "access_requested": "Someone requested access to a private reference"
         case "access_request_approved": "A private reference is now available"
@@ -36,27 +37,44 @@ nonisolated struct MultiplayerAccessRequest: Decodable, Identifiable {
     var id: UUID { request_id }
 }
 
-nonisolated struct MultiplayerLink: Equatable {
-    static let host = "kebab.example"
+nonisolated struct MultiplayerLink: Equatable, Sendable {
+    static let host = "guser4579.github.io"
+    static let landingPath = "/kebab/"
     static let scheme = "kebab-multiplayer"
+    private static let legacyHost = "kebab.example"
     let token: String
 
     init(token: String) {
         self.token = token
     }
 
-    init?(url: URL) {
-        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.user == nil, parts.password == nil, parts.port == nil,
-              parts.query == nil, parts.fragment == nil else { return nil }
-        let prefix: String
-        switch (parts.scheme?.lowercased(), parts.host?.lowercased()) {
-        case ("https", Self.host): prefix = "/invite/"
-        case (Self.scheme, "invite"): prefix = "/"
-        default: return nil
+    static func recognizes(_ url: URL) -> Bool {
+        switch (url.scheme?.lowercased(), url.host?.lowercased()) {
+        case (scheme, "invite"): true
+        case ("https", host): url.path == "/kebab" || url.path == landingPath
+        case ("https", legacyHost): url.path.hasPrefix("/invite/")
+        default: false
         }
-        guard parts.percentEncodedPath.hasPrefix(prefix) else { return nil }
-        let token = String(parts.percentEncodedPath.dropFirst(prefix.count))
+    }
+
+    init?(url: URL) {
+        guard Self.recognizes(url),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.query == nil else { return nil }
+        let token: String
+        switch parts.host?.lowercased() {
+        case Self.host:
+            guard parts.percentEncodedPath == Self.landingPath,
+                  let fragment = parts.percentEncodedFragment else { return nil }
+            token = fragment
+        case Self.legacyHost:
+            guard parts.fragment == nil else { return nil }
+            token = String(parts.percentEncodedPath.dropFirst("/invite/".count))
+        default:
+            guard parts.fragment == nil, parts.percentEncodedPath.hasPrefix("/") else { return nil }
+            token = String(parts.percentEncodedPath.dropFirst())
+        }
         guard token.utf8.count == 43, token.utf8.allSatisfy({
             (65...90).contains($0) || (97...122).contains($0) ||
             (48...57).contains($0) || $0 == 45 || $0 == 95
@@ -64,7 +82,7 @@ nonisolated struct MultiplayerLink: Equatable {
         self.token = token
     }
 
-    var url: URL { URL(string: "https://\(Self.host)/invite/\(token)")! }
+    var url: URL { URL(string: "https://\(Self.host)\(Self.landingPath)#\(token)")! }
 
     static func make() -> Self {
         var generator = SystemRandomNumberGenerator()
@@ -132,18 +150,6 @@ nonisolated enum NotificationBell {
 /// accept a caller-supplied author or viewer.
 struct MultiplayerRepository {
     let supabase: SupabaseClient
-
-    func share(entryID: UUID, email: String, link: MultiplayerLink, mutationID: UUID) async throws {
-        try await supabase.functions.invoke("multiplayer-share-email", options: .init(body: Share(
-            p_entry_id: entryID, p_email: email, p_opaque_token: link.token, p_mutation_id: mutationID
-        )))
-    }
-
-    func claim(_ link: MultiplayerLink, mutationID: UUID) async throws -> UUID {
-        try await supabase.rpc("multiplayer_claim_onboarding", params: Claim(
-            p_opaque_token: link.token, p_mutation_id: mutationID
-        )).execute().value
-    }
 
     func activity() async throws -> [MultiplayerActivity] {
         try await supabase.rpc("multiplayer_activity_with_identity").execute().value
@@ -268,16 +274,6 @@ struct MultiplayerRepository {
         let p_approve: Bool
     }
 
-    private nonisolated struct Share: Encodable {
-        let p_entry_id: UUID
-        let p_email: String
-        let p_opaque_token: String
-        let p_mutation_id: UUID
-    }
-    private nonisolated struct Claim: Encodable {
-        let p_opaque_token: String
-        let p_mutation_id: UUID
-    }
     private nonisolated struct Hide: Encodable {
         let p_context_id: UUID
         let p_hidden: Bool
