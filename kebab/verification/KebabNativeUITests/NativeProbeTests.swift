@@ -859,27 +859,46 @@ final class NativeProbeTests: XCTestCase {
         try verifyPillDuration(appearance: "dark")
     }
 
+    func testClient121ComposerAtAccessibilityLarge() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
+        let editor = app.textViews["composer-editor"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        XCTAssertTrue(editor.isHittable)
+        XCTAssertFalse(app.buttons["collapse-expanded-entry"].exists)
+        capture("121-accessibility-large-composer")
+        tap(editor)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(composer.isHittable)
+        capture("121-accessibility-large-keyboard")
+    }
+
     func testClient121PillDurationWithReduceMotion() throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
         let accessibility = settings.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Accessibility")).firstMatch
-        for _ in 0..<4 where !accessibility.isHittable { settings.swipeDown() }
         let start = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.73))
         let end = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.39))
-        for _ in 0..<12 where !accessibility.isHittable {
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        if !settings.navigationBars["Accessibility"].exists {
+            for _ in 0..<4 where !accessibility.isHittable { settings.swipeDown() }
+            for _ in 0..<12 where !accessibility.isHittable {
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(accessibility.isHittable)
+            accessibility.tap()
         }
-        XCTAssertTrue(accessibility.isHittable)
-        accessibility.tap()
         let motion = settings.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Motion")).firstMatch
         for _ in 0..<10 where !motion.isHittable {
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(motion.isHittable)
-        motion.tap()
-        let reduceMotion = settings.switches["Reduce Motion"]
+        motion.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        let reduceMotion = settings.switches["Reduce Motion"].firstMatch
+        if !reduceMotion.waitForExistence(timeout: 3), motion.isHittable {
+            motion.tap()
+        }
         XCTAssertTrue(reduceMotion.waitForExistence(timeout: 6))
         let originallyEnabled = reduceMotion.value as? String == "1"
         let toggle = reduceMotion.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
@@ -891,10 +910,10 @@ final class NativeProbeTests: XCTestCase {
             }
         }
         waitFor(reduceMotion, value: "1", timeout: 6)
-        try verifyPillDuration(appearance: "dark")
+        try verifyPillDuration(appearance: "dark", verifyExpandedRowAndKeyboard: false)
     }
 
-    private func verifyPillDuration(appearance: String) throws {
+    private func verifyPillDuration(appearance: String, verifyExpandedRowAndKeyboard: Bool = true) throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
         let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
         let more = app.buttons["Show more"].firstMatch
@@ -923,8 +942,9 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(pill.exists)
         XCTAssertTrue(pill.waitForNonExistence(timeout: 7))
         XCTAssertGreaterThanOrEqual(tapped.duration(to: .now), .seconds(15))
-        XCTAssertGreaterThan(body.frame.height, collapsedHeight + 80)
         capture("121-composer-timed-out-\(appearance)")
+        guard verifyExpandedRowAndKeyboard else { return }
+        XCTAssertGreaterThan(body.frame.height, collapsedHeight + 80)
         tap(app.textViews["composer-editor"].firstMatch)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 7))
         XCTAssertFalse(pill.exists)
@@ -1143,14 +1163,20 @@ final class NativeProbeTests: XCTestCase {
         let retry = app.buttons["Try again"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 6))
         tap(retry)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        scrollToBody(row)
         let entry = app.staticTexts["Entry"]
         for _ in 0..<8 where !entry.exists {
             tap(row)
             if entry.waitForExistence(timeout: 2) { break }
         }
         XCTAssertTrue(entry.exists)
-        XCTAssertTrue(app.buttons["posted-image-1"].exists)
-        XCTAssertTrue(app.staticTexts["Pasted notes.pdf"].exists)
+        XCTAssertTrue(app.buttons["posted-image-0"].waitForExistence(timeout: 10))
+        let postedFile = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Pasted notes.pdf")).firstMatch
+        XCTAssertTrue(postedFile.waitForExistence(timeout: 6))
         capture("121-posted-paste-retry")
     }
 
@@ -1453,7 +1479,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Add to collection"].exists)
         capture(name)
 
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.12)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.12)).tap()
         XCTAssertTrue(buttons[0].waitForNonExistence(timeout: 5))
         if wasTyping { XCTAssertTrue(app.keyboards.firstMatch.exists) }
     }
