@@ -318,7 +318,7 @@ struct AccountPageView: View {
 
     private func showPhotoActions() {
         partialSheets?.present(id: photoSheetID) { sheet in
-            EntryPartialSheet(title: "Profile photo", onDismiss: { sheet.dismiss() }) {
+            EntryPartialSheet(onDismiss: { sheet.dismiss() }) {
                 VStack(spacing: 0) {
                     EntryPartialSheetRow(title: "Replace photo", action: {
                         sheet.dismiss { isPhotosPickerPresented = true }

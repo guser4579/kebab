@@ -54,6 +54,14 @@ struct SearchLensListView: View {
 
             let ids = visibleIds
             ScrollView {
+                if ids.isEmpty {
+                    Text(tile.behavior == .random ? "Add at least two entries to pick one at random." : "Nothing here yet")
+                        .font(Style.Typography.body())
+                        .foregroundStyle(Style.Color.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(Style.Spacing.x4)
+                }
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(ids, id: \.self) { id in
                         if let entry = currentEntry(id: id) {
@@ -91,8 +99,7 @@ struct SearchLensListView: View {
     }
 
     private func currentEntry(id: UUID) -> Entry? {
-        scopeCoordinator.entry(id: id)
-            ?? corpus.feedEntry(id: id, collectionInfo: feedViewModel.collectionInfoResolver)
+        corpus.feedEntry(id: id, collectionInfo: feedViewModel.collectionInfoResolver)
     }
 
     private func row(for entry: Entry, isLast: Bool) -> some View {
@@ -120,7 +127,8 @@ struct SearchLensListView: View {
             remindersCanDeliver: reminderStore.authorization.canDeliver,
             onReminderTapped: { openReminderSheet(for: entry, start: .editCurrent) },
             // A lens spans collections, the way All does.
-            showsCollectionProvenance: true
+            showsCollectionProvenance: true,
+            opensFromSearch: true
         )
     }
 

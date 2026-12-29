@@ -147,6 +147,7 @@ private struct SearchHeaderView: View {
 private enum SearchExploreRoute: Hashable {
     case thought(Entry)
     case lens(SearchTile)
+    case recentActivity
 
     func hash(into hasher: inout Hasher) {
         switch self {
@@ -156,6 +157,8 @@ private enum SearchExploreRoute: Hashable {
         case .lens(let tile):
             hasher.combine(1)
             hasher.combine(tile)
+        case .recentActivity:
+            hasher.combine(2)
         }
     }
 }
@@ -176,7 +179,7 @@ private struct SearchContentView: View {
     @State private var exploreRoute: SearchExploreRoute?
 
     private let tileWidth: CGFloat = 156
-    private let tileHeight: CGFloat = 88
+    @ScaledMetric(relativeTo: .subheadline) private var tileHeight: CGFloat = 88
     private let tileSpacing: CGFloat = 8
 
     var body: some View {
@@ -202,6 +205,15 @@ private struct SearchContentView: View {
                     workspace: workspace,
                     feedViewModel: feedViewModel
                 )
+            case .recentActivity:
+                VStack(spacing: 0) {
+                    RecentSearchActivityHeader()
+                    ScrollView { recentActivitySection(showHeading: false) }
+                }
+                .background(Style.Color.background.ignoresSafeArea())
+                .ignoresSafeArea(edges: .top)
+                .navigationBarBackButtonHidden(true)
+                .enablesSwipeBack()
             }
         }
     }
@@ -228,6 +240,7 @@ private struct SearchContentView: View {
                     refinementRow
                 }
 
+                searchRetry
                 if results.resultSet.isEmpty {
                     // "No matches" only when evaluation for the CURRENT query
                     // has definitively come back empty — never while a fresh
@@ -239,9 +252,6 @@ private struct SearchContentView: View {
                             .foregroundColor(Style.Color.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 120)
-                        if !corpus.hasSnapshot && corpus.refreshFailed {
-                            Button("Retry") { Task { await corpus.refreshIfNeeded() } }
-                        }
                     }
                 } else {
                     ForEach(displayResults) { item in
@@ -412,46 +422,57 @@ private struct SearchContentView: View {
     }
 
     private var recentActivityList: some View {
-        let resolved = resolvedActivityItems
-        return ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if !lenses.tiles.isEmpty {
-                    exploreSection
-                }
-
-                if resolved.isEmpty {
-                    Text(corpus.hasSnapshot ? "Nothing recent yet" : (corpus.refreshFailed ? "Couldn’t load search" : "Loading entries…"))
-                        .font(Style.Typography.body())
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, lenses.tiles.isEmpty ? 120 : 48)
-                } else {
-                    // Clear is a deliberate section-level action, anchored
-                    // to the heading — not floating in space.
-                    sectionHeader(title: "Recent activity") {
-                        AnyView(
-                            Button {
-                                recentActivity.clear()
-                            } label: {
-                                Text("Clear")
-                                    .font(Style.Typography.meta())
-                                    .foregroundColor(Style.Color.secondary)
-                            }
-                        )
-                    }
-
-                    ForEach(resolved, id: \.item.id) { pair in
-                        activityRow(pair.item, root: pair.root)
-                    }
-                }
+                searchRetry
+                exploreSection
+                recentActivitySection(showHeading: true)
             }
         }
         .scrollDismissesKeyboard(.interactively)
     }
 
-    /// Resume rows invert the search-result hierarchy — action cue first,
-    /// content second — so the surface reads as "my recent activity", never
-    /// as a stack of results.
+    @ViewBuilder
+    private var searchRetry: some View {
+        if corpus.refreshFailed {
+            Button("Retry search sync") { Task { await corpus.refreshIfNeeded() } }
+                .font(Style.Typography.meta())
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    @ViewBuilder
+    private func recentActivitySection(showHeading: Bool) -> some View {
+        let resolved = resolvedActivityItems
+        if showHeading {
+            sectionHeader(title: "Recent activity") {
+                AnyView(resolved.isEmpty ? nil : clearActivityButton)
+            }
+        } else if !resolved.isEmpty {
+            clearActivityButton
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, Style.Spacing.x4)
+        }
+
+        if resolved.isEmpty {
+            Text(corpus.hasSnapshot ? "Nothing recent yet" : (corpus.refreshFailed ? "Couldn’t load search" : "Loading entries…"))
+                .font(Style.Typography.body())
+                .foregroundStyle(Style.Color.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Style.Spacing.x4)
+        } else {
+            ForEach(resolved, id: \.item.id) { pair in
+                activityRow(pair.item, root: pair.root)
+            }
+        }
+    }
+
+    private var clearActivityButton: some View {
+        Button("Clear") { recentActivity.clear() }
+            .font(Style.Typography.meta())
+            .foregroundStyle(Style.Color.secondary)
+    }
+
     private func activityRow(_ item: RecentActivityItem, root: Entry) -> some View {
         // Exact-context restoration: a deeply nested comment reopens that
         // comment; anything else reopens the thought.
@@ -511,7 +532,7 @@ private struct SearchContentView: View {
                     ],
                     spacing: tileSpacing
                 ) {
-                    ForEach(orderedLenses) { tile in
+                    ForEach(SearchLenses.shortcuts(from: lenses.tiles)) { tile in
                         SearchTileView(tile: tile, width: tileWidth, height: tileHeight) {
                             open(tile)
                         }
@@ -520,19 +541,21 @@ private struct SearchContentView: View {
                 .padding(.horizontal, Style.Spacing.x4)
             }
             .frame(height: tileHeight * 2 + tileSpacing)
+            .accessibilityIdentifier("search-explore")
         }
     }
 
-    private var orderedLenses: [SearchTile] {
-        let shortcuts = ["random", "lists", "resurfaced", "photos", "files"]
-        let leading = shortcuts.compactMap { id in lenses.tiles.first(where: { $0.id == id }) }
-        return leading + lenses.tiles.filter { !shortcuts.contains($0.id) }
-    }
-
     private func open(_ tile: SearchTile) {
+        if tile.id == "recentActivity" {
+            exploreRoute = .recentActivity
+            return
+        }
         switch tile.behavior {
         case .random:
-            guard let entry = workspace.drawRandom(from: tile) else { return }
+            guard let entry = workspace.drawRandom(from: tile) else {
+                exploreRoute = .lens(tile)
+                return
+            }
             workspace.noteOpened(entryId: entry.id)
             exploreRoute = .thought(entry)
         case .list:
@@ -549,5 +572,14 @@ private struct SearchContentView: View {
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
+    }
+}
+
+
+private struct RecentSearchActivityHeader: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        DetailHeaderBar(title: "Recent activity", onBack: { dismiss() })
     }
 }

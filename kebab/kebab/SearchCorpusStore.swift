@@ -20,6 +20,7 @@ final class SearchCorpusStore: ObservableObject {
     private let entryWrites: EntryMutationQueue?
     private var mutationRevision = 0
     private var deleting: Set<UUID> = []
+    private var resumeAfterDeletion = false
 
     private(set) var entries: [Entry] = []
     private(set) var membership: [UUID: UUID] = [:]
@@ -91,6 +92,7 @@ final class SearchCorpusStore: ObservableObject {
         membership = [:]
         cachedThreadActivity = nil
         deleting.removeAll()
+        resumeAfterDeletion = false
         engine = SearchEngine()
         hasSnapshot = false
         refreshFailed = false
@@ -134,66 +136,76 @@ final class SearchCorpusStore: ObservableObject {
         // could compare against (and briefly present) an empty mirror.
         let generation = refreshGeneration
         await cacheLoad?.value
-        guard generation == refreshGeneration, let userId, userId == supabase.auth.currentSession?.user.id, deleting.isEmpty, !isRefreshing else { return }
+        guard generation == refreshGeneration, let userId,
+              userId == supabase.auth.currentSession?.user.id, !isRefreshing else { return }
         let overdue = lastRefreshAt.map {
             Date().timeIntervalSince($0) > Self.refreshInterval
         } ?? true
         guard isStale || overdue else { return }
-        let revision = mutationRevision
-        let protect = entryWrites?.protectPage()
         refreshFailed = false
         isRefreshing = true
         defer {
             if generation == refreshGeneration { isRefreshing = false }
         }
 
-        do {
-            // UUID cursors survive inserts and deletes before the current page.
-            async let fetchedEntries: [Entry] = fetchAllPages(generation: generation, key: \.id) { cursor in
-                if multiplayerEnabled {
-                    return try await supabase.rpc("multiplayer_search_page_118",
-                        params: CorpusPage(before: cursor, limit: Self.corpusPageSize)).execute().value
+        while !Task.isCancelled {
+            if !deleting.isEmpty {
+                resumeAfterDeletion = true
+                return
+            }
+            let revision = mutationRevision
+            let protect = entryWrites?.protectPage()
+            do {
+                // UUID cursors survive inserts and deletes before the current page.
+                async let fetchedEntries: [Entry] = fetchAllPages(generation: generation, key: \.id) { cursor in
+                    if multiplayerEnabled {
+                        return try await supabase.rpc("multiplayer_search_page_118",
+                            params: CorpusPage(before: cursor, limit: Self.corpusPageSize)).execute().value
+                    }
+                    let query = supabase.from("entries")
+                        .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
+                        .eq("user_id", value: userId)
+                    if let cursor { _ = query.lt("id", value: cursor) }
+                    return try await query.order("id", ascending: false).limit(Self.corpusPageSize).execute().value
                 }
-                let query = supabase.from("entries")
-                    .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
-                    .eq("user_id", value: userId)
-                if let cursor { _ = query.lt("id", value: cursor) }
-                return try await query.order("id", ascending: false).limit(Self.corpusPageSize).execute().value
-            }
-            async let fetchedMemberships: [MembershipRow] = fetchAllPages(generation: generation, key: \.entry_id) { cursor in
-                let query = supabase.from("collection_entries").select("entry_id,collection_id")
-                if let cursor { _ = query.lt("entry_id", value: cursor) }
-                return try await query.order("entry_id", ascending: false).limit(Self.corpusPageSize).execute().value
-            }
+                async let fetchedMemberships: [MembershipRow]? = try? fetchAllPages(generation: generation, key: \.entry_id) { cursor in
+                    let query = supabase.from("collection_entries").select("entry_id,collection_id")
+                    if let cursor { _ = query.lt("entry_id", value: cursor) }
+                    return try await query.order("entry_id", ascending: false).limit(Self.corpusPageSize).execute().value
+                }
 
-            let (rows, memberships) = try await (fetchedEntries, fetchedMemberships)
-            guard generation == refreshGeneration, userId == supabase.auth.currentSession?.user.id, revision == mutationRevision else { return }
-            let freshEntries = rows.map { protect?($0) ?? $0 }.sorted {
-                if $0.created_at == $1.created_at { return $0.id.uuidString > $1.id.uuidString }
-                return $0.created_at > $1.created_at
-            }
-            let membershipMap = Dictionary(
-                memberships.map { ($0.entry_id, $0.collection_id) },
-                uniquingKeysWith: { first, _ in first }
-            )
-            // No-op refresh short-circuit: a structurally identical corpus is
-            // not re-adopted — no repersist of the same snapshot, no revision
-            // bump, no whole-index rebuild just because a refresh ran.
-            if !hasSnapshot || freshEntries != entries || membershipMap != membership {
-                adopt(entries: freshEntries, membership: membershipMap, persist: true)
-            }
-            hasSnapshot = true
-            isStale = false
-            lastRefreshAt = Date()
-        } catch {
-            if generation == refreshGeneration {
-                // Access can change while the device is away. Keep committed
-                // private drafts and history available without persisting shared data.
-                if entries.contains(where: { $0.share_context_id != nil }) {
-                    adopt(entries: entries.filter { $0.share_context_id == nil },
-                          membership: membership, persist: false)
+                let (rows, memberships) = try await (fetchedEntries, fetchedMemberships)
+                guard generation == refreshGeneration, userId == supabase.auth.currentSession?.user.id, !Task.isCancelled else { return }
+                if revision != mutationRevision { continue }
+                let freshEntries = rows.map { protect?($0) ?? $0 }.sorted {
+                    if $0.created_at == $1.created_at { return $0.id.uuidString > $1.id.uuidString }
+                    return $0.created_at > $1.created_at
                 }
-                refreshFailed = true
+                let membershipMap = memberships.map { rows in
+                    Dictionary(rows.map { ($0.entry_id, $0.collection_id) }, uniquingKeysWith: { first, _ in first })
+                } ?? membership
+                // No-op refresh short-circuit: a structurally identical corpus is
+                // not re-adopted — no repersist of the same snapshot, no revision
+                // bump, no whole-index rebuild just because a refresh ran.
+                if !hasSnapshot || freshEntries != entries || membershipMap != membership {
+                    adopt(entries: freshEntries, membership: membershipMap, persist: true)
+                }
+                hasSnapshot = true
+                refreshFailed = memberships == nil
+                isStale = refreshFailed
+                lastRefreshAt = Date()
+                return
+            } catch {
+                if generation == refreshGeneration, userId == supabase.auth.currentSession?.user.id, !Task.isCancelled {
+                    // Access can change while the device is away. Keep committed
+                    // private drafts and history available without persisting shared data.
+                    if entries.contains(where: { $0.share_context_id != nil }) {
+                        adopt(entries: entries.filter { $0.share_context_id == nil },
+                              membership: membership, persist: false)
+                    }
+                    refreshFailed = true
+                }
+                return
             }
         }
     }
@@ -223,6 +235,10 @@ final class SearchCorpusStore: ObservableObject {
     func finishDeletion(id: UUID) {
         deleting.remove(id)
         markStale()
+        if deleting.isEmpty, resumeAfterDeletion {
+            resumeAfterDeletion = false
+            Task { await refreshIfNeeded() }
+        }
     }
 
     func invalidateSharedThread(_ rootID: UUID) -> [Entry] {

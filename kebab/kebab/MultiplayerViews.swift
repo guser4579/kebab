@@ -12,7 +12,7 @@ struct MultiplayerShareView: View {
     @EnvironmentObject private var notices: TransientNoticeCenter
 
     var body: some View {
-        EntryPartialSheet(title: "Share entry", onDismiss: onDismiss) {
+        EntryPartialSheet(title: enteringEmail ? "Share by email" : nil, onDismiss: onDismiss) {
             VStack(spacing: 0) {
                 if enteringEmail {
                     TextField("Recipient’s email", text: $email,

@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Entry/comment action sheet in the app's standard contextual-sheet
-/// language (matching the Collections sheet): centered title, flat
-/// rows with leading icons, and the destructive action
+/// language: flat rows with leading icons and the destructive action
 /// as a small centered pill rather than another row.
 struct EntryActionSheetView: View {
 
@@ -30,7 +29,7 @@ struct EntryActionSheetView: View {
     }
 
     var body: some View {
-        EntryPartialSheet(title: isComment ? "Comment actions" : "Entry actions", onDismiss: onDismiss) {
+        EntryPartialSheet(onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 0) {
                 if canEdit && !entry.isTombstone {
                     actionRow(

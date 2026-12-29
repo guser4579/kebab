@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum BottomEdgeSurface {
-    static var gutter: CGFloat { Style.Layout.partialSheetGutter }
+    static let gutter = Style.Spacing.x2
 
     static var fixedContainerShape: ConcentricRectangle {
         let corner = Edge.Corner.Style.fixed(Style.Layout.bottomContainerCornerRadius)
@@ -57,7 +57,7 @@ final class PartialSheetPresenter {
     func dismiss(_ id: UUID, after completion: (() -> Void)? = nil) {
         guard let current, current.id == id, isVisible else { return }
         resignKeyboard()
-        withAnimation(reduceMotion ? nil : Style.Animation.sheet, completionCriteria: .removed) {
+        withAnimation(reduceMotion ? Style.Animation.sheetReduced : Style.Animation.sheet, completionCriteria: .removed) {
             isVisible = false
         } completion: { [weak self] in
             guard let self, self.current?.id == id else { return }
@@ -84,7 +84,7 @@ final class PartialSheetPresenter {
 
     private func show(_ request: Request) {
         resignKeyboard()
-        withAnimation(reduceMotion ? nil : Style.Animation.sheet) {
+        withAnimation(reduceMotion ? Style.Animation.sheetReduced : Style.Animation.sheet) {
             current = request
             isVisible = true
         }
@@ -108,6 +108,7 @@ private struct PartialSheetHost: ViewModifier {
     let presenter: PartialSheetPresenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var notices: TransientNoticeCenter
+    @State private var displayEdge = SheetDisplayEdge()
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
@@ -124,14 +125,14 @@ private struct PartialSheetHost: ViewModifier {
                         .ignoresSafeArea()
                         .onTapGesture { presenter.dismissCurrent() }
                         .accessibilityHidden(true)
-                        .transition(reduceMotion ? .identity : .opacity)
+                        .transition(.opacity)
                     presenter.content()
                         .overlay(alignment: .top) {
                             toast
                                 .alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
                         }
                         .accessibilityAction(.escape) { presenter.dismissCurrent() }
-                        .transition(reduceMotion ? .identity : .move(edge: .bottom))
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
@@ -142,7 +143,14 @@ private struct PartialSheetHost: ViewModifier {
                 toast.padding(.bottom, 96)
             }
         }
+        .background {
+            SheetEdgeProbe { displayEdge = $0 }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
         .environment(\.partialSheets, presenter)
+        .environment(\.sheetDisplayEdge, displayEdge)
         .onChange(of: reduceMotion, initial: true) { _, enabled in
             presenter.reduceMotion = enabled
         }
@@ -157,31 +165,79 @@ private struct PartialSheetHost: ViewModifier {
     }
 }
 
+private struct SheetDisplayEdge: Equatable {
+    var left: CGFloat = 0
+    var right: CGFloat = 0
+    var safeArea: CGFloat = 0
+}
+
+/// Resolves the physical window corners independently of the keyboard and
+/// the moving sheet using UIKit's own concentric corner configuration.
+private struct SheetEdgeProbe: UIViewRepresentable {
+    let onResolve: (SheetDisplayEdge) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.cornerConfiguration = .uniformCorners(radius: .containerConcentric(minimum: 0))
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.onResolve = onResolve
+    }
+
+    final class Probe: UIView {
+        var onResolve: ((SheetDisplayEdge) -> Void)?
+        private var lastEdge: SheetDisplayEdge?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let window, !bounds.isEmpty else { return }
+            let edge = SheetDisplayEdge(left: effectiveRadius(corner: .bottomLeft),
+                                        right: effectiveRadius(corner: .bottomRight),
+                                        safeArea: window.safeAreaInsets.bottom)
+            guard edge != lastEdge else { return }
+            lastEdge = edge
+            DispatchQueue.main.async { [weak self] in
+                guard let self, lastEdge == edge else { return }
+                onResolve?(edge)
+            }
+        }
+    }
+}
+
 private struct PartialSheetChrome: ViewModifier {
     let onDismiss: () -> Void
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.sheetDisplayEdge) private var displayEdge
 
     func body(content: Content) -> some View {
-        let contour = RoundedRectangle(cornerRadius: Style.Layout.partialSheetCornerRadius, style: .continuous)
-        PixelAlignedSheetLayout(scale: displayScale) { content }
-            .background {
-                if reduceTransparency {
-                    contour.fill(Style.Color.elevatedSurface)
-                } else {
-                    contour.fill(.regularMaterial)
-                    contour.fill(Style.Color.elevatedSurface.opacity(0.72))
-                }
-            }
-            .overlay {
-                contour.strokeBorder(Style.Color.sheetBorder, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .clipShape(contour)
-            .shadow(color: .black.opacity(0.14), radius: 14, y: 4)
-            .draggableSheet(onDismiss: onDismiss)
-            .padding(.horizontal, BottomEdgeSurface.gutter)
-            .padding(.bottom, BottomEdgeSurface.gutter)
+        let contour = contour(bleed: 0)
+        let bleed = Style.Spacing.x2
+        PixelAlignedSheetLayout(scale: displayScale) {
+            content.padding(.bottom, max(0, displayEdge.safeArea + 8 - EntryPartialSheetMetrics.bottomInset))
+        }
+        .background {
+            // Sample the same Plus glass inside its optical rim. Extend the
+            // backing out of bounds and clip to the panel's actual silhouette.
+            Color.clear
+                .kebabGlass(in: self.contour(bleed: bleed))
+                .glassEffectTransition(.identity)
+                .padding(-bleed)
+                .allowsHitTesting(false)
+        }
+        .clipShape(contour)
+        .contentShape(contour)
+        .draggableSheet(onDismiss: onDismiss)
+    }
+
+    private func contour(bleed: CGFloat) -> UnevenRoundedRectangle {
+        let upper = Style.Layout.partialSheetTopRadius + bleed
+        return UnevenRoundedRectangle(topLeadingRadius: upper,
+                                      bottomLeadingRadius: displayEdge.left + bleed,
+                                      bottomTrailingRadius: displayEdge.right + bleed,
+                                      topTrailingRadius: upper, style: .continuous)
     }
 }
 
@@ -203,6 +259,7 @@ private struct PixelAlignedSheetLayout: Layout {
 
 extension EnvironmentValues {
     @Entry var partialSheets: PartialSheetPresenter?
+    @Entry fileprivate var sheetDisplayEdge = SheetDisplayEdge()
 }
 
 extension View {

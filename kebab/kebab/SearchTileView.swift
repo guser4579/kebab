@@ -43,8 +43,7 @@ struct SearchTileView: View {
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(tile.title)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("search-tile-\(tile.id)")
     }
 }

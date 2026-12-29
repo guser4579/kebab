@@ -297,6 +297,18 @@ struct SearchLensesTests {
         #expect(pair.allSatisfy { !$0.members.isEmpty })
     }
 
+    @Test("Core Explore destinations survive an empty corpus")
+    func coreExploreDestinations() {
+        let empty = SearchLenses.shortcuts(from: [])
+        #expect(empty.map(\.id) == ["random", "lists", "resurfaced", "photos", "recentActivity"])
+        #expect(empty.allSatisfy { $0.members.isEmpty })
+
+        let root = Self.root("- [ ] Review", created: Self.daysAgo(1))
+        let populated = SearchLenses.shortcuts(from: Self.tiles([root]))
+        #expect(Self.tile("lists", in: populated)?.entryIds == [root.id])
+        #expect(populated.map(\.id) == empty.map(\.id))
+    }
+
     @Test("Tiles keep display order")
     func displayOrder() {
         let entries = [

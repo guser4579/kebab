@@ -236,6 +236,7 @@ struct PostedRichBody<Content: View>: View {
     @ViewBuilder let render: ([Markup.Block]) -> Content
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var locallyExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var expanded: Bool { alwaysExpanded || (feedExpansion?.isExpanded ?? locallyExpanded) }
     @State private var fullHeight: CGFloat = 0
     @State private var previewHeight: CGFloat = 0
@@ -291,9 +292,7 @@ struct PostedRichBody<Content: View>: View {
                 }
             if !alwaysExpanded && ((!expanded && overflows) || (expanded && feedExpansion == nil)) {
                 Button(expanded ? "Show less" : "Show more") {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
+                    withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceMotion)) {
                         if let feedExpansion { feedExpansion.expand() }
                         else { locallyExpanded.toggle() }
                     }

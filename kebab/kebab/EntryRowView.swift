@@ -38,6 +38,7 @@ struct EntryRowView: View {
     /// renders quietly in the bottom-right metadata area. Collection scopes
     /// already carry that context and pass false.
     var showsCollectionProvenance: Bool = false
+    var opensFromSearch = false
 
     // Feed-only long-body collapsing (~8 rendered lines). Expansion is
     // ephemeral by design: @State dies with the row, so a genuine feed
@@ -110,9 +111,8 @@ struct EntryRowView: View {
         ZStack(alignment: .leading) {
             // Pending entries have no server thread yet — no detail navigation.
             if let feedViewModel = feedViewModel, !entry.isPending {
-                NavigationLink(destination: EntryDetailView(
-                    entry: entry,
-                    feedViewModel: feedViewModel,
+                NavigationLink(destination: EntryRootDestination(
+                    entry: entry, feedViewModel: feedViewModel, opensFromSearch: opensFromSearch,
                     onRemoveFromCollection: onRemoveFromCollection
                 )) {
                     Color.clear
@@ -330,15 +330,12 @@ struct EntryRowView: View {
         isCollapseCandidate && fullBodyHeight > cappedBodyHeight + 1
     }
 
-    /// Quiet inline toggle below the body. Expansion and collapse are
-    /// deliberately instant — no height, opacity, or row-movement animation.
+    /// Animate the layout beneath this row while keeping the feed offset fixed.
     @ViewBuilder
     private var bodyToggle: some View {
         if !isBodyExpanded && bodyOverflowsCollapse || isBodyExpanded && feedExpansion == nil {
             Button {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
+                withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceMotion)) {
                     if let feedExpansion { feedExpansion.expand() }
                     else { locallyExpanded.toggle() }
                 }
@@ -351,6 +348,7 @@ struct EntryRowView: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 2)
+            .transition(.opacity)
         }
     }
 
@@ -380,7 +378,8 @@ struct EntryRowView: View {
             commentCount: entry.comment_count ?? 0,
             showResurface: showResurface,
             onResultActivated: onResultActivated,
-            onResurfaceTapped: onResurfaceTapped
+            onResurfaceTapped: onResurfaceTapped,
+            opensFromSearch: opensFromSearch
         )
     }
 }

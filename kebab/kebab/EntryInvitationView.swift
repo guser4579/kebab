@@ -20,10 +20,7 @@ struct EntryInvitationView: View {
 
     var body: some View {
         EntryPartialSheet(title: "Invitation", onDismiss: deferInvitation) {
-            ViewThatFits(in: .vertical) {
-                sheetContent.fixedSize(horizontal: false, vertical: true)
-                ScrollView { sheetContent }.scrollBounceBehavior(.basedOnSize)
-            }
+            sheetContent
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

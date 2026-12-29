@@ -36,14 +36,15 @@ private struct DraggableSheetModifier: ViewModifier {
                     startedInHeader = (frame.minY...frame.minY + 72).contains(value.startLocation.y)
                 }
                 guard !isDismissing, startedInHeader == true,
-                      value.translation.height > abs(value.translation.width) else { return }
-                dragOffset = value.translation.height
+                      dragOffset > 0 || value.translation.height > abs(value.translation.width) else { return }
+                dragOffset = max(0, value.translation.height)
             }
             .onEnded { value in
                 guard !isDismissing, startedInHeader == true else { return }
                 let threshold = max(74, min(frame.height * 0.25, 120))
-                if value.translation.height > threshold ||
-                    value.predictedEndTranslation.height > threshold * 1.8 {
+                let travelingBack = value.predictedEndTranslation.height < value.translation.height - 24
+                if !travelingBack && (dragOffset > threshold ||
+                    (dragOffset > 10 && value.predictedEndTranslation.height > threshold * 1.6)) {
                     isDismissing = true
                     onDismiss()
                 }

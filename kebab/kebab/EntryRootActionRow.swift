@@ -50,6 +50,7 @@ struct EntryRootActionRow: View {
     var onResultActivated: (() -> Void)?
     var onResurfaceTapped: (() -> Void)?
     var onCommentTapped: (() -> Void)?
+    var opensFromSearch = false
 
     @State private var isResurfacing = false
     @Environment(\.showEntryShare) private var showEntryShare
@@ -99,7 +100,9 @@ struct EntryRootActionRow: View {
             .commentAction(count: commentCount, label: "Add comment")
             .disabled(entry.isTombstone)
         } else if let feedViewModel {
-            NavigationLink(destination: EntryDetailView(entry: entry, feedViewModel: feedViewModel)) {
+            NavigationLink(destination: EntryRootDestination(
+                entry: entry, feedViewModel: feedViewModel, opensFromSearch: opensFromSearch
+            )) {
                 EntryActionGlyph(icon: "message-circle", count: commentCount)
             }
             .commentAction(count: commentCount, label: "Open entry")
@@ -111,6 +114,21 @@ struct EntryRootActionRow: View {
                 EntryActionGlyph(icon: "message-circle", count: commentCount)
             }
             .commentAction(count: commentCount, label: "Open entry")
+        }
+    }
+}
+
+struct EntryRootDestination: View {
+    let entry: Entry
+    let feedViewModel: FeedViewModel
+    let opensFromSearch: Bool
+    var onRemoveFromCollection: (() async -> Void)?
+
+    var body: some View {
+        if opensFromSearch {
+            SearchEntryDestination(entry: entry, rootID: entry.id, feedViewModel: feedViewModel)
+        } else {
+            EntryDetailView(entry: entry, feedViewModel: feedViewModel, onRemoveFromCollection: onRemoveFromCollection)
         }
     }
 }

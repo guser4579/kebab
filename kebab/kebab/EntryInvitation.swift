@@ -131,9 +131,30 @@ extension MultiplayerRepository {
     }
 
     func createInvitation(entryID: UUID, operation: InvitationOperation) async throws -> Date {
-        try await supabase.rpc("multiplayer_create_invitation_114", params: CreateInvitation(
+        let request = CreateInvitation(
             p_entry_id: entryID, p_opaque_token: operation.token, p_mutation_id: operation.mutationID
-        )).execute().value
+        )
+        guard let owner = supabase.auth.currentSession?.user.id else { throw CancellationError() }
+        do {
+            return try await supabase.rpc("multiplayer_create_invitation_114", params: request).execute().value
+        } catch let format as PostgrestError where format.code == "K1181" {
+            let copies: [InvitationImageCopy] = try await supabase.rpc(
+                "multiplayer_invitation_image_copies_119", params: ["p_entry_id": entryID]
+            ).execute().value
+            guard !copies.isEmpty else { throw format }
+            for copy in copies {
+                guard supabase.auth.currentSession?.user.id == owner else { throw CancellationError() }
+                do {
+                    try await supabase.storage.from(AttachmentStorage.imagesBucket)
+                        .copy(from: copy.source_key, to: copy.private_key,
+                              options: DestinationOptions(destinationBucket: AttachmentStorage.filesBucket))
+                } catch where AttachmentStorage.isDuplicateUpload(error) {
+                    // The RPC verifies the existing copy before binding it.
+                }
+            }
+            guard supabase.auth.currentSession?.user.id == owner else { throw CancellationError() }
+            return try await supabase.rpc("multiplayer_create_invitation_media_119", params: request).execute().value
+        }
     }
 
     func previewInvitation(_ proof: InvitationProof) async throws -> InvitationPreview {
@@ -172,6 +193,11 @@ extension MultiplayerRepository {
         let p_opaque_token: String
         let p_mutation_id: UUID
         let invitation = 114
+    }
+
+    private nonisolated struct InvitationImageCopy: Decodable, Sendable {
+        let source_key: String
+        let private_key: String
     }
 
     private nonisolated struct CreateInvitation: Encodable {

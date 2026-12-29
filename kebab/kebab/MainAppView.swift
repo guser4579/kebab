@@ -538,13 +538,19 @@ struct MainAppView: View {
         }
     }
 
+    @State private var expandedComposerHeight: CGFloat = 0
+
+    private var hasExpandedFeedEntry: Bool {
+        expandedFeedEntries[FeedScope(filter: feedViewModel.activeCollectionFilter)] != nil
+    }
+
     @ViewBuilder private var collapseEntryPill: some View {
-        let scope = FeedScope(filter: feedViewModel.activeCollectionFilter)
-        if expandedFeedEntries[scope] != nil {
+        if hasExpandedFeedEntry {
             Button {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { expandedFeedEntries[scope] = nil }
+                let scope = FeedScope(filter: feedViewModel.activeCollectionFilter)
+                withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)) {
+                    expandedFeedEntries[scope] = nil
+                }
             } label: {
                 Label("Show less", systemImage: "chevron.up")
                     .font(Style.Typography.meta())
@@ -557,6 +563,7 @@ struct MainAppView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("collapse-expanded-entry")
+            .transition(.opacity)
         }
     }
 
@@ -748,11 +755,12 @@ struct MainAppView: View {
                     .frame(maxWidth: .infinity)
                     .background(Style.Color.background)
                     .foregroundColor(Style.Color.primaryText)
-                    // Constant reserve for the floating composer. This is the
-                    // feed's ONLY bottom inset: it never changes with composer
-                    // state, the quick-action strip, or the keyboard, so the
-                    // feed's scroll geometry is a stable physical surface.
-                    .safeAreaPadding(.bottom, Style.Layout.feedBottomReserve)
+                    .safeAreaPadding(.bottom, hasExpandedFeedEntry ? 0 : Style.Layout.feedBottomReserve)
+                    .clipped()
+                    // The collapse control sits outside the readable viewport.
+                    // A bottom-only reserve leaves the visible row origin intact.
+                    .padding(.bottom, hasExpandedFeedEntry
+                             ? max(Style.Layout.feedBottomReserve + 44, expandedComposerHeight) + Style.Spacing.base : 0)
                     .task(id: authViewModel.currentUserId) {
                         composerFiles.configure(owner: authViewModel.currentUserId)
                         composerSelection.configureAttachments(owner: authViewModel.currentUserId)
@@ -938,10 +946,8 @@ struct MainAppView: View {
                     )
                 )
                 // Composer layer: a keyboard-avoiding ZStack sibling, NOT a
-                // safeAreaInset. The pill and every composer state change
-                // (focus, growth, clearing on send) float over the feed
-                // without touching its scroll insets; only this layer rides
-                // the keyboard.
+                // safeAreaInset. Only this layer rides the keyboard. The
+                // expanded feed reserves space for the collapse control.
                 VStack(spacing: 0) {
                     collapseEntryPill
 
@@ -962,6 +968,11 @@ struct MainAppView: View {
                             selection: composerSelection,
                             onOpenRichText: { openComposer(focused: $0) }
                         )
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)) {
+                        expandedComposerHeight = height
                     }
                 }
                 // No opaque fill: the chips and glass composer float over

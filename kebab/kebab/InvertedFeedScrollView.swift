@@ -13,7 +13,7 @@ import SwiftUI
 ///     the newest item (exact — the origin side is always materialized)
 ///   - `onApproachHistoryEnd`: the user is nearing the oldest loaded item;
 ///     fire the next page prefetch
-///   - `scrollToLiveEdgeSignal`: bump to smoothly return to the newest item
+///   - `scrollToLiveEdgeSignal`: bump to return to the newest item
 struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID == UUID {
 
     let items: [Item]                       // newest first
@@ -30,8 +30,6 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     /// Screens of remaining history below which the next page is prefetched.
     var prefetchScreens: CGFloat = 2.5
     @Binding var scrollToLiveEdgeSignal: Int
-    var expandedEntryID: UUID?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     var onLiveEdgeChange: ((Bool) -> Void)? = nil
     var historyDistance: CGFloat
@@ -84,16 +82,13 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
             }
             .onChange(of: scrollToLiveEdgeSignal) { _, _ in
                 if isAtLiveEdge { onLiveEdgeChange?(true) }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
-                    proxy.scrollTo(FeedAnchor.newest, anchor: .top)
-                }
-            }
-            .onChange(of: expandedEntryID) { previous, current in
-                guard let anchor = current ?? previous,
-                      items.contains(where: { $0.id == anchor }) else { return }
+                // Resolve the permanent edge in one layout. Animating this
+                // transaction also animates a lazy stack's new height estimates.
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { proxy.scrollTo(anchor, anchor: .top) }
+                withTransaction(transaction) {
+                    proxy.scrollTo(FeedAnchor.newest, anchor: .top)
+                }
             }
         }
     }

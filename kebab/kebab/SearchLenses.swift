@@ -186,6 +186,20 @@ nonisolated enum SearchLenses {
         return assignColors(tiles.filter { !$0.members.isEmpty })
     }
 
+    /// Core destinations remain available while the corpus loads and for an empty journal.
+    static func shortcuts(from tiles: [SearchTile]) -> [SearchTile] {
+        let core: [SearchTile] = [
+            SearchTile(id: "random", title: "Random", icon: "dices", behavior: .random, members: [], fixedColor: .violet),
+            listTile("lists", "Lists", "tick-02", [], color: .green),
+            listTile("resurfaced", "Resurfaced", "refresh-04", [], color: .amber),
+            listTile("photos", "Photos", "image-03", [], color: .lemon),
+            listTile("recentActivity", "Recent activity", "clock-01", [], color: .sky)
+        ]
+        let ids = Set(core.map(\.id))
+        let first = core.map { shortcut in tiles.first { $0.id == shortcut.id } ?? shortcut }
+        return assignColors(first + tiles.filter { !ids.contains($0.id) })
+    }
+
     // MARK: Colour
 
     /// Tiles with a fixed colour keep it — the ten v1 tiles all differ, so

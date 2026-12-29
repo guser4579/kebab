@@ -52,7 +52,7 @@ struct CollectionsSheetView: View {
 
 
     var body: some View {
-        EntryPartialSheet(title: (context.managed?.name ?? "").collectionDisplayName, onDismiss: onDismiss) {
+        EntryPartialSheet(onDismiss: onDismiss) {
             VStack(alignment: .leading, spacing: 0) {
                 if case .parent = context {
                     newSubRow

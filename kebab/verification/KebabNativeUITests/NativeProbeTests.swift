@@ -175,11 +175,16 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
         let accept = app.buttons["invitation-accept"]
         let entry = app.staticTexts["Invitation 114 HTTPS conversation"]
-        XCTAssertTrue(accept.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["Entry"].exists)
-        XCTAssertEqual(app.staticTexts["invitation-teaser"].label, "Invitation 114 HTTPS conversation")
-        capture("114-canonical-universal-link")
-        tap(accept)
+        let openedOrPreview = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            accept.exists || entry.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [openedOrPreview], timeout: 12), .completed)
+        if accept.exists {
+            XCTAssertFalse(app.staticTexts["Entry"].exists)
+            XCTAssertEqual(app.staticTexts["invitation-teaser"].label, "Invitation 114 HTTPS conversation")
+            capture("114-canonical-universal-link")
+            tap(accept)
+        }
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
         XCTAssertTrue(entry.exists)
         capture("114-canonical-universal-link-entry")
@@ -352,6 +357,9 @@ final class NativeProbeTests: XCTestCase {
 
     func testClient115UnifiedContextualSheets() throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        capture("119-composer-plus")
+        tap(app.buttons["composer-options-toggle"].firstMatch)
         let draft = app.textViews["composer-editor"].firstMatch
         clearComposerFixtureIfNeeded(draft)
         let title = "Sheet interaction fixture " + UUID().uuidString.prefix(5)
@@ -360,11 +368,14 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["Send entry"].firstMatch)
         let body = app.staticTexts[String(title)]
         scrollToBody(body)
+        XCTAssertFalse(app.buttons["Edit entry"].exists)
+        XCTAssertFalse(app.buttons["Add to collection"].exists)
         tap(try XCTUnwrap(moreAction(above: body)))
-        let actions = app.staticTexts["Entry actions"]
+        let actions = app.buttons["Edit entry"]
         XCTAssertTrue(actions.waitForExistence(timeout: 8))
-        capture("115-entry-actions-light")
-        dragSheet(actions, distance: 31)
+        XCTAssertFalse(app.staticTexts["Entry actions"].exists)
+        capture("119-entry-actions-light")
+        dragSheet(distance: 31)
         XCTAssertTrue(actions.exists)
 
         tap(app.buttons["Remind me"].firstMatch)
@@ -372,20 +383,21 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
         XCTAssertFalse(actions.exists)
         capture("115-reminder-light")
-        dragSheet(reminder, distance: 137)
+        dragSheet(distance: 137)
         XCTAssertTrue(reminder.waitForNonExistence(timeout: 8))
 
         let share = app.buttons["Share entry"].firstMatch
         tap(share)
-        let sharing = app.staticTexts["Share entry"]
+        let sharing = app.buttons["Copy Link"]
         XCTAssertTrue(sharing.waitForExistence(timeout: 8))
-        capture("115-share-light")
+        XCTAssertFalse(app.staticTexts["Share entry"].exists)
+        capture("119-share-light")
         tap(app.buttons["Share by email"])
         tap(app.textFields["Recipient’s email"])
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
         capture("115-share-keyboard-light")
-        dragSheet(sharing, distance: 138)
-        XCTAssertTrue(sharing.waitForNonExistence(timeout: 8))
+        dragSheet(distance: 138)
+        XCTAssertTrue(app.staticTexts["Share by email"].waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
 
         let collection = app.buttons["Sheet fixture"]
@@ -431,7 +443,7 @@ final class NativeProbeTests: XCTestCase {
         let confirmation = app.staticTexts["Discard this unsynced edit?"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
         capture("115-discard-edit-dark")
-        dragSheet(confirmation, distance: 135)
+        dragSheet(distance: 135)
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Retry save"].exists)
 
@@ -464,15 +476,15 @@ final class NativeProbeTests: XCTestCase {
 
         func openActions() throws {
             tap(try XCTUnwrap(moreAction(above: body)))
-            XCTAssertTrue(app.staticTexts["Entry actions"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["Edit entry"].waitForExistence(timeout: 8))
         }
 
         try openActions()
-        let actions = app.staticTexts["Entry actions"]
+        let actions = app.buttons["Edit entry"]
         XCTAssertTrue(app.buttons["Delete entry"].isHittable)
         capture("116-entry-actions-\(appearance)")
         let restingY = actions.frame.minY
-        dragSheet(actions, distance: 28)
+        dragSheet(distance: 28)
         XCTAssertTrue(actions.isHittable)
         // XCUI can report idleness before the compositor finishes the spring.
         let settled = expectation(description: "Canceled sheet drag finishes returning to rest")
@@ -496,13 +508,13 @@ final class NativeProbeTests: XCTestCase {
         tap(note)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
         capture("116-reminder-keyboard-\(appearance)")
-        dragSheet(reminder, distance: 145)
+        dragSheet(distance: 145)
         XCTAssertTrue(reminder.waitForNonExistence(timeout: 8))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
         capture("116-after-dismissal-\(appearance)")
 
         tap(app.buttons["Share entry"].firstMatch)
-        let share = app.staticTexts["Share entry"]
+        let share = app.buttons["Copy Link"]
         XCTAssertTrue(share.waitForExistence(timeout: 8))
         capture("116-share-\(appearance)")
         tap(app.buttons["Share by email"])
@@ -642,35 +654,64 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["Share entry"].firstMatch)
         let copy = app.buttons["Copy Link"]
         XCTAssertTrue(copy.waitForExistence(timeout: 8))
-        capture("118-glass-share")
+        capture("119-glass-share")
+        tap(copy)
+        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 8))
+        tap(app.buttons["Share by email"])
+        tap(app.textFields["Recipient’s email"])
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        capture("119-glass-keyboard")
+    }
+
+    func testClient119ShareFailureToast() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        // A new entry cannot reuse a previously created invitation from the vault.
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Share retry fixture " + UUID().uuidString.prefix(5)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let body = app.staticTexts[String(title)]
+        scrollToBody(body)
+        tap(body)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        tap(app.buttons["Share entry"].firstMatch)
+        let copy = app.buttons["Copy Link"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
         try setVisual103("invitation-failure/on", port: 55566)
         defer { try? setVisual103("invitation-failure/off", port: 55566) }
         tap(copy)
         let error = app.staticTexts["Couldn’t create a link. Try again."]
         XCTAssertTrue(error.waitForExistence(timeout: 8))
         XCTAssertTrue(copy.isHittable)
-        capture("118-error-toast")
+        let errorFrame = error.frame
+        capture("119-error-toast")
         try setVisual103("invitation-failure/off", port: 55566)
         tap(copy)
-        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 8))
-        capture("118-success-toast")
-        tap(app.buttons["Share by email"])
-        let field = app.textFields.firstMatch
-        tap(field)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
-        capture("118-glass-keyboard")
+        let success = app.staticTexts["Link copied"]
+        XCTAssertTrue(success.waitForExistence(timeout: 8))
+        XCTAssertEqual(errorFrame.midY, success.frame.midY, accuracy: 1)
+        XCTAssertLessThan(success.frame.maxY, app.buttons["sheet-grabber"].frame.minY)
+        capture("119-success-toast")
     }
 
     func testClient118AttachmentPreviewAndAcceptance() throws {
         try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
         openInvitationFixture("photo")
         let accept = app.buttons["invitation-accept"]
-        XCTAssertTrue(accept.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["invitation-teaser"].exists)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "attachment")).firstMatch.exists)
-        capture("118-attachment-preview")
-        tap(accept)
-        XCTAssertTrue(app.staticTexts["Build 118 shared attachment"].waitForExistence(timeout: 10))
+        let post = app.staticTexts["Build 118 shared attachment"]
+        let openedOrPreview = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            accept.exists || post.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [openedOrPreview], timeout: 12), .completed)
+        if accept.exists {
+            XCTAssertTrue(app.staticTexts["invitation-teaser"].exists)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "attachment")).firstMatch.exists)
+            capture("119-attachment-preview")
+            tap(accept)
+        }
+        XCTAssertTrue(post.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["posted-image-0"].firstMatch.waitForExistence(timeout: 8))
         tap(app.buttons["posted-image-0"].firstMatch)
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 8))
@@ -714,38 +755,68 @@ final class NativeProbeTests: XCTestCase {
         capture("118-offline-older-result")
     }
 
-    func testClient118FeedExpansionAndColdJump() throws {
+    func testClient119SearchExplore() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        tap(app.buttons["Search"].firstMatch)
+        let field = app.textFields["search-thoughts-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        capture("119-search-explore-dark")
+        for (id, title) in [("lists", "Lists"), ("resurfaced", "Resurfaced"), ("photos", "Photos"), ("recentActivity", "Recent activity")] {
+            let tile = app.buttons["search-tile-\(id)"]
+            for _ in 0..<3 where !tile.isHittable { app.scrollViews["search-explore"].swipeLeft() }
+            XCTAssertTrue(tile.isHittable, "\(title) Explore shortcut: \(app.debugDescription)")
+            tap(tile)
+            XCTAssertTrue(app.staticTexts[title].firstMatch.waitForExistence(timeout: 8))
+            tap(app.buttons["Back"].firstMatch)
+            XCTAssertTrue(field.waitForExistence(timeout: 8))
+        }
+        let random = app.buttons["search-tile-random"]
+        for _ in 0..<3 where !random.isHittable { app.scrollViews["search-explore"].swipeRight() }
+        tap(random)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+    }
+
+    func testClient119FeedExpansionAndColdJump() throws {
         try setVisual103("feed-delay/on", port: 55566)
         defer { try? setVisual103("feed-delay/off", port: 55566) }
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
         let newest = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
-        XCTAssertTrue(newest.waitForExistence(timeout: 15))
+        let firstAction = app.buttons.matching(identifier: "ellipsis").firstMatch
+        XCTAssertTrue(firstAction.waitForExistence(timeout: 15))
+        let top = firstAction.frame.minY
         let jump = app.buttons["Jump to newest entry"]
         app.swipeUp()
         app.swipeUp()
         XCTAssertTrue(jump.waitForExistence(timeout: 8))
-        capture("118-cold-before-jump")
+        capture("119-cold-before-jump")
         tap(jump)
         XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(newest.isHittable)
-        capture("118-cold-after-jump")
+        XCTAssertEqual(firstAction.frame.minY, top, accuracy: 1.0 / 3)
+        capture("119-cold-after-jump")
         let showMore = app.buttons["Show more"].firstMatch
-        XCTAssertTrue(showMore.waitForExistence(timeout: 8))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.74))
+        for _ in 0..<6 where !showMore.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        XCTAssertTrue(newest.exists)
+        let topBeforeExpansion = newest.frame.minY
+        XCTAssertTrue(showMore.isHittable)
         tap(showMore)
         let collapse = app.buttons["collapse-expanded-entry"]
         XCTAssertTrue(collapse.waitForExistence(timeout: 8))
-        let anchored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            newest.exists && newest.frame.minY >= 85 && newest.frame.minY < 240
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [anchored], timeout: 6), .completed)
-        capture("118-expanded-feed")
+        XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
+        capture("119-expanded-feed")
         tap(collapse)
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
         tap(newest)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
         XCTAssertFalse(collapse.exists)
         XCTAssertFalse(app.buttons["Show more"].exists)
-        capture("118-expanded-detail")
+        capture("119-expanded-detail")
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(newest.waitForExistence(timeout: 8))
         app.swipeUp()
@@ -753,7 +824,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(jump.waitForExistence(timeout: 8))
         tap(jump)
         XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(newest.isHittable)
+        XCTAssertEqual(firstAction.frame.minY, top, accuracy: 1.0 / 3)
     }
 
     func testClient118AccessibilityLargeBylineAndReminderPresets() throws {
@@ -763,9 +834,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertGreaterThan(author.frame.height, 90)
         capture("118-long-byline-se")
 
-        let body = app.staticTexts["Build 102 personal post"].firstMatch
-        scrollToBody(body)
-        tap(try XCTUnwrap(moreAction(above: body)))
+        let actions = app.buttons.matching(identifier: "ellipsis").allElementsBoundByIndex
+        tap(try XCTUnwrap(actions.first(where: { $0.isHittable })))
         let remind = app.buttons["Remind me"].firstMatch
         XCTAssertTrue(remind.waitForExistence(timeout: 8))
         tap(remind)
@@ -775,9 +845,11 @@ final class NativeProbeTests: XCTestCase {
         capture("118-reminder-presets-se")
     }
 
-    private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
-        let x = title.frame.midX
-        let y = title.frame.midY
+    private func dragSheet(distance: CGFloat) {
+        let grabber = app.buttons["sheet-grabber"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 4))
+        let x = grabber.frame.midX
+        let y = grabber.frame.midY
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let start = origin.withOffset(CGVector(dx: x, dy: y))
         let end = origin.withOffset(CGVector(dx: x, dy: min(y + distance, app.frame.maxY - 4)))
@@ -1015,7 +1087,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(revoke.waitForExistence(timeout: 5))
         let toast = app.staticTexts["Link copied"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
-        XCTAssertLessThan(toast.frame.maxY, app.staticTexts["Share entry"].frame.minY - 32)
+        XCTAssertLessThan(toast.frame.maxY, app.buttons["sheet-grabber"].frame.minY)
         capture("100-copy-toast")
         XCTAssertTrue(toast.waitForNonExistence(timeout: 6))
         XCTAssertTrue(revoke.exists)

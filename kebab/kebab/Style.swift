@@ -53,7 +53,6 @@ enum Style {
         static let disabledBackground = dynamic(light: "E5E2DA", dark: "30302E")
         static let disabledForeground = dynamic(light: "625F58", dark: "ADA9A0")
         static let sheetScrim = SwiftUI.Color.black.opacity(0.26)
-        static let sheetBorder = dynamic(light: "DCD9D3", dark: "41413F")
         static let errorBackground = dynamic(light: "F8E5E7", dark: "3A2227")
         static let errorForeground = dynamic(light: "A42039", dark: "FF9DA9")
         static let mediaControlBackground = SwiftUI.Color.black.opacity(0.76)
@@ -310,16 +309,8 @@ enum Style {
         /// 60pt used by the Search and Settings headers.
         static let authHeaderTopOffset: CGFloat = 60
 
-        /// Gutter a partial bottom sheet keeps between itself and the left,
-        /// right, and bottom edges of the screen — the physical edges, not the
-        /// safe area, so the gap reads the same on all three sides. Partial
-        /// sheets are floating objects: the dimmed screen stays visible all
-        /// the way around them. Full-screen flows are a different presentation
-        /// and never inset.
-        ///
-        static let partialSheetGutter: CGFloat = Style.Spacing.x2
-        /// Shared contextual sheet contour, independent of the keyboard.
-        static let partialSheetCornerRadius: CGFloat = 24
+        /// Shared upper contour for contextual sheets. The window supplies the lower radius.
+        static let partialSheetTopRadius: CGFloat = 22
         /// Radius of the top corners of a container *fixed* to the bottom of
         /// a screen rather than presented over it — the menu's feedback
         /// invitation. Deliberately far short of the minimum sheet radius:
@@ -335,7 +326,14 @@ enum Style {
 
     enum Animation {
         static let sheet = SwiftUI.Animation.easeInOut(duration: 0.25)
+        static let sheetReduced = SwiftUI.Animation.easeOut(duration: 0.12)
         static let sheetReturn = SwiftUI.Animation.spring(duration: 0.3, bounce: 0.12)
+
+        static func feedExpansion(reduceMotion: Bool) -> Transaction {
+            var transaction = Transaction(animation: reduceMotion ? nil : .easeInOut(duration: 0.2))
+            transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+            return transaction
+        }
 
         static func fullScreen(reduceMotion: Bool) -> SwiftUI.Animation? {
             reduceMotion ? nil : .easeOut(duration: 0.25)

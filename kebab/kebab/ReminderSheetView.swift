@@ -539,7 +539,7 @@ enum EntryPartialSheetMetrics {
 }
 
 struct EntryPartialSheet<SheetContent: View>: View {
-    let title: String
+    var title: String? = nil
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> SheetContent
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -547,21 +547,30 @@ struct EntryPartialSheet<SheetContent: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetGrabber()
+                .frame(width: 56, height: 32, alignment: .top)
                 .padding(.top, 12)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Dismiss sheet")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onDismiss() }
+                .accessibilityIdentifier("sheet-grabber")
                 .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
+                .padding(.bottom, -12)
 
-            Text(title)
-                .font(Style.Typography.face(16, .medium))
-                .foregroundColor(Style.Color.primaryText)
-                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, typeSize.isAccessibilitySize ? Style.Spacing.x4 : 56)
-                .frame(minHeight: 24)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 20)
-                .accessibilityAddTraits(.isHeader)
+            if let title {
+                Text(title)
+                    .font(Style.Typography.face(16, .medium))
+                    .foregroundColor(Style.Color.primaryText)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, typeSize.isAccessibilitySize ? Style.Spacing.x4 : 56)
+                    .frame(minHeight: 24)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 5)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
             ViewThatFits(in: .vertical) {
                 content().fixedSize(horizontal: false, vertical: true)

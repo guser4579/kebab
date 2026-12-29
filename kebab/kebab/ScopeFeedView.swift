@@ -59,7 +59,6 @@ struct ScopeFeedView: View {
                 InvertedFeedScrollView(
                     items: entries,
                     scrollToLiveEdgeSignal: $scrollToLiveEdgeSignal,
-                    expandedEntryID: expandedEntryID,
                     onLiveEdgeChange: { live in
                         if live {
                             var transaction = Transaction()
