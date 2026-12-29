@@ -41,7 +41,7 @@ link used the existing HTTPS and association host.
 | Check | Result |
 | --- | --- |
 | Complete Debug and Release suites | 303 Debug and 302 Release tests passed across 25 suites in each configuration on the archive source commit. |
-| Native iPhone 17 and iPhone SE | 22 distinct scenarios passed. Coverage included capture and editing, rich text and checklists, media drafts and posted photos, offline relaunch, nested replies and initials fallback, Search, Activity Center, reminders, invitations, and contextual sheets in light and dark appearances, Accessibility Large, and Reduce Motion. |
+| Native iPhone 17 and iPhone SE | 25 distinct scenarios passed. Coverage included capture and editing, rich text and checklists, media drafts and posted photos, offline relaunch, nested replies and initials fallback, Search, Activity Center, reminders, invitations, and contextual sheets in light and dark appearances, Accessibility Large, and Reduce Motion. Long bylines, reminders, and single-photo and multi-photo shared posts were also checked on iPhone SE at Accessibility Large. |
 | Native recovery and navigation | Slow, missing, and failed photos, successful signed retry, accessible Close, visible Activity Retry, repeated Back and interactive edge-swipe, and no stale collection keyboard focus after dismissal. |
 | Pixel verification | Entry Actions, Reminder and Share measured on iPhone 17 in light mode and iPhone SE in dark mode at Accessibility Large. The straight border was one point on every side. Reflected corners differed by at most one physical pixel. The curved-border medians were 3.00 px on iPhone 17 and 1.94 px on iPhone SE. |
 
@@ -50,6 +50,8 @@ link used the existing HTTPS and association host.
 [Accessibility Large reminder](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/116-reminder-keyboard-dark.png) ·
 [Activity edge-swipe sequence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Activity-Back-Sequence.png) ·
 [Reminder drag and keyboard sequence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Sheet-Drag-Sequence.png) ·
+[Long byline and reminder](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Long-Byline-Reminder-SE.png) ·
+[Shared gallery at Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Shared-Gallery-SE.png) ·
 [iPhone 17 pixel audit](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Sheet-Pixels-Light.json) ·
 [iPhone SE pixel audit](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Sheet-Pixels-SE.json).
 
@@ -62,7 +64,8 @@ and instrumented performance remain open. Notification cadence, reactions,
 export, and cross-platform work remain outside this release.
 At Accessibility Large on iPhone SE, the reminder preset rows still
 truncate some labels and dates. The optional note field still uses the
-system's faint placeholder.
+system's faint placeholder. Long bylines can truncate visually after
+two lines while retaining the complete name in their accessibility label.
 
 ### Signed archive and TestFlight
 
