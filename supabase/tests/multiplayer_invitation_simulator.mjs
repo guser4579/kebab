@@ -103,6 +103,16 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
+    let editorUpdate;
+    if (extendedActivity && pathname === "/rest/v1/rpc/kebab_editor_update_107") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      editorUpdate = Buffer.concat(chunks);
+      if (JSON.parse(editorUpdate).p_content?.includes("Conflict fixture, Build 115")) {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ code: "PT409", message: "Fixture revision conflict" }));
+      }
+    }
     if (extendedActivity && pathname === "/rest/v1/rpc/get_my_collections" && req.headers.authorization) {
       // The local schema's stub lacks the two computed production fields.
       const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
@@ -127,7 +137,8 @@ const server = createServer(async (req, res) => {
       upstreamResponse.pipe(res);
     });
     upstream.on("error", () => res.writeHead(502).end());
-    req.pipe(upstream);
+    if (editorUpdate) upstream.end(editorUpdate);
+    else req.pipe(upstream);
   } catch {
     res.writeHead(503).end();
   }

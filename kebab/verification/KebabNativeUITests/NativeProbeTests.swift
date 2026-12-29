@@ -399,6 +399,50 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(collectionActions.waitForNonExistence(timeout: 8))
     }
 
+    func testClient115UnsyncedEditUsesSharedConfirmation() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Unsynced edit fixture " + UUID().uuidString.prefix(5)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"])
+        let body = app.staticTexts[String(title)]
+        scrollToBody(body)
+        func openEditor() throws {
+            tap(try XCTUnwrap(moreAction(above: body)))
+            let edit = app.buttons["Edit entry"]
+            XCTAssertTrue(edit.waitForExistence(timeout: 8))
+            tap(edit)
+        }
+        try openEditor()
+        let save = app.buttons["full-screen-editor-submit"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        let editor = app.textViews.firstMatch
+        tap(editor)
+        editor.typeText(" Conflict fixture, Build 115")
+        tap(save)
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        try openEditor()
+
+        let discard = app.buttons["Discard edit"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 10))
+        tap(discard)
+        let confirmation = app.staticTexts["Discard this unsynced edit?"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        capture("115-discard-edit-dark")
+        dragSheet(confirmation, distance: 135)
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Retry save"].exists)
+
+        tap(discard)
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 8))
+        tap(discard)
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Retry save"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Close editor"].exists)
+    }
+
     private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
         let x = title.frame.midX
         let y = title.frame.midY
