@@ -39,12 +39,13 @@ the existing preview and metadata paths, and the missing entry points.
 
 - Signed source `a0c86635839fcf747f1e28c8817a3e1c4ef388c4` on `codex/polish-121`.
 - Debug passed 310 tests and Release passed 309 tests, in 26 suites each.
-- Thirteen targeted native runs passed across iPhone 17 and iPhone SE. They
+- Fourteen targeted native runs passed across iPhone 17 and iPhone SE. They
   verified the 15-second pill in standard and Reduce Motion modes, the
   12-point composer gap, explicit dismissal and collapse, cold relaunch,
   staged links across capture and thread editors, URL metadata and fallback,
-  keyboard and edit-menu paste, attachment removal and posting, and recovery
-  from an offline relaunch and a failed PDF upload. Captures include
+  keyboard and edit-menu paste, bold, italic and strikethrough through native
+  RTF paste and posting, attachment removal and posting, and recovery from an
+  offline relaunch and a failed PDF upload. Captures include
   Accessibility Large with the keyboard shown and hidden, light mode and
   dark mode. Sampled pixels beside and below the composer matched the feed
   background in the resting, expanded, timed-out, and keyboard-visible
@@ -54,6 +55,7 @@ the existing preview and metadata paths, and the missing entry points.
   [Dismissal](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/SE-Interaction-Retry.log) ·
   [Edited entry](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/Root-Edit-Final.xcresult) ·
   [Plain-text paste](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/Plain-Paste-Final.xcresult) ·
+  [Rich-text paste](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/Rich-Paste-Final.xcresult) ·
   [Photo and file](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/Media-Final.xcresult) ·
   [Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/Reduce-Motion-Final.xcresult) ·
   [Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-121-Evidence.AdY6nb/Accessibility-Large-Final.xcresult).

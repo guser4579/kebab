@@ -1082,6 +1082,36 @@ final class NativeProbeTests: XCTestCase {
         capture("121-posted-entry-edit-link")
     }
 
+    func testClient121PasteFormattedText() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let compact = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(compact)
+        openRichComposer121()
+        let editor = app.textViews["full-screen-text-editor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+
+        let rich = NSMutableAttributedString(
+            string: "Rich paste \(UUID().uuidString.prefix(6))",
+            attributes: [.font: UIFont.boldSystemFont(ofSize: 17)]
+        )
+        rich.append(NSAttributedString(
+            string: " italic and struck",
+            attributes: [.font: UIFont.italicSystemFont(ofSize: 17),
+                         .strikethroughStyle: NSUnderlineStyle.single.rawValue]
+        ))
+        let rtf = try rich.data(from: NSRange(location: 0, length: rich.length),
+                                documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        UIPasteboard.general.setData(rtf, forPasteboardType: "public.rtf")
+        tap(editor)
+        editor.typeKey("v", modifierFlags: .command)
+        allowPaste121()
+        waitFor(editor, value: rich.string, timeout: 8)
+        capture("121-rich-text-paste")
+        tap(app.buttons["full-screen-editor-submit"])
+        XCTAssertTrue(app.staticTexts[rich.string].firstMatch.waitForExistence(timeout: 10))
+        capture("121-posted-rich-text")
+    }
+
     func testClient121PasteImagesFilesAndOfflineDraft() throws {
         try launch(as: "avery", gateway: 55570, fixture: "visual-104", appearance: "dark")
         defer {
