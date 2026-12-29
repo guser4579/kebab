@@ -1,3 +1,72 @@
+# Posted media and photo drafts in build 110
+
+Branch `codex/composer-110` starts at `50d013b5a740c25182bba857ccbc36cfb465fbda`.
+
+The shared post layout measures the avatar and text column independently
+from photo galleries. Gallery viewports use the full row width in the feed,
+entry detail, and focused threads, including shared entries and replies.
+Single photos fill that width at the existing card aspect ratio. Multi-photo
+strips retain their sideways scroll, rounded corners, and full-screen pager.
+The text, bylines, avatar anchors, actions, and non-image attachments keep
+their existing alignment.
+
+The compact composer and full-screen editor display the same rounded
+thumbnails above the text. The compact row sits inside the glass surface
+with its bottom actions anchored. Each tile has a labeled remove button
+and a preparation state. Failed photos stay in their original positions
+and offer retry. After a relaunch, a photo whose original source is no
+longer available can be replaced in place through Photos. Ready photos
+remain in the account- and entry-scoped draft and follow its existing
+outbox handoff. Closing an edit with photo changes keeps that draft
+available to reopen while the posted entry keeps its saved version.
+
+Debug passed 296 tests and Release passed 295 tests. The hosted
+three-account regression passed for signed uploads and reads,
+authorization, activity, Realtime, duplicate receipts, revisions, removal,
+and tombstones. Cleanup succeeded for all three fixture accounts.
+
+[Compact composer previews](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Compact-Photo-Previews.png)
+· [Image-only draft](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Image-Only-Composer.png)
+· [Full-screen previews](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Full-Screen-Photo-Previews.png)
+· [Shared gallery’s leading edge](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Shared-Gallery-Leading.png)
+· [Shared gallery’s trailing edge](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Shared-Gallery-Trailing.png)
+· [Focused comment gallery](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Focused-Comment-Gallery.png)
+· [Reopened photo edit](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Reopened-Photo-Edit.png)
+· [Recovered offline draft](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/Offline-Draft-Restored.png)
+· [Scrollable previews on iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Visual/SE-Scrollable-Photo-Previews.png)
+
+Simulator QA exercised photo selection and removal, image-only Send
+availability, keyboard handoff, compact and full-screen preview layout,
+offline relaunch and posting, both gallery edges and the full-screen pager.
+The iPhone SE run showed signed shared photos at Accessibility Extra Large
+and verified that a four-photo preview scrolls while the keyboard stays open.
+Native tests also covered posting a reply with a photo, adding and removing
+photos in an existing edit, reopening that edit, the focused ancestor path
+and Back, and the compact menu’s spacing with Reduce Motion. Accessibility
+checks verified photo labels, remove controls, and hit targets. Spoken
+VoiceOver and physical-device TestFlight installation remain unverified.
+
+`supabase/tests/composer_media_simulator.mjs --serve` supplies simulator-only
+loopback photo uploads and downloads alongside the existing visual gateway.
+The hosted regression independently checked real signed-media access and
+account boundaries.
+
+The signed Release archive used source
+`52bbfa32b4422b678dbc557e1d4c09df841e1662` for `com.sean.kebab`, version
+`1.0 (110)`, with Apple Distribution team `CPAS7LJ7Q5`. The local signed
+export SHA-256 is
+`d0414b5f17736e577634dce54fffbac46a76be55c9359654a901addb7c4b9d26`.
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Kebab-1.0-110.xcarchive)
+· [Signature verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/ipa-verification.json)
+
+Apple accepted the upload at 03:37:02 UTC on December 29, 2026.
+[Build 1.0 (110)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/ed47f0d5-9655-4ba8-94c5-6abf8bd778d2)
+shows **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received it automatically. The external assignment cleared
+TestFlight Beta App Review with What to Test notes saved.
+[Internal group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Build-110-Internal.jpg)
+· [External group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-110-Evidence.Fu1kvS/Build-110-External.jpg)
+
 # Composer controls in build 109
 
 Branch `codex/composer-109` starts at `db50eecf408fac913c86a46029dc39ddde3f1b63`.

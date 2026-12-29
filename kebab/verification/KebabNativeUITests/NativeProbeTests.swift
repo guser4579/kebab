@@ -1364,6 +1364,13 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [staged], timeout: 8), .completed)
             XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
         }
+        let previewRow = app.scrollViews["composer-attachment-previews"].firstMatch
+        let lastPhoto = previewRow.buttons["composer-remove-photo-4"]
+        XCTAssertGreaterThan(lastPhoto.frame.maxX, previewRow.frame.maxX)
+        previewRow.swipeLeft()
+        XCTAssertLessThanOrEqual(lastPhoto.frame.maxX, previewRow.frame.maxX + 1)
+        XCTAssertTrue(keyboard.exists)
+        capture("110-narrow-preview-scroll")
         tap(plus)
         selectComposerPhoto()
         let notice = app.staticTexts["You can attach up to four photos."]
@@ -1378,6 +1385,7 @@ final class NativeProbeTests: XCTestCase {
         capture("109-editor-menu-with-attachment-limit")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).tap()
         XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
+        previewRow.swipeRight()
         for _ in 1...4 { tap(previews.firstMatch) }
         tap(app.buttons["Close editor"])
         clearComposerFixtureIfNeeded(draft)
