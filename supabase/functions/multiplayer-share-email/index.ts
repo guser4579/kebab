@@ -13,14 +13,15 @@ function rpc(name: string, apikey: string, authorization: string, body: object) 
 }
 
 const share = buildShareEmailHandler({
-  async prepare(authorization: string, body: object, invitation: boolean) {
-    const functionName = invitation ? "multiplayer_prepare_invitation_email_113" : "multiplayer_prepare_email_share";
+  async prepare(authorization: string, body: object, invitation?: number) {
+    const functionName = invitation === 114 ? "multiplayer_prepare_invitation_email_114"
+      : invitation === 113 ? "multiplayer_prepare_invitation_email_113" : "multiplayer_prepare_email_share";
     const response = await rpc(functionName, anon, authorization, body);
     const value = await response.json();
     return response.ok ? { id: value } : { error: response.status === 401 ? "401" : value.code };
   },
   async deliver({ id, email, opaqueToken, invitation }: {
-    id: string; email: string; opaqueToken: string; invitation: boolean;
+    id: string; email: string; opaqueToken: string; invitation?: number;
   }) {
     const key = Deno.env.get("KEBAB_SHARE_RESEND_KEY");
     const from = Deno.env.get("KEBAB_SHARE_FROM");
@@ -36,8 +37,9 @@ const share = buildShareEmailHandler({
     });
     if (!response.ok) throw new Error("Email delivery unavailable");
   },
-  async record(id: string, invitation: boolean) {
-    const functionName = invitation ? "multiplayer_record_invitation_sent_113" : "multiplayer_record_email_share_sent";
+  async record(id: string, invitation?: number) {
+    const functionName = invitation === 114 ? "multiplayer_record_invitation_sent_114"
+      : invitation === 113 ? "multiplayer_record_invitation_sent_113" : "multiplayer_record_email_share_sent";
     const response = await rpc(functionName, service, `Bearer ${service}`, { p_link_id: id });
     if (!response.ok || await response.json() !== true) throw new Error("Email receipt unavailable");
   }

@@ -65,3 +65,12 @@ test("Invitation copy preserves privacy and puts the opaque context in a fragmen
   assert(!JSON.stringify(emailBody).includes(requestBody.p_entry_id));
   assert.throws(() => inviteEmail({ email, inviteURL, opaqueToken: "private <body>" }));
 });
+
+test("reusable invitation email preserves the fragment and does not prescribe an account", () => {
+  const payload = inviteEmail({
+    from: "sender@example.invalid", email: "recipient@example.invalid", invitation: 114, opaqueToken: requestBody.p_opaque_token,
+    inviteURL: "https://guser4579.github.io/kebab/"
+  });
+  assert.match(payload.text, /accept in Kebab/i);
+  assert.doesNotMatch(payload.text, /with this email address|one person/i);
+});

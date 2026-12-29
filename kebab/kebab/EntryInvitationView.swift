@@ -7,9 +7,8 @@ struct EntryInvitationView: View {
     let userID: UUID
     let repository: MultiplayerRepository
     let authorizeArrival: (UUID) async -> Bool
-    let onResolved: () -> Void
+    let onDismiss: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @AccessibilityFocusState private var statusFocused: Bool
     @ScaledMetric(relativeTo: .subheadline) private var avatarDiameter: CGFloat = 40
@@ -20,62 +19,12 @@ struct EntryInvitationView: View {
     @State private var queued = false
 
     var body: some View {
-        ScrollView {
-            EntryPartialSheet(title: "Invitation", onDismiss: deferInvitation) {
-                VStack(spacing: Style.Spacing.x4) {
-                    if let preview, preview.state == .pending, let name = preview.inviter {
-                        inviter(name)
-                        VStack(alignment: .leading, spacing: Style.Spacing.x2) {
-                            Text("Private entry")
-                                .font(Style.Typography.body().weight(.medium))
-                                .accessibilityAddTraits(.isHeader)
-                            Text("Accept to read the entry and join the conversation.")
-                                .font(Style.Typography.body())
-                                .foregroundStyle(Style.Color.secondary)
-                        }
-                        .padding(Style.Spacing.x4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                        EntryPartialSheetPrimary(title: accepting ? "Accepting…" : "Accept", disabled: accepting || failed) {
-                            Task { await accept() }
-                        }
-                        .accessibilityIdentifier("invitation-accept")
-                    } else if preview == nil && !failed {
-                        ProgressView("Opening invitation…")
-                            .frame(maxWidth: .infinity)
-                    }
-                    if failed || (preview != nil && preview?.state != .pending) {
-                        Text(message)
-                            .font(Style.Typography.body())
-                            .foregroundStyle(Style.Color.primaryText)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, Style.Layout.entryContentPadding)
-                            .accessibilityFocused($statusFocused)
-                            .accessibilityIdentifier("invitation-status")
-                    }
-                    if failed {
-                        EntryPartialSheetPrimary(title: "Try Again", disabled: accepting) {
-                            Task { queued ? await accept() : await load() }
-                        }
-                    }
-                    if preview?.state == .pending || preview == nil || failed {
-                        Button("Not Now", action: deferInvitation)
-                            .frame(minHeight: 44)
-                            .disabled(accepting)
-                            .accessibilityIdentifier("invitation-not-now")
-                    } else {
-                        EntryPartialSheetPrimary(title: "Done", action: finish)
-                    }
-                }
-                .padding(.top, Style.Spacing.x4)
-                .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
-                .foregroundStyle(Style.Color.primaryText)
+        EntryPartialSheet(title: "Invitation", onDismiss: deferInvitation) {
+            ViewThatFits(in: .vertical) {
+                sheetContent.fixedSize(horizontal: false, vertical: true)
+                ScrollView { sheetContent }.scrollBounceBehavior(.basedOnSize)
             }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .presentationDragIndicator(.hidden)
-        .interactiveDismissDisabled(accepting)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             queued = InvitationVault.pending?.id == invitation.id &&
@@ -87,6 +36,74 @@ struct EntryInvitationView: View {
                 if queued && failed && !accepting { await accept() }
             }
         }
+    }
+
+    private var sheetContent: some View {
+        VStack(spacing: Style.Spacing.x4) {
+            if let preview, preview.state == .pending, let name = preview.inviter, !failed {
+                inviter(name)
+                if preview.teaser?.isEmpty == false || preview.has_attachments == true {
+                    teaser(preview)
+                }
+                EntryPartialSheetPrimary(title: accepting ? "Accepting…" : "Accept", disabled: accepting) {
+                    Task { await accept() }
+                }
+                .accessibilityIdentifier("invitation-accept")
+            } else if preview == nil && !failed {
+                ProgressView("Opening invitation…")
+                    .frame(maxWidth: .infinity)
+            }
+            if failed || (preview != nil && preview?.state != .pending) {
+                Text(message)
+                    .font(Style.Typography.body())
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, Style.Layout.entryContentPadding)
+                    .accessibilityFocused($statusFocused)
+                    .accessibilityIdentifier("invitation-status")
+            }
+            if failed {
+                EntryPartialSheetPrimary(title: "Try Again", disabled: accepting) {
+                    Task { queued ? await accept() : await load() }
+                }
+            }
+            if preview?.state == .pending || preview == nil || failed {
+                Button(action: deferInvitation) {
+                    Text("Not Now")
+                        .font(Style.Typography.body())
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(accepting)
+                .accessibilityIdentifier("invitation-not-now")
+            } else {
+                EntryPartialSheetPrimary(title: "Done", action: finish)
+            }
+        }
+        .padding(.top, Style.Spacing.x4)
+        .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+        .foregroundStyle(Style.Color.primaryText)
+    }
+
+    private func teaser(_ preview: InvitationPreview) -> some View {
+        VStack(alignment: .leading, spacing: Style.Spacing.x3) {
+            if let text = preview.teaser, !text.isEmpty {
+                Text(verbatim: text)
+                    .font(Style.Typography.body())
+                    .lineLimit(4)
+                    .accessibilityIdentifier("invitation-teaser")
+            }
+            if preview.has_attachments == true {
+                Label("Attachments", systemImage: "paperclip")
+                    .font(Style.Typography.meta())
+                    .foregroundStyle(Style.Color.secondary)
+                    .accessibilityIdentifier("invitation-attachments")
+            }
+        }
+        .padding(Style.Spacing.x4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     private var message: String {
@@ -115,7 +132,7 @@ struct EntryInvitationView: View {
             .frame(width: min(avatarDiameter, 52), height: min(avatarDiameter, 52))
             .clipShape(Circle())
             .accessibilityHidden(true)
-            Text("\(name) invited you")
+            Text("\(name) invited you to this entry.")
                 .font(Style.Typography.body().weight(.medium))
                 .accessibilityIdentifier("invitation-inviter")
             Spacer(minLength: 0)
@@ -135,7 +152,7 @@ struct EntryInvitationView: View {
             preview = result
             if result.state == .accepted { await arrive(using: proof) }
             if result.has_avatar == true,
-               let bytes = try? await repository.invitationAvatar(proof),
+               let bytes = try? await repository.invitationAvatar(proof, reusable: result.reusable == true),
                !Task.isCancelled {
                 avatar = ImageDecode.downsampled(bytes, maxPixel: 160)
             }
@@ -164,7 +181,7 @@ struct EntryInvitationView: View {
             guard !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == userID else { return }
             if result.state == .accepted, let entryID = result.entry_id {
                 guard await authorizeArrival(entryID) else { failed = true; return }
-                finish()
+                clearPending()
             } else {
                 preview = result
                 avatar = nil
@@ -182,12 +199,15 @@ struct EntryInvitationView: View {
             saved.deferred = true
             InvitationVault.save(saved)
         }
-        dismiss()
+        onDismiss()
     }
 
     private func finish() {
+        clearPending()
+        onDismiss()
+    }
+
+    private func clearPending() {
         if InvitationVault.pending?.id == invitation.id { InvitationVault.clearPending() }
-        onResolved()
-        dismiss()
     }
 }

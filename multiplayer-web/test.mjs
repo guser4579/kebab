@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { canonicalInvitationURL, deepLinkForInviteToken, inviteTokenFromLocation, inviteTokenFromPath } from "./public/assets/invite.js";
+import { deepLinkForInviteToken, inviteTokenFromLocation, inviteTokenFromPath } from "./public/assets/invite.js";
 import { createInviteServer } from "./server.mjs";
 
 const token = "5sVgNe44dNQ8qE8Eo8uBRK8cyVfAisWMhfXeJxKjXz4";
@@ -30,9 +30,7 @@ for (const invalidPath of [
   assert.equal(inviteTokenFromPath(invalidPath), null, invalidPath);
 }
 
-assert.equal(canonicalInvitationURL(token), `https://guser4579.github.io/kebab/#${token}`);
 assert.equal(inviteTokenFromLocation(new URL(`https://guser4579.github.io/kebab/other#${token}`)), null);
-assert.throws(() => canonicalInvitationURL("bad"), TypeError);
 
 const deepLink = new URL(deepLinkForInviteToken(token));
 assert.equal(deepLink.protocol, "kebab-multiplayer:");
@@ -65,6 +63,12 @@ try {
   assert.match(response.headers.get("referrer-policy") ?? "", /no-referrer/);
   assert.match(html, /<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">/);
   assert.doesNotMatch(html, new RegExp(token));
+  assert.doesNotMatch(html, /Copy invitation|paste/i);
+  assert.match(html, /Open in Kebab/);
+  assert.match(html, /Get the Kebab beta/);
+  const script = await fetch(`${base}/assets/invite.js?v=114`);
+  assert.equal(script.status, 200);
+  assert.doesNotMatch(await script.text(), /navigator.clipboard|innerHTML/);
   for (const fixture of privateFixtures) {
     assert.doesNotMatch(html, new RegExp(fixture.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }

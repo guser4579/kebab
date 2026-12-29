@@ -42,10 +42,10 @@ nonisolated struct InvitationOperation: Codable, Sendable {
     let token: String
     let startedAt: Date
 
-    init(email: String?) {
+    init(email: String?, token: String = MultiplayerLink.make().token) {
         mutationID = UUID()
         self.email = email
-        token = MultiplayerLink.make().token
+        self.token = token
         startedAt = Date()
     }
 
@@ -102,24 +102,24 @@ nonisolated enum InvitationVault {
     }
 }
 
+nonisolated struct ReusableInvitationDraft: Codable, Sendable {
+    var operation = InvitationOperation(email: nil)
+    var expiresAt: Date?
+
+    var isCurrent: Bool {
+        (expiresAt ?? operation.startedAt.addingTimeInterval(7 * 86_400)) > .now
+    }
+}
+
 nonisolated struct InvitationPreview: Decodable, Sendable {
     enum State: String, Decodable, Sendable { case pending, accepted, revoked, expired, unavailable }
     let state: State
-    let inviter: String?
-    let has_avatar: Bool?
-    let entry_id: UUID?
-}
-
-nonisolated struct ReceivedInvitation: Decodable, Identifiable, Sendable {
-    let id: UUID
-    let inviter: String
-}
-
-nonisolated struct SentInvitation: Decodable, Identifiable, Sendable {
-    let id: UUID
-    let by_email: Bool
-    let created_at: Date
-    let accepted: Bool
+    var inviter: String?
+    var has_avatar: Bool?
+    var entry_id: UUID?
+    var teaser: String?
+    var has_attachments: Bool?
+    var reusable: Bool?
 }
 
 extension MultiplayerRepository {
@@ -130,27 +130,25 @@ extension MultiplayerRepository {
         )))
     }
 
-    func createInvitation(entryID: UUID, operation: InvitationOperation) async throws {
-        let _: UUID = try await supabase.rpc("multiplayer_create_invitation_113", params: InvitationSend(
-            p_entry_id: entryID, p_email: nil,
-            p_opaque_token: operation.token, p_mutation_id: operation.mutationID, invitation: nil
+    func createInvitation(entryID: UUID, operation: InvitationOperation) async throws -> Date {
+        try await supabase.rpc("multiplayer_create_invitation_114", params: CreateInvitation(
+            p_entry_id: entryID, p_opaque_token: operation.token, p_mutation_id: operation.mutationID
         )).execute().value
     }
 
-    func outgoingInvitations(_ entryID: UUID) async throws -> [SentInvitation] {
-        try await supabase.rpc("multiplayer_outgoing_invitations_113", params: ["p_entry_id": entryID]).execute().value
-    }
-
-    func incomingInvitations() async throws -> [ReceivedInvitation] {
-        try await supabase.rpc("multiplayer_pending_invitations_113").execute().value
-    }
-
     func previewInvitation(_ proof: InvitationProof) async throws -> InvitationPreview {
-        try await supabase.rpc("multiplayer_preview_invitation_113", params: proof).execute().value
+        try await supabase.rpc("multiplayer_preview_invitation_114", params: proof).execute().value
     }
 
-    func invitationAvatar(_ proof: InvitationProof) async throws -> Data {
-        try await supabase.functions.invoke("multiplayer-share-email/avatar", options: .init(body: proof)) { data, _ in data }
+    func invitationAvatar(_ proof: InvitationProof, reusable: Bool) async throws -> Data {
+        if reusable, let token = proof.p_opaque_token {
+            return try await supabase.functions.invoke(
+                "multiplayer-invitation-preview/avatar", options: .init(body: ["token": token])
+            ) { data, _ in data }
+        }
+        return try await supabase.functions.invoke(
+            "multiplayer-share-email/avatar", options: .init(body: proof)
+        ) { data, _ in data }
     }
 
     func acceptInvitation(_ invitation: PendingInvitation, proof: InvitationProof) async throws -> InvitationPreview {
@@ -168,31 +166,18 @@ extension MultiplayerRepository {
         return Array(Set(signals.compactMap(\.subject_id)))
     }
 
-    func revokeInvitation(_ id: UUID, mutationID: UUID) async throws {
-        _ = try await supabase.rpc("multiplayer_revoke_invitation_113", params: [
-            "p_invite_id": id, "p_mutation_id": mutationID
-        ]).execute()
-    }
-
     private nonisolated struct InvitationSend: Encodable {
         let p_entry_id: UUID
         let p_email: String?
         let p_opaque_token: String
         let p_mutation_id: UUID
-        var invitation: Int? = 113
+        let invitation = 114
+    }
 
-        enum CodingKeys: String, CodingKey {
-            case p_entry_id, p_email, p_opaque_token, p_mutation_id, invitation
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var fields = encoder.container(keyedBy: CodingKeys.self)
-            try fields.encode(p_entry_id, forKey: .p_entry_id)
-            try fields.encode(p_email, forKey: .p_email)
-            try fields.encode(p_opaque_token, forKey: .p_opaque_token)
-            try fields.encode(p_mutation_id, forKey: .p_mutation_id)
-            try fields.encodeIfPresent(invitation, forKey: .invitation)
-        }
+    private nonisolated struct CreateInvitation: Encodable {
+        let p_entry_id: UUID
+        let p_opaque_token: String
+        let p_mutation_id: UUID
     }
 
     private nonisolated struct AcceptInvitation: Encodable {

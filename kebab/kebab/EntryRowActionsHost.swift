@@ -355,38 +355,3 @@ struct EntryPartialSheetOverlay<Sheet: View>: View {
 extension EnvironmentValues {
     @Entry var showEntryShare: ((Entry) -> Void)?
 }
-
-extension View {
-    func entryShareHost(feedViewModel: FeedViewModel) -> some View {
-        modifier(EntryShareHost(feedViewModel: feedViewModel))
-    }
-}
-
-private struct EntryShareHost: ViewModifier {
-    let feedViewModel: FeedViewModel
-    @State private var entry: Entry?
-    @State private var visible = false
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.showEntryShare) { entry in
-                guard self.entry == nil else { return }
-                self.entry = entry
-                withAnimation(.easeOut(duration: 0.25)) { visible = true }
-            }
-            .accessibilityHidden(visible)
-            .overlay(alignment: .bottom) {
-                EntryPartialSheetOverlay(presented: entry != nil, visible: visible, dismiss: dismiss) {
-                    if let entry {
-                        MultiplayerShareView(entry: entry, feedViewModel: feedViewModel, onDismiss: dismiss)
-                            .id(entry.id)
-                    }
-                }
-            }
-    }
-
-    private func dismiss() {
-        withAnimation(.easeOut(duration: 0.25)) { visible = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { entry = nil }
-    }
-}

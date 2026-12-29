@@ -9,6 +9,7 @@ import { runClient102 } from "./multiplayer_client_102_test.mjs";
 import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
 import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
+import { runInvitation114 } from "./multiplayer_invitation_114_test.mjs";
 import { runInvitation113 } from "./multiplayer_invitation_113_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 
@@ -537,6 +538,72 @@ try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
   if (process.argv.includes("--client-107-editor")) {
     await runComposer107();
+  } else if (process.argv.includes("--client-114")) {
+    const photo = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
+    const web = (token, suffix = "") => fetch(origin + "/functions/v1/multiplayer-invitation-preview" + suffix, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(12_000),
+      headers: { Origin: "https://guser4579.github.io", "Content-Type": "application/json" },
+      body: JSON.stringify({ token })
+    });
+    await runInvitation114({
+      request, signIn, onStage: value => { stage = value; },
+      async web(token) {
+        const response = await web(token);
+        await expectStatus(response, 200);
+        assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://guser4579.github.io");
+        return response.json();
+      },
+      async send(owner, body) {
+        for (let retry = 0; retry < 2; retry++) {
+          const result = await request("/functions/v1/multiplayer-share-email", {
+            method: "POST", jwt: owner.jwt, body: { ...body, invitation: 114 }
+          });
+          assert.equal(result.accepted, true);
+        }
+      },
+      async seedMedia({ owner, outsider, root, token }) {
+        const avatar = `${owner.id}/avatar-${randomUUID()}.jpg`;
+        assert((await storageObject(owner, "entry-images", avatar, {
+          method: "POST", bytes: photo, type: "image/jpeg"
+        })).ok);
+        const profile = { display_name: "Avery", avatar_url: avatar };
+        const profiles = await request(`/rest/v1/profiles?id=eq.${owner.id}&select=id`, { jwt: owner.jwt });
+        if (profiles.length) {
+          await request(`/rest/v1/profiles?id=eq.${owner.id}`, { jwt: owner.jwt, method: "PATCH", body: profile });
+        } else {
+          await request("/rest/v1/profiles", {
+            jwt: owner.jwt, method: "POST", body: { ...profile, id: owner.id, email: owner.email }
+          });
+        }
+        const write = randomUUID();
+        const path = `${owner.id}/${write}-0.jpg`;
+        assert((await storageObject(owner, "entry-files", path, {
+          method: "POST", bytes: photo, type: "image/jpeg"
+        })).ok);
+        const [entry] = await request(`/rest/v1/multiplayer_entries_102?id=eq.${root}&select=revision,content`, { jwt: owner.jwt });
+        await request("/rest/v1/rpc/kebab_editor_update_107", {
+          method: "POST", jwt: owner.jwt, body: {
+            p_entry_id: root, p_expected_revision: entry.revision, p_content: entry.content,
+            p_mutation_id: write, p_attachments: [{ type: "image", url: `editor:${path}` }]
+          }
+        });
+        return {
+          async before() {
+            assert(!(await storageObject(outsider, "entry-files", path)).ok);
+            await exactBytes(await web(token, "/avatar"), photo);
+            await expectStatus(await web(randomBytes(32).toString("base64url"), "/avatar"), 404);
+          },
+          async after(member) {
+            const signature = await request(`/storage/v1/object/sign/entry-files/${path}`, {
+              jwt: member.jwt, method: "POST", body: { expiresIn: 60 }
+            });
+            await exactBytes(await fetch(origin + "/storage/v1" + signature.signedURL, { redirect: "error" }), photo);
+            assert(!(await storageObject(outsider, "entry-files", path)).ok);
+          }
+        };
+      }
+    });
+    console.log("Build 114 passed hosted reusable invitation, web preview, email delivery and signed-media verification.");
   } else if (process.argv.includes("--client-113")) {
     const photo = process.env.KEBAB_EDITOR_TEST_JPEG ? await readFile(process.env.KEBAB_EDITOR_TEST_JPEG) : null;
     await runInvitation113({
@@ -590,8 +657,8 @@ try {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
   const testFrame = error instanceof Error
-    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|client_102|invitation_113|hosted)_test[.]mjs:\d+/.test(line))
-       ?.match(/multiplayer_(?:client_100|client_102|invitation_113|hosted)_test[.]mjs:\d+/)?.[0]
+    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/.test(line))
+       ?.match(/multiplayer_(?:client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/)?.[0]
     : undefined;
   console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {

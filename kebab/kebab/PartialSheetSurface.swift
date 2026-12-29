@@ -5,80 +5,28 @@
 
 import SwiftUI
 
-/// The one geometry every surface that floats against the bottom of the
-/// screen is cut from — partial bottom sheets and the menu's fixed feedback
-/// container alike.
-///
-/// Two things make such a surface: the `gutter` it keeps from the left,
-/// right, and bottom *physical* edges of the screen (not the safe area, so
-/// the gap reads the same on all three sides), and the `shape` whose bottom
-/// corners are drawn *concentric* with the display's own corners rather than
-/// at a radius of their own. `ConcentricRectangle` asks the container shape —
-/// the screen, since nothing between here and the window overrides it — what
-/// it curves at and subtracts this surface's inset from it. That is what
-/// keeps the gutter from pinching or flaring as both curves turn through the
-/// bottom corners, and it is why no display corner radius is hard-coded or
-/// looked up per device: a phone with a different shell reports a different
-/// container shape and the surface follows it. The top corners sit nowhere
-/// near a screen corner, so they keep their own fixed radius.
-///
-/// There is deliberately exactly one *rule* here, but not one shape: the
-/// gutter and the concentric-bottom rule are shared, while the top radius is
-/// each surface's own business. A partial sheet's top edge announces a modal
-/// arriving and earns a large radius; a container merely fixed to the bottom
-/// of a screen is furniture and does not. Forcing both through one four-corner
-/// shape is what made the feedback container read as a sheet that failed to
-/// open.
-///
-/// A note on what the display's curve can and cannot reach. The concentric
-/// radius resolves against the display and is roughly `displayRadius -
-/// gutter` — around 55pt on a current iPhone — but SwiftUI will not draw a
-/// corner larger than half the surface's shorter side. A surface has to be
-/// about 110pt tall before its bottom corners can be drawn at their true
-/// concentric radius; below that they are capped at `height / 2`, and the
-/// gutter widens through the turn by exactly the difference. Partial sheets
-/// clear that comfortably. A short fixed container does not, and no shape can
-/// make it: the curve it wants is simply taller than it is.
+/// Partial sheets use a fixed radius. The menu's stationary feedback panel
+/// retains its existing display-following shape.
 enum BottomEdgeSurface {
-
-    /// Distance kept from the left, right, and bottom physical screen edges.
     static var gutter: CGFloat { Style.Layout.partialSheetGutter }
 
-    /// Fixed on top at `topRadius`, concentric with the screen on the bottom.
-    /// The `minimum` is the fallback for a display that curves less than the
-    /// surface does (or not at all): the corner never goes squarer than the
-    /// top corners.
-    ///
-    /// The top corners are deliberately *not* concentric — they sit nowhere
-    /// near a screen corner and answer to nothing but themselves — and they
-    /// are deliberately small, because the top and bottom corners compete for
-    /// the same vertical run: every point of top radius is a point the bottom
-    /// corner cannot use.
-    static func shape(topRadius: CGFloat) -> ConcentricRectangle {
-        let fixed = Edge.Corner.Style.fixed(topRadius)
-        return ConcentricRectangle(
-            topLeadingCorner: fixed,
-            topTrailingCorner: fixed,
-            bottomLeadingCorner: .concentric(minimum: fixed),
-            bottomTrailingCorner: .concentric(minimum: fixed)
-        )
-    }
-
-    /// The partial sheets' shape. Unchanged: their top corners are a sheet's.
-    static var sheetShape: ConcentricRectangle {
-        shape(topRadius: Style.Layout.partialSheetCornerRadius)
+    static var sheetShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Style.Layout.partialSheetCornerRadius, style: .continuous)
     }
 
     /// The shape for a container fixed to the bottom of a screen — the menu's
     /// feedback invitation. Same gutter and same bottom rule as a sheet, a
     /// restrained top corner of its own.
     static var fixedContainerShape: ConcentricRectangle {
-        shape(topRadius: Style.Layout.bottomContainerCornerRadius)
+        let corner = Edge.Corner.Style.fixed(Style.Layout.bottomContainerCornerRadius)
+        return ConcentricRectangle(topLeadingCorner: corner, topTrailingCorner: corner,
+                                   bottomLeadingCorner: .concentric(minimum: corner),
+                                   bottomTrailingCorner: .concentric(minimum: corner))
     }
 }
 
 /// Paints a view as a bottom-edge surface: fill, mask, and border all taken
-/// from `BottomEdgeSurface.shape`.
+/// from the fixed container’s shape.
 ///
 /// All three are the same shape value *rendered the same way* — as shape
 /// views — and that is the whole point of this type. A `ConcentricRectangle`
@@ -148,14 +96,11 @@ struct PartialSheetSurface: ViewModifier {
     let onDismiss: () -> Void
 
     func body(content: Content) -> some View {
+        let shape = BottomEdgeSurface.sheetShape
         content
-            .modifier(
-                BottomEdgeSurfaceStyle(
-                    shape: BottomEdgeSurface.sheetShape,
-                    fill: Style.Color.background,
-                    stroke: Style.Color.separator
-                )
-            )
+            .background { shape.fill(Style.Color.background) }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Style.Color.separator, lineWidth: 1).allowsHitTesting(false) }
             .draggableSheet(
                 bottomInset: BottomEdgeSurface.gutter,
                 onDismiss: onDismiss

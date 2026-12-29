@@ -105,26 +105,13 @@ struct EntryProfileRail<Content: View>: View {
     var body: some View {
         let people = identity.value
         let insets = EntryCardInsets(bodyLeading: dimensions.bodyLeadingInset)
-        VStack(alignment: .leading, spacing: Style.Spacing.x2) {
-            if let sharer = people?.sharer {
-                ProfileRail(person: sharer, alignment: .center) {
-                    Text("Shared by \(sharer.name)")
-                        .font(Style.Typography.meta())
-                        .foregroundStyle(Style.Color.secondary)
-                        .lineLimit(1)
+        EntryBodyLayout(insets: insets) {
+            IdentityAvatar(person: people?.author, diameter: dimensions.avatarDiameter)
+                .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
+                    guard let threadNode else { return [:] }
+                    return [threadNode: anchor]
                 }
-                .padding(.horizontal, Style.Layout.entryContentPadding)
-                .accessibilityHidden(true)
-            }
-
-            EntryBodyLayout(insets: insets) {
-                IdentityAvatar(person: people?.author, diameter: dimensions.avatarDiameter)
-                    .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
-                        guard let threadNode else { return [:] }
-                        return [threadNode: anchor]
-                    }
-                content(insets)
-            }
+            content(insets)
         }
     }
 }
@@ -237,9 +224,9 @@ struct EntryIdentityHeader: View {
 
     private func line(at time: String) -> some View {
         let people = identity.value
-        return IdentityMetadata(person: people?.author, metadata: time, inline: true, relative: relativeTime)
+        return IdentityMetadata(person: people?.author, metadata: time)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(people?.accessibilityName ?? "Loading author"), \(time)")
+            .accessibilityLabel("\(people.map { "By \($0.author.name)" } ?? "Loading author"), \(time)")
             .accessibilityIdentifier("entry-identity")
     }
 }
@@ -247,39 +234,17 @@ struct EntryIdentityHeader: View {
 struct IdentityMetadata: View {
     let person: EntryIdentity.Person?
     let metadata: String
-    var inline = false
-    var relative = false
-
     var body: some View {
-        if inline && relative {
-            byline
-        } else if inline {
-            ViewThatFits(in: .horizontal) {
-                byline
-                stacked
-            }
-        } else {
-            stacked
-        }
-    }
-
-    private var byline: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Style.Spacing.x2) {
-            name
-            time.fixedSize(horizontal: true, vertical: false)
-        }
-    }
-
-    private var stacked: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: Style.Spacing.x2) {
             name
             time
+                .layoutPriority(1)
         }
     }
 
     private var name: some View {
         Text(person?.name ?? "Author")
-            .font(Style.Typography.face(14, .medium))
+            .font(Style.Typography.body().weight(.semibold))
             .foregroundStyle(Style.Color.primaryText)
             .opacity(person == nil ? 0 : 1)
             .lineLimit(1)
@@ -296,7 +261,7 @@ struct IdentityMetadata: View {
 
     private var time: some View {
         Text(metadata)
-            .font(Style.Typography.meta())
+            .font(Style.Typography.body())
             .foregroundStyle(Style.Color.secondary)
             .lineLimit(1)
     }

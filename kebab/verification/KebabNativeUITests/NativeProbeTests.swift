@@ -47,58 +47,69 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
     }
 
-    func testClient113InvitationAcceptanceAndRevocation() throws {
-        try launch(as: "blake", gateway: 55566, fixture: "invitation-113", appearance: "dark")
-        let entry = app.staticTexts["Invitation 113 conversation"]
+    func testClient114InvitationReplacementAndActivityBack() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
         let accept = app.buttons["invitation-accept"]
         let notNow = app.buttons["invitation-not-now"]
-        let inviter = app.staticTexts["invitation-inviter"]
-        XCTAssertFalse(entry.exists)
+        let teaser = app.staticTexts["invitation-teaser"]
+        XCTAssertFalse(app.staticTexts["Invitation 114 second conversation"].exists)
         openInvitationFixture("recipient")
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
-        XCTAssertTrue(inviter.exists)
-        XCTAssertFalse(entry.exists)
-        capture("113-recipient-invitation-dark")
+        XCTAssertTrue(teaser.label.hasPrefix("First invitation teaser."))
+        XCTAssertLessThanOrEqual(teaser.label.count, 281)
+        XCTAssertLessThanOrEqual(teaser.frame.height, 90)
+        capture("114-first-invitation-dark")
         tap(notNow)
         XCTAssertTrue(accept.waitForNonExistence(timeout: 6))
-        XCTAssertFalse(entry.exists)
+        XCTAssertFalse(app.staticTexts["Entry"].exists)
         openInvitationFixture("recipient")
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        openInvitationFixture("second")
+        waitFor(teaser, label: "Invitation 114 second conversation")
+        XCTAssertEqual(app.buttons.matching(identifier: "invitation-accept").count, 1)
+        capture("114-replacement-invitation-dark")
         tap(accept)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
-        XCTAssertTrue(entry.exists)
-        XCTAssertTrue(app.textViews["composer-editor"].firstMatch.exists)
-        capture("113-canonical-entry-after-acceptance")
-
-        let revoke = try Data(contentsOf: URL(string: "http://127.0.0.1:55566/__test/invitation/revoke")!)
-        XCTAssertEqual(String(data: revoke, encoding: .utf8), "OK")
-        XCTAssertTrue(app.staticTexts["Entry"].waitForNonExistence(timeout: 32))
-        openInvitationFixture("recipient")
-        XCTAssertTrue(app.staticTexts["This invitation was revoked."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Invitation 114 second conversation"].exists)
         XCTAssertFalse(accept.exists)
-        capture("113-revoked-invitation")
-        tap(app.buttons["Done"])
-        openInvitationFixture("expiry")
-        XCTAssertTrue(app.staticTexts["This invitation has expired."].waitForExistence(timeout: 10))
-        capture("113-expired-invitation")
-        tap(app.buttons["Done"])
+        XCTAssertFalse(app.buttons["Try Again"].exists)
+        capture("114-canonical-entry-after-acceptance")
 
+        tap(app.buttons["Back"].firstMatch)
+        let activity = app.buttons["notifications-bell"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 8))
+        tap(activity)
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        let row = app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        XCTAssertFalse(row.images["chevron.right"].exists)
+        XCTAssertFalse(app.buttons["Paste invitation link"].exists)
+        capture("114-activity-center-dark")
+        tap(row)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 10))
+    }
+
+    func testClient114OfflineAcceptanceRelaunch() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let accept = app.buttons["invitation-accept"]
         openInvitationFixture("offline")
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
         try setVisual103("network/down", port: 55566)
         defer { try? setVisual103("network/up", port: 55566) }
         tap(accept)
         XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
-        capture("113-offline-queued-acceptance")
+        capture("114-offline-queued-acceptance")
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
         try setVisual103("network/up", port: 55566)
-        XCTAssertTrue(app.staticTexts["Invitation 113 offline conversation"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.staticTexts["Invitation 114 offline conversation"].waitForExistence(timeout: 25))
         XCTAssertTrue(app.staticTexts["Entry"].exists)
     }
 
-    func testClient113RetainsInvitationThroughSignup() throws {
+    func testClient114RetainsInvitationThroughSignup() throws {
         continueAfterFailure = false
         app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
         app.launchArguments = ["-multiplayer_v1", "YES", "-kebab.appearance", "light"]
@@ -110,11 +121,13 @@ final class NativeProbeTests: XCTestCase {
         let welcome = app.buttons["Continue with email"]
         XCTAssertTrue(welcome.waitForExistence(timeout: 12))
         openInvitationFixture("new-account")
-        let saved = app.staticTexts["Sign in to see your invitation"]
-        XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Sign in to see your invitation"].exists)
+        XCTAssertFalse(app.buttons["Paste invitation link"].exists)
+        capture("114-auth-unchanged")
         app.terminate()
         app.launch()
-        XCTAssertTrue(saved.waitForExistence(timeout: 12))
+        XCTAssertTrue(welcome.waitForExistence(timeout: 12))
         let response = try Data(contentsOf: URL(string: "http://127.0.0.1:55566/__test/invitation/new-email")!)
         let email = try XCTUnwrap(String(data: response, encoding: .utf8))
         tap(welcome)
@@ -139,20 +152,21 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(accept.label, "Accept")
         XCTAssertEqual(notNow.label, "Not Now")
         XCTAssertGreaterThanOrEqual(accept.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(notNow.frame.height, 44)
         XCTAssertTrue(notNow.isHittable)
         let readingOrder = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier IN %@", ["invitation-inviter", "invitation-accept", "invitation-not-now"]
         )).allElementsBoundByIndex.map(\.identifier)
         XCTAssertEqual(readingOrder, ["invitation-inviter", "invitation-accept", "invitation-not-now"])
-        capture("113-invitation-after-signup-large")
+        capture("114-invitation-after-signup-large")
         tap(accept)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["Invitation 113 welcome conversation"].exists)
+        XCTAssertTrue(app.staticTexts["Invitation 114 welcome conversation"].exists)
     }
 
     // Run separately after Apple's CDN has published the production association.
-    func testClient113CanonicalUniversalLink() throws {
-        try launch(as: "blake", gateway: 55566, fixture: "invitation-113", appearance: "dark")
+    func testClient114CanonicalUniversalLink() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.open(URL(string: "http://127.0.0.1:55566/open-universal")!)
         let link = safari.links["Open universal-link fixture"]
@@ -160,17 +174,17 @@ final class NativeProbeTests: XCTestCase {
         link.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
         let accept = app.buttons["invitation-accept"]
-        let entry = app.staticTexts["Invitation 113 HTTPS conversation"]
+        let entry = app.staticTexts["Invitation 114 HTTPS conversation"]
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
         XCTAssertFalse(entry.exists)
-        capture("113-canonical-universal-link")
+        capture("114-canonical-universal-link")
         tap(accept)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
         XCTAssertTrue(entry.exists)
-        capture("113-canonical-universal-link-entry")
+        capture("114-canonical-universal-link-entry")
     }
 
-    func testClient113InvitationWithReduceMotion() throws {
+    func testClient114InvitationWithReduceMotion() throws {
         continueAfterFailure = false
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
@@ -193,16 +207,16 @@ final class NativeProbeTests: XCTestCase {
             }
         }
         waitFor(reduceMotion, value: "1", timeout: 5)
-        try launch(as: "blake", gateway: 55566, fixture: "invitation-113", appearance: "dark")
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
         openInvitationFixture("expiry")
         XCTAssertTrue(app.staticTexts["This invitation has expired."].waitForExistence(timeout: 10))
-        capture("113-invitation-reduce-motion")
+        capture("114-invitation-reduce-motion")
         tap(app.buttons["Done"])
         XCTAssertTrue(app.staticTexts["This invitation has expired."].waitForNonExistence(timeout: 6))
     }
 
-    func testClient113SenderShareAndRevoke() throws {
-        try launch(as: "avery", gateway: 55566, fixture: "invitation-113", appearance: "light")
+    func testClient114SenderEmailAndCopy() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
         let draft = app.textViews["composer-editor"].firstMatch
         let title = "New invitation fixture " + UUID().uuidString.prefix(5)
         tap(draft)
@@ -215,24 +229,28 @@ final class NativeProbeTests: XCTestCase {
         let emailAction = app.buttons["Share by email"]
         XCTAssertTrue(emailAction.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Manage invitations"].exists)
-        capture("113-author-share-sheet")
+        capture("114-author-share-sheet")
         tap(emailAction)
         let email = app.textFields["Recipient’s email"]
         tap(email)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        capture("114-share-sheet-keyboard")
         email.typeText("inbox@example.invalid")
         tap(app.buttons["Share"].firstMatch)
         XCTAssertTrue(app.staticTexts["Invitation sent"].waitForExistence(timeout: 10))
-        capture("113-author-invitation-sent")
+        capture("114-author-invitation-sent")
         let copy = app.buttons["Copy Link"]
         tap(copy)
         XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 10))
-        tap(app.buttons["Manage invitations"])
-        let copied = app.buttons.containing(.staticText, identifier: "Copied invitation").firstMatch
-        XCTAssertTrue(copied.waitForExistence(timeout: 6))
-        tap(copied)
-        tap(app.alerts.buttons["Revoke"])
-        XCTAssertTrue(app.staticTexts["Invitation revoked"].waitForExistence(timeout: 10))
-        XCTAssertTrue(copied.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Manage invitations"].exists)
+        XCTAssertFalse(app.buttons["Revoke older link"].exists)
+        XCTAssertFalse(app.staticTexts["One person can accept the link."].exists)
+        capture("114-author-link-copied")
+    }
+
+    private func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = 10) {
+        let match = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: timeout), .completed)
     }
 
     private func mail() throws -> [[String: Any]] {

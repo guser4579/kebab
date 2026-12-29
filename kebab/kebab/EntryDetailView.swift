@@ -356,7 +356,6 @@ struct EntryDetailView: View {
                 }
             }
             .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
-            .entryShareHost(feedViewModel: feedViewModel)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
         }

@@ -5,23 +5,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
     <meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://bjhyaqjimicxtgulvnrl.supabase.co; img-src blob:; base-uri 'none'; form-action 'none'">
     <title>Kebab invitation</title>
-    <link rel="stylesheet" href="./assets/invite.css">
+    <link rel="stylesheet" href="./assets/invite.css?v=114">
   </head>
   <body>
     <main aria-labelledby="invite-title">
-      <div class="mark" aria-hidden="true">K</div>
-      <h1 id="invite-title">You’re invited to Kebab</h1>
-      <p class="lede">Open Kebab to see your invitation to a private entry.</p>
+      <p class="brand">kebab</p>
+      <h1 id="invite-title">Invitation</h1>
+      <p id="invite-status" role="status">Open Kebab to see your invitation.</p>
 
-      <a id="open-kebab" class="primary" rel="noreferrer" hidden>Open in Kebab</a>
-      <a id="get-kebab" class="secondary" href="https://testflight.apple.com/join/h4dwR7DT" rel="noreferrer">Get the Kebab beta</a>
+      <div id="inviter" class="inviter" hidden>
+        <span class="avatar" aria-hidden="true">
+          <span id="initials"></span>
+          <img id="avatar" alt="" width="42" height="42" hidden>
+        </span>
+        <p id="inviter-name"></p>
+      </div>
+      <div id="preview" class="preview" hidden>
+        <p id="entry-teaser" hidden></p>
+        <p id="attachments" class="attachments" hidden>Attachments</p>
+      </div>
+      <div class="actions">
+        <a id="open-kebab" class="primary" rel="noreferrer" hidden>Open in Kebab</a>
+        <a id="get-kebab" class="secondary" href="https://testflight.apple.com/join/h4dwR7DT" rel="noreferrer">Get the Kebab beta</a>
+      </div>
 
-      <button id="copy-invitation" type="button" hidden>Copy invitation link</button>
-      <p id="invite-feedback" role="status"></p>
-      <p class="privacy">After installing, reopen this invitation. You can also copy the link and paste it into Kebab.</p>
+      <p id="install-note">After installing, reopen this invitation.</p>
     </main>
-    <script type="module" src="./assets/invite.js"></script>
+    <script type="module" src="./assets/invite.js?v=114"></script>
   </body>
 </html>

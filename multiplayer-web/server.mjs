@@ -10,7 +10,7 @@ const publicRoot = join(root, "public");
 
 const securityHeaders = Object.freeze({
   "Cache-Control": "no-store, private, max-age=0",
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src blob:; connect-src https://bjhyaqjimicxtgulvnrl.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "Cross-Origin-Opener-Policy": "same-origin",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
@@ -36,11 +36,11 @@ export function createInviteServer() {
       const requestURL = new URL(req.url ?? "/", "http://local.invalid");
       if (req.method !== "GET" || requestURL.search ||
           (requestURL.pathname !== "/" && !inviteTokenFromPath(requestURL.pathname))) {
-        if (req.method === "GET" && !requestURL.search && ["/assets/invite.js", "/invite/assets/invite.js"].includes(requestURL.pathname)) {
+        if (req.method === "GET" && ["", "?v=114"].includes(requestURL.search) && ["/assets/invite.js", "/invite/assets/invite.js"].includes(requestURL.pathname)) {
           streamAsset(res, join(publicRoot, "assets", "invite.js"), "text/javascript; charset=utf-8");
           return;
         }
-        if (req.method === "GET" && !requestURL.search && ["/assets/invite.css", "/invite/assets/invite.css"].includes(requestURL.pathname)) {
+        if (req.method === "GET" && ["", "?v=114"].includes(requestURL.search) && ["/assets/invite.css", "/invite/assets/invite.css"].includes(requestURL.pathname)) {
           streamAsset(res, join(publicRoot, "assets", "invite.css"), "text/css; charset=utf-8");
           return;
         }

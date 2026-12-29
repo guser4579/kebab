@@ -315,14 +315,8 @@ enum Style {
         /// the way around them. Full-screen flows are a different presentation
         /// and never inset.
         ///
-        /// Small enough that the sheet reads as an inset contour of the screen
-        /// rather than a card sitting inside it — see `PartialSheetSurface`,
-        /// where the bottom corners are drawn concentric to this inset.
         static let partialSheetGutter: CGFloat = Style.Spacing.x2
-        /// Radius of a partial sheet's top corners, which sit far from any
-        /// screen corner and so answer to nothing but themselves. Also the
-        /// floor for the concentric bottom corners, which is what they fall
-        /// back to on a display with no corner radius to be concentric with.
+        /// A uniform radius across all four corners of a floating sheet.
         static let partialSheetCornerRadius: CGFloat = 32
         /// Radius of the top corners of a container *fixed* to the bottom of
         /// a screen rather than presented over it — the menu's feedback

@@ -104,27 +104,6 @@ struct RootView: View {
                     .id(authViewModel.currentUserId)
             } else {
                 AuthView(viewModel: authViewModel)
-                    .safeAreaInset(edge: .top) {
-                        if multiplayerEnabled {
-                            VStack(spacing: Style.Spacing.x2) {
-                                if onboarding != nil || sharedLink != nil {
-                                    Text(signedOutLinkMessage)
-                                        .font(Style.Typography.meta())
-                                        .foregroundStyle(Style.Color.primaryText)
-                                }
-                                if onboarding == nil {
-                                    PasteButton(payloadType: String.self) { links in
-                                        if let text = links.first,
-                                           let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                                            openLink(url)
-                                        }
-                                    }
-                                    .accessibilityLabel("Paste invitation link")
-                                }
-                            }
-                            .padding(Style.Spacing.x3)
-                        }
-                    }
             }
         }
         .onOpenURL(perform: openLink)
@@ -138,13 +117,6 @@ struct RootView: View {
             )
 #endif
         }
-    }
-
-    private var signedOutLinkMessage: String {
-        if let onboarding {
-            return onboarding.proof == nil ? "This invitation is unavailable." : "Sign in to see your invitation"
-        }
-        return "Sign in to open the shared entry"
     }
 
     private func openLink(_ url: URL) {

@@ -8,14 +8,8 @@ struct MultiplayerShareView: View {
     let onDismiss: () -> Void
     @State private var enteringEmail = false
     @State private var email = ""
-    @State private var outgoing: [SentInvitation] = []
-    @State private var copiedLink: URL?
-    @State private var managingInvitations = false
-    @State private var revocationTarget: SentInvitation?
     @State private var busy = false
     @State private var error: String?
-    @State private var hasActiveLink = false
-    @State private var linkOperation = 0
     @StateObject private var toast = TransientNoticeCenter()
 
     var body: some View {
@@ -52,31 +46,6 @@ struct MultiplayerShareView: View {
                         EntryPartialSheetBack { enteringEmail = false; error = nil }
                             .disabled(busy)
                             .padding(.top, Style.Spacing.base)
-                    } else if managingInvitations {
-                        ForEach(outgoing) { item in
-                            Button {
-                                revocationTarget = item
-                            } label: {
-                                VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                                    Text(item.by_email ? "Email invitation" : "Copied invitation")
-                                        .foregroundStyle(Style.Color.primaryText)
-                                    Text(item.created_at.formatted(date: .abbreviated, time: .shortened))
-                                        .font(Style.Typography.meta())
-                                        .foregroundStyle(Style.Color.secondary)
-                                    Text(item.accepted ? "Revoke access" : "Revoke invitation")
-                                        .font(Style.Typography.meta())
-                                        .foregroundStyle(Style.Color.destructive)
-                                }
-                                .padding(.horizontal, Style.Layout.entryContentPadding)
-                                .padding(.vertical, Style.Spacing.x2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(busy)
-                        }
-                        EntryPartialSheetBack { managingInvitations = false; error = nil }
-                            .disabled(busy)
                     } else {
                         EntryPartialSheetRow(title: "Share by email", action: {
                             enteringEmail = true
@@ -87,33 +56,6 @@ struct MultiplayerShareView: View {
                             Task { await copyLink() }
                         }) { Icon("link-02") } trailing: { EmptyView() }
                         .disabled(busy)
-                        Text("One person can accept the link.")
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Style.Layout.entryContentPadding)
-                        if let copiedLink {
-                            ShareLink(item: copiedLink) {
-                                Label("Share invitation", systemImage: "square.and.arrow.up")
-                                    .font(Style.Typography.body())
-                                    .frame(minHeight: 44)
-                            }
-                            .foregroundStyle(Style.Color.primaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Style.Layout.entryContentPadding)
-                        }
-                        if !outgoing.isEmpty {
-                            EntryPartialSheetRow(title: "Manage invitations", action: {
-                                managingInvitations = true
-                            }) { Icon("link-02") } trailing: { EmptyView() }
-                            .disabled(busy)
-                        }
-                        if hasActiveLink {
-                            EntryPartialSheetRow(title: "Revoke older link", action: {
-                                Task { await revokeLegacyLink() }
-                            }) { Icon("close") } trailing: { EmptyView() }
-                            .disabled(busy)
-                        }
                     }
                     if let error {
                         Text(error)
@@ -128,33 +70,10 @@ struct MultiplayerShareView: View {
                 .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
             }
         }
-        .task(id: entry.id) {
-            let operation = linkOperation
-            await refreshInvitations()
-            let active = try? await feedViewModel.multiplayer?.hasEntryLink(entry.id)
-            if !Task.isCancelled, operation == linkOperation { hasActiveLink = active ?? false }
-        }
-        .alert(revocationTarget?.accepted == true ? "Revoke access?" : "Revoke invitation?",
-               isPresented: Binding(get: { revocationTarget != nil }, set: { if !$0 { revocationTarget = nil } }),
-               presenting: revocationTarget) { item in
-            Button("Revoke", role: .destructive) { Task { await revokeInvitation(item) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in
-            Text(item.accepted ? "The recipient will lose the access this invitation granted." : "This invitation will stop working.")
-        }
-    }
-
-    private func refreshInvitations() async {
-        guard let repository = feedViewModel.multiplayer else { return }
-        if let fresh = try? await repository.outgoingInvitations(entry.id), !Task.isCancelled {
-            outgoing = fresh
-            if outgoing.isEmpty { managingInvitations = false }
-        }
     }
 
     private func share() async {
-        let address = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        await send(email: address)
+        await send(email: email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
     private func copyLink() async {
@@ -169,86 +88,53 @@ struct MultiplayerShareView: View {
         error = nil
         defer { busy = false }
 
-        let key = "\(owner).\(entry.id).\(address == nil ? "copy" : "email")"
-        let previous = InvitationVault.read(InvitationOperation.self, key: key)
-        let operation: InvitationOperation
-        if let previous, previous.email == address,
-           Date().timeIntervalSince(previous.startedAt) < 20 * 3_600 {
-            operation = previous
-        } else {
-            operation = InvitationOperation(email: address)
-        }
-        guard InvitationVault.write(operation, key: key) else {
+        let key = "\(owner).\(entry.id).reusable-invitation"
+        var draft = InvitationVault.read(ReusableInvitationDraft.self, key: key) ?? ReusableInvitationDraft()
+        if !draft.isCurrent { draft = ReusableInvitationDraft() }
+        guard InvitationVault.write(draft, key: key) else {
             error = "Couldn’t save this invitation. Try again."
             return
         }
         do {
-            if address != nil {
-                try await repository.sendInvitation(entryID: entry.id, operation: operation)
-            } else {
-                try await repository.createInvitation(entryID: entry.id, operation: operation)
+            if draft.expiresAt == nil {
+                draft.expiresAt = try await repository.createInvitation(entryID: entry.id, operation: draft.operation)
+                InvitationVault.write(draft, key: key)
             }
             guard repository.supabase.auth.currentSession?.user.id == owner else { return }
-            InvitationVault.clear(key)
-            if address == nil {
-                let url = operation.link.url
-                UIPasteboard.general.setItems([[UTType.url.identifier: url]], options: [.localOnly: true])
-                copiedLink = url
-                toast.show("Link copied", announce: true)
-            } else {
+            if let address {
+                let deliveryKey = "\(key).delivery"
+                let saved = InvitationVault.read(InvitationOperation.self, key: deliveryKey)
+                let delivery: InvitationOperation
+                if let saved, saved.email == address, saved.token == draft.operation.token,
+                   Date().timeIntervalSince(saved.startedAt) < 20 * 3600 {
+                    delivery = saved
+                } else {
+                    delivery = InvitationOperation(email: address, token: draft.operation.token)
+                }
+                guard InvitationVault.write(delivery, key: deliveryKey) else {
+                    error = "Couldn’t save this invitation. Try again."
+                    return
+                }
+                try await repository.sendInvitation(entryID: entry.id, operation: delivery)
+                guard repository.supabase.auth.currentSession?.user.id == owner else { return }
+                InvitationVault.clear(deliveryKey)
                 enteringEmail = false
                 email = ""
                 toast.show("Invitation sent", announce: true)
+            } else {
+                let url = draft.operation.link.url
+                UIPasteboard.general.setItems([[UTType.url.identifier: url]], options: [.localOnly: true])
+                toast.show("Link copied", announce: true)
             }
-            await refreshInvitations()
             await feedViewModel.refreshSharedEntry(entry.id)
         } catch {
-            if case FunctionsError.httpError(400, _) = error {
-                self.error = "Check the email and make sure the entry can be shared."
-            } else {
-                self.error = "Couldn’t share this entry. Try again."
+            if !Task.isCancelled {
+                if case FunctionsError.httpError(400, _) = error, address != nil {
+                    self.error = "Check the email address and try again."
+                } else {
+                    self.error = address == nil ? "Couldn’t create a link. Try again." : "Couldn’t send the invitation. Try again."
+                }
             }
-        }
-    }
-
-    private func revokeInvitation(_ item: SentInvitation) async {
-        guard !busy, let repository = feedViewModel.multiplayer,
-              let owner = feedViewModel.currentUserId,
-              repository.supabase.auth.currentSession?.user.id == owner else { return }
-        busy = true
-        error = nil
-        defer { busy = false }
-        let key = "\(owner).revoke.\(item.id)"
-        let receipt = InvitationVault.read(UUID.self, key: key) ?? UUID()
-        guard InvitationVault.write(receipt, key: key) else {
-            error = "Couldn’t save this change. Try again."
-            return
-        }
-        do {
-            try await repository.revokeInvitation(item.id, mutationID: receipt)
-            guard repository.supabase.auth.currentSession?.user.id == owner else { return }
-            InvitationVault.clear(key)
-            copiedLink = nil
-            toast.show(item.accepted ? "Access revoked" : "Invitation revoked", announce: true)
-            await refreshInvitations()
-        } catch {
-            self.error = "Couldn’t revoke the invitation. Try again."
-        }
-    }
-
-    private func revokeLegacyLink() async {
-        guard !busy, hasActiveLink, let repository = feedViewModel.multiplayer else { return }
-        busy = true
-        linkOperation += 1
-        hasActiveLink = false
-        error = nil
-        defer { busy = false }
-        do {
-            try await repository.revokeLink(entry.id)
-            toast.show("Link revoked", announce: true)
-        } catch {
-            hasActiveLink = (try? await repository.hasEntryLink(entry.id)) ?? true
-            self.error = "Couldn’t revoke the link. Try again."
         }
     }
 }
@@ -257,13 +143,13 @@ struct SharedEntryLinkView: View {
     let link: SharedEntryLink
     let repository: MultiplayerRepository
     let open: (UUID) async -> Void
-    @Environment(\.dismiss) private var dismiss
+    let onDismiss: () -> Void
     @State private var state: SharedEntryLinkResolution.State?
     @State private var busy = false
     @State private var failed = false
 
     var body: some View {
-        EntryPartialSheet(title: "Shared entry", onDismiss: { dismiss() }) {
+        EntryPartialSheet(title: "Shared entry", onDismiss: onDismiss) {
             VStack(spacing: Style.Spacing.x3) {
                 Text(message)
                     .font(Style.Typography.body())
@@ -303,8 +189,8 @@ struct SharedEntryLinkView: View {
             guard !Task.isCancelled else { return }
             state = result.state
             if result.state == .available, let id = result.entry_id {
+                onDismiss()
                 await open(id)
-                dismiss()
             }
         } catch {
             failed = !Task.isCancelled
@@ -318,8 +204,6 @@ struct MultiplayerActivityView: View {
     let open: (UUID) async -> Void
     var onRead: () async -> Void = {}
     var openInvitation: (PendingInvitation) -> Void = { _ in }
-    var pasteInvitation: (String) -> Void = { _ in }
-    @State private var invitations: [ReceivedInvitation] = []
     @State private var savedInvitation: PendingInvitation?
     @Environment(\.dismiss) private var dismiss
     @State private var linkRequests: [SharedEntryLinkRequest] = []
@@ -353,19 +237,7 @@ struct MultiplayerActivityView: View {
                             .frame(minHeight: 44)
                             .padding(.horizontal, Style.Layout.entryContentPadding)
                     }
-                    ForEach(invitations) { invitation in
-                        Button("Invitation from \(invitation.inviter)") {
-                            openInvitation(PendingInvitation(proof: InvitationProof(id: invitation.id)))
-                        }
-                        .frame(minHeight: 44)
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                    }
-                    PasteButton(payloadType: String.self) { links in
-                        if let link = links.first { pasteInvitation(link) }
-                    }
-                    .accessibilityLabel("Paste invitation link")
-                    .padding(Style.Layout.entryContentPadding)
-                    if rows.isEmpty && accessRequests.isEmpty && linkRequests.isEmpty && invitations.isEmpty {
+                    if rows.isEmpty && accessRequests.isEmpty && linkRequests.isEmpty && savedInvitation == nil {
                         Text(status).foregroundStyle(Style.Color.secondary)
                             .padding(Style.Layout.entryContentPadding)
                     }
@@ -429,23 +301,19 @@ struct MultiplayerActivityView: View {
                                     .frame(width: 7, height: 7)
                                 ProfileRail(person: row.actor ?? .init(name: "Kebab")) {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        if let actor = row.actor {
-                                            IdentityMetadata(person: actor, metadata: Style.Timestamp.absolute(for: row.created_at))
-                                        } else {
-                                            Text(Style.Timestamp.absolute(for: row.created_at))
-                                                .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
-                                        }
+                                        IdentityMetadata(person: row.actor ?? .init(name: "Kebab"),
+                                                         metadata: Style.Timestamp.absolute(for: row.created_at))
                                         Text(row.title(viewer: repository.supabase.auth.currentSession?.user.id))
                                             .font(Style.Typography.body())
                                     }
                                 }
                                 Spacer()
-                                if row.entry_id != nil { Image(systemName: "chevron.right") }
                             }
                             .padding(Style.Layout.entryContentPadding)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("multiplayer-activity-row")
                         .accessibilityValue(row.read_at == nil ? "Unread" : "Read")
                         Rectangle().fill(Style.Color.separator).frame(height: 1)
                     }
@@ -463,7 +331,6 @@ struct MultiplayerActivityView: View {
     private func refresh() async {
         async let incoming = try? repository.incomingAccessRequests()
         async let incomingLinks = try? repository.incomingLinkRequests()
-        async let incomingInvitations = try? repository.incomingInvitations()
         let local = InvitationVault.pending
         savedInvitation = local?.acceptingUser == nil ||
             local?.acceptingUser == repository.supabase.auth.currentSession?.user.id ? local : nil
@@ -480,9 +347,7 @@ struct MultiplayerActivityView: View {
         if let requests = await incomingLinks, !Task.isCancelled {
             linkRequests = requests
         }
-        if let received = await incomingInvitations, !Task.isCancelled {
-            invitations = received.filter { $0.id != savedInvitation?.proof?.p_invite_id }
-        }
+
     }
 
     private func decide(_ request: SharedEntryLinkRequest, approve: Bool) async {
