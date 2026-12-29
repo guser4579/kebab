@@ -112,7 +112,7 @@ struct EntryRowView: View {
                 .simultaneousGesture(TapGesture().onEnded { onResultActivated?() })
             }
 
-            EntryProfileRail(entry: entry) {
+            EntryProfileRail(entry: entry) { bodyLeadingInset in
                 headerRow
                     // zIndex(1) ensures the header's extended tap area sits above the card
                     // in hit-testing order when a link-only entry has no text buffer below it.
@@ -134,11 +134,12 @@ struct EntryRowView: View {
 
                     if markup?.isPlain != false { bodyToggle }
 
-                    Color.clear
-                        .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
+                    if !hasImages && !hasFiles {
+                        Color.clear.frame(height: hasLinkCard ? Style.Spacing.x2 : Style.Spacing.x3)
+                    }
                 }
 
-                EntryMediaStack(entry: entry)
+                EntryMediaStack(entry: entry, bodyLeadingInset: bodyLeadingInset)
 
                 if let link = entry.linkAttachment, !entry.isContentHidden {
                     SourceCardView(attachment: link, footerOnlyOpensLink: true)

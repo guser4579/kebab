@@ -93,9 +93,10 @@ private struct ResolvedEntryIdentity: DynamicProperty {
 struct EntryProfileRail<Content: View>: View {
     private let identity: ResolvedEntryIdentity
     private let threadNode: UUID?
-    @ViewBuilder let content: () -> Content
+    private var dimensions = ProfileRailDimensions()
+    @ViewBuilder let content: (CGFloat) -> Content
 
-    init(entry: Entry, inThread: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    init(entry: Entry, inThread: Bool = false, @ViewBuilder content: @escaping (CGFloat) -> Content) {
         identity = ResolvedEntryIdentity(entry: entry)
         threadNode = inThread ? entry.id : nil
         self.content = content
@@ -115,15 +116,24 @@ struct EntryProfileRail<Content: View>: View {
                 .accessibilityHidden(true)
             }
 
-            EntryBodyLayout {
-                IdentityAvatar(person: people?.author)
+            EntryBodyLayout(bodyLeadingInset: dimensions.bodyLeadingInset) {
+                IdentityAvatar(person: people?.author, diameter: dimensions.avatarDiameter)
                     .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
                         guard let threadNode else { return [:] }
                         return [threadNode: anchor]
                     }
-                content()
+                content(dimensions.bodyLeadingInset)
             }
         }
+    }
+}
+
+private struct ProfileRailDimensions: DynamicProperty {
+    @ScaledMetric(relativeTo: .subheadline) private var diameter: CGFloat = 40
+
+    var avatarDiameter: CGFloat { min(diameter, 52) }
+    var bodyLeadingInset: CGFloat {
+        Style.Layout.entryContentPadding + avatarDiameter + Style.Spacing.x3
     }
 }
 
@@ -134,37 +144,36 @@ struct EntryFullWidthMedia: LayoutValueKey {
 }
 
 private struct EntryBodyLayout: Layout {
+    let bodyLeadingInset: CGFloat
     private let inset = Style.Layout.entryContentPadding
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let avatar = subviews[0].sizeThatFits(.unspecified)
-        let leading = inset + avatar.width + Style.Spacing.x3
         let rows = subviews.dropFirst()
-        let width = proposal.width ?? (leading + inset + (rows.map {
+        let width = proposal.width ?? (bodyLeadingInset + inset + (rows.map {
             $0.sizeThatFits(.unspecified).width
         }.max() ?? 0))
         let height = rows.reduce(CGFloat.zero) { height, row in
-            height + row.sizeThatFits(rowProposal(row, width: width, leading: leading)).height
+            height + row.sizeThatFits(rowProposal(row, width: width)).height
         }
         return CGSize(width: width, height: max(avatar.height, height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let avatar = subviews[0].sizeThatFits(.unspecified)
-        let leading = inset + avatar.width + Style.Spacing.x3
         subviews[0].place(at: CGPoint(x: bounds.minX + inset, y: bounds.minY),
                           anchor: .topLeading, proposal: ProposedViewSize(avatar))
         var y = bounds.minY
         for row in subviews.dropFirst() {
-            let proposed = rowProposal(row, width: bounds.width, leading: leading)
-            let x = row[EntryFullWidthMedia.self] ? bounds.minX : bounds.minX + leading
+            let proposed = rowProposal(row, width: bounds.width)
+            let x = row[EntryFullWidthMedia.self] ? bounds.minX : bounds.minX + bodyLeadingInset
             row.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: proposed)
             y += row.sizeThatFits(proposed).height
         }
     }
 
-    private func rowProposal(_ row: LayoutSubview, width: CGFloat, leading: CGFloat) -> ProposedViewSize {
-        ProposedViewSize(width: row[EntryFullWidthMedia.self] ? width : max(0, width - leading - inset),
+    private func rowProposal(_ row: LayoutSubview, width: CGFloat) -> ProposedViewSize {
+        ProposedViewSize(width: row[EntryFullWidthMedia.self] ? width : max(0, width - bodyLeadingInset - inset),
                          height: nil)
     }
 }
@@ -173,10 +182,11 @@ struct ProfileRail<Content: View>: View {
     let person: EntryIdentity.Person?
     var alignment: VerticalAlignment = .top
     @ViewBuilder let content: () -> Content
+    private var dimensions = ProfileRailDimensions()
 
     var body: some View {
         HStack(alignment: alignment, spacing: Style.Spacing.x3) {
-            IdentityAvatar(person: person)
+            IdentityAvatar(person: person, diameter: dimensions.avatarDiameter)
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -290,10 +300,10 @@ struct EntryReminderMetadata: View {
 
 private struct IdentityAvatar: View {
     let person: EntryIdentity.Person?
+    let diameter: CGFloat
     @Environment(\.supabase) private var client
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.profileAvatars) private var registry
-    @ScaledMetric(relativeTo: .subheadline) private var diameter = 40.0
     @State private var result: (key: URL, value: JournalImageObject.LoadResult)?
 
     var body: some View {
@@ -321,7 +331,7 @@ private struct IdentityAvatar: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: min(diameter, 52), height: min(diameter, 52))
+        .frame(width: diameter, height: diameter)
         .clipShape(Circle())
         .accessibilityHidden(true)
         .task(id: person) {

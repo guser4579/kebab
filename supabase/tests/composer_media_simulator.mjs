@@ -80,11 +80,16 @@ function serve() {
 
         if (!photos.has(key)) return res.writeHead(404).end();
         if (userID !== folder) {
-          const entries = await call("/rest/v1/rpc/multiplayer_feed_page_102", {jwt, method: "POST", body: {}});
           const reference = (bucket === "entry-files" ? "editor:" : "") + folder + "/" + filename;
-          if (!entries.some(entry => [...(entry.attachments ?? []), ...(entry.editor_media ?? [])]
-            .some(attachment => attachment.url === reference))) {
-            return res.writeHead(403).end();
+          const replyMedia = bucket === "entry-files" ? await call("/rest/v1/rpc/kebab_editor_media_107", {
+            jwt, method: "POST", body: {p_entry_id: filename.slice(0, 36)}
+          }) : null;
+          if (!replyMedia?.some(attachment => attachment.url === reference)) {
+            const entries = await call("/rest/v1/rpc/multiplayer_feed_page_102", {jwt, method: "POST", body: {}});
+            if (!entries.some(entry => [...(entry.attachments ?? []), ...(entry.editor_media ?? [])]
+              .some(attachment => attachment.url === reference))) {
+              return res.writeHead(403).end();
+            }
           }
         }
         const token = randomUUID();
@@ -114,16 +119,7 @@ function serve() {
   }).listen(port, "127.0.0.1", () => console.log("Composer simulator photo gateway ready on " + port));
 }
 
-async function seedShared(photos) {
-  assert.equal(photos.length, 3, "Pass three JPEG fixture paths.");
-  const recipients = postgres(
-    "select email from auth.users where email like '%-visual-104-%@kebab.example' order by email;"
-  ).split("\n").filter(Boolean);
-  assert(recipients.length >= 2, "Seed the local visual-104 fixtures first.");
-  const author = await login("composer-110-" + randomUUID() + "@kebab.example");
-  const title = "Build 110 signed shared photos";
-  const rpc = (name, body) => call("/rest/v1/rpc/" + name, {jwt: author.jwt, method: "POST", body});
-  const mutation = randomUUID();
+async function uploadPhotos(author, mutation, photos) {
   const attachments = [];
   for (const [index, photo] of photos.entries()) {
     const path = author.id + "/" + mutation + "-" + index + ".jpg";
@@ -134,20 +130,47 @@ async function seedShared(photos) {
     assert(response.ok, "Local photo upload failed with HTTP " + response.status);
     attachments.push({type: "image", url: "editor:" + path});
   }
-  const root = await createEntry(call, author, title);
+  return attachments;
+}
+
+async function seedShared(photos, layoutFixture = false) {
+  assert.equal(photos.length, 3, "Pass three JPEG fixture paths.");
+  const recipients = postgres(
+    "select email from auth.users where email like '%-visual-104-%@kebab.example' order by email;"
+  ).split("\n").filter(Boolean);
+  assert(recipients.length >= 2, "Seed the local visual-104 fixtures first.");
+  const author = await login("composer-gallery-" + randomUUID() + "@kebab.example");
+  const content = layoutFixture
+    ? "**Gallery layout notes**\n\nA second paragraph.\n\n- [ ] Pack a map"
+    : "Build 110 signed shared photos";
+  const rpc = (name, body) => call("/rest/v1/rpc/" + name, {jwt: author.jwt, method: "POST", body});
+  const mutation = randomUUID();
+  const attachments = await uploadPhotos(author, mutation, photos);
+  const root = await createEntry(call, author, content);
+  let context;
   for (const email of recipients) {
-    await rpc("multiplayer_share_with_email", {
+    const result = await rpc("multiplayer_share_with_email", {
       p_entry_id: root, p_email: email, p_opaque_token: randomBytes(32).toString("base64url"),
       p_mutation_id: randomUUID()
     });
+    context = result.context_id;
   }
   const [entry] = await call("/rest/v1/entries?select=revision&id=eq." + root, {jwt: author.jwt});
   await rpc("kebab_editor_update_107", {
-    p_entry_id: root, p_expected_revision: entry.revision, p_content: title,
+    p_entry_id: root, p_expected_revision: entry.revision, p_content: content,
     p_mutation_id: mutation, p_attachments: attachments
   });
-  console.log("Seeded a three-photo gallery for the local visual test accounts.");
+  if (layoutFixture) {
+    const reply = randomUUID();
+    await rpc("multiplayer_append_reply_107", {
+      p_entry_id: reply, p_context_id: context, p_parent_id: root, p_mutation_id: reply,
+      p_content: "**Gallery layout comment**\n\nAnother paragraph.\n\n- [ ] Refill the bottle",
+      p_attachments: await uploadPhotos(author, reply, photos.slice(0, 1))
+    });
+  }
+  console.log("Seeded posted photos for the local visual test accounts.");
 }
 
 if (process.argv[2] === "--serve") serve();
 else if (process.argv[2] === "--seed-shared") await seedShared(process.argv.slice(3));
+else if (process.argv[2] === "--seed-gallery-layout") await seedShared(process.argv.slice(3), true);

@@ -48,7 +48,7 @@ struct EntryContentView: View {
     }
 
     var body: some View {
-        EntryProfileRail(entry: entry, inThread: inHistory) {
+        EntryProfileRail(entry: entry, inThread: inHistory) { bodyLeadingInset in
             headerRow
 
             Color.clear
@@ -65,11 +65,12 @@ struct EntryContentView: View {
             } else if !entry.content.isEmpty {
                 contentText
 
-                Color.clear
-                    .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
+                if !hasImages && !hasFiles {
+                    Color.clear.frame(height: hasLinkCard ? Style.Spacing.x2 : Style.Spacing.x3)
+                }
             }
 
-            EntryMediaStack(entry: entry)
+            EntryMediaStack(entry: entry, bodyLeadingInset: bodyLeadingInset)
 
             if let link = entry.linkAttachment, !entry.isContentHidden {
                 SourceCardView(attachment: link)

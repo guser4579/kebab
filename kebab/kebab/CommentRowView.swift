@@ -47,7 +47,7 @@ struct CommentRowView: View {
                     }
                 }
 
-                EntryProfileRail(entry: comment, inThread: inHistory) {
+                EntryProfileRail(entry: comment, inThread: inHistory) { bodyLeadingInset in
                     headerRow
 
                     Color.clear
@@ -55,7 +55,8 @@ struct CommentRowView: View {
 
                     contentText
                     if !comment.isContentHidden && !comment.isTombstone {
-                        EntryMediaStack(entry: comment, spacing: Style.Spacing.x2)
+                        EntryMediaStack(entry: comment, bodyLeadingInset: bodyLeadingInset,
+                                        spacing: Style.Spacing.x2, bodyToFilesSpacing: 0)
                         if let link = comment.linkAttachment {
                             SourceCardView(attachment: link)
                                 .padding(.top, Style.Spacing.x2)

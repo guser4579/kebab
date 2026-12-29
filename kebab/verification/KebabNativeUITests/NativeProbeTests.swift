@@ -1532,20 +1532,72 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(attachmentPreviews.descendants(matching: .any)["Selected photo 1"].firstMatch.exists)
     }
 
-    private func assertFullBleed(_ gallery: XCUIElement, count: Int, screenshot: String) {
-        XCTAssertTrue(gallery.waitForExistence(timeout: 12))
+    private func assertTile(_ tile: XCUIElement, alignedTo body: XCUIElement, below lastLine: XCUIElement? = nil) {
+        let bodyFrame = (lastLine ?? body).frame
+        let tileFrame = tile.frame
+        // A collapsed rich body can end in its disclosure control.
+        let disclosures = app.buttons.matching(NSPredicate(format: "label IN %@", ["Show more", "Show less"]))
+        let bodyBottom = disclosures.allElementsBoundByIndex.map(\.frame).reduce(bodyFrame.maxY) { bottom, frame in
+            guard frame.minY >= bodyFrame.maxY - 1, frame.maxY <= tileFrame.minY else { return bottom }
+            return max(bottom, frame.maxY)
+        }
+        XCTAssertEqual(tileFrame.minX, body.frame.minX, accuracy: 1)
+        XCTAssertEqual(tileFrame.minY - bodyBottom, 8, accuracy: 1)
+        XCTAssertEqual(tileFrame.width, 221, accuracy: 1)
+        XCTAssertEqual(tileFrame.height, 175, accuracy: 1)
+    }
+
+    private func assertSinglePhoto(alignedTo body: XCUIElement, below lastLine: XCUIElement? = nil,
+                                   screenshot: String) throws -> XCUIElement {
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                      "posted-image-0", "Photo 1 of 1"))
+        XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 12))
+        let bottom = (lastLine ?? body).frame.maxY
+        let tile = try XCTUnwrap(tiles.allElementsBoundByIndex.min {
+            abs($0.frame.minY - bottom) < abs($1.frame.minY - bottom)
+        })
+        assertTile(tile, alignedTo: body, below: lastLine)
+        XCTAssertFalse(app.scrollViews.matching(identifier: "posted-image-gallery")
+            .containing(.button, identifier: "Photo 1 of 1").firstMatch.exists)
+        capture(screenshot)
+        return tile
+    }
+
+    private func assertScrollingGallery(alignedTo body: XCUIElement, below lastLine: XCUIElement? = nil,
+                                        count: Int, screenshot: String) throws -> XCUIElement {
+        let galleries = app.scrollViews.matching(identifier: "posted-image-gallery")
+            .containing(.button, identifier: "Photo 1 of \(count)")
+        XCTAssertTrue(galleries.firstMatch.waitForExistence(timeout: 12))
+        let bottom = (lastLine ?? body).frame.maxY
+        let gallery = try XCTUnwrap(galleries.allElementsBoundByIndex.min {
+            abs($0.frame.minY - bottom) < abs($1.frame.minY - bottom)
+        })
+        let visibleBottom = app.frame.maxY - 86
+        for _ in 0..<3 where gallery.frame.maxY > visibleBottom + 1 {
+            let travel = min(gallery.frame.maxY - visibleBottom + 8, 160)
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.78))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -travel)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
         let first = gallery.buttons["posted-image-0"]
         let last = gallery.buttons["posted-image-\(count - 1)"]
         XCTAssertEqual(gallery.frame.minX, app.frame.minX, accuracy: 1)
         XCTAssertEqual(gallery.frame.maxX, app.frame.maxX, accuracy: 1)
-        XCTAssertEqual(first.frame.minX, app.frame.minX, accuracy: 1)
+        assertTile(first, alignedTo: body, below: lastLine)
         XCTAssertEqual(first.label, "Photo 1 of \(count)")
+        capture(screenshot + "-initial")
+
+        let gutter = first.frame.minX - gallery.frame.minX
+        let start = gallery.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
+        start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -gutter - 24, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertLessThanOrEqual(first.frame.minX, app.frame.minX + 2)
+        XCTAssertGreaterThan(first.frame.maxX, app.frame.minX + 44)
         capture(screenshot + "-leading")
-        if count > 1 {
-            for _ in 0..<3 where last.frame.maxX > app.frame.maxX + 2 { gallery.swipeLeft() }
-        }
+        for _ in 0..<3 where last.frame.maxX > app.frame.maxX + 2 { gallery.swipeLeft() }
         XCTAssertEqual(last.frame.maxX, app.frame.maxX, accuracy: 2)
         capture(screenshot + "-trailing")
+        return gallery
     }
 
     func testClient110CompactPhotoRemovalAndHandoff() throws {
@@ -1601,7 +1653,7 @@ final class NativeProbeTests: XCTestCase {
         clearComposerFixtureIfNeeded(draft)
     }
 
-    func testClient110OfflinePhotoDraftAndGallery() throws {
+    func testClient111OfflinePhotoDraftAndGallery() throws {
         try launch(as: "blake", gateway: 55564, fixture: "visual-104", appearance: "dark")
         defer { try? setVisual103("network/up", port: 55564) }
         let draft = app.textViews["composer-editor"].firstMatch
@@ -1622,40 +1674,53 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(draft.value as? String, String(title))
         assertPhotoPreviews(3)
         XCTAssertTrue(send.isEnabled)
-        capture("110-offline-draft-restored")
+        capture("111-offline-draft-restored")
         tap(send)
         let titleRow = app.staticTexts[String(title)]
         XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
-        let gallery = app.scrollViews["posted-image-gallery"].firstMatch
-        assertFullBleed(gallery, count: 3, screenshot: "110-feed-gallery")
+        _ = try assertScrollingGallery(alignedTo: titleRow, count: 3, screenshot: "111-feed-gallery")
         try setVisual103("network/up", port: 55564)
         app.terminate()
         app.launch()
         XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
         tap(titleRow)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
-        assertFullBleed(gallery, count: 3, screenshot: "110-entry-detail-gallery")
+        let gallery = try assertScrollingGallery(alignedTo: titleRow, count: 3, screenshot: "111-entry-detail-gallery")
         tap(gallery.buttons["posted-image-2"])
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
-        capture("110-unchanged-posted-photo-pager")
+        XCTAssertTrue(app.pageIndicators.firstMatch.exists)
+        capture("111-posted-photo-pager")
         tap(app.buttons["Close"])
     }
 
-    func testClient110SharedGalleryAtAccessibilitySize() throws {
+    func testClient111SharedGalleryAtAccessibilitySize() throws {
         try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
-        let title = app.staticTexts["Build 110 signed shared photos"].firstMatch
-        scrollToBody(title)
-        let gallery = app.scrollViews.matching(identifier: "posted-image-gallery")
-            .containing(.button, identifier: "posted-image-2").firstMatch
+        let title = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery layout notes")).firstMatch
+        let checklist = app.buttons["Pack a map"].firstMatch
+        scrollToBody(checklist)
         XCTAssertGreaterThan(title.frame.minX, app.frame.minX + 16)
-        assertFullBleed(gallery, count: 3, screenshot: "110-shared-large-text-gallery")
+        let gallery = try assertScrollingGallery(alignedTo: title, below: checklist, count: 3,
+                                                 screenshot: "111-shared-large-text-gallery")
         tap(gallery.buttons["posted-image-2"])
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
-        capture("110-shared-large-text-pager")
+        capture("111-shared-large-text-pager")
         tap(app.buttons["Close"])
     }
 
-    func testClient110ThreadPhotoPreviewsAndEditDraft() throws {
+    func testClient111RichCommentGallerySpacing() throws {
+        try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
+        let title = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery layout notes")).firstMatch
+        scrollToBody(title)
+        tap(title)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        let heading = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Gallery layout comment")).firstMatch
+        let lastLine = app.buttons["Refill the bottle"].firstMatch
+        scrollToBody(lastLine)
+        XCTAssertTrue(heading.label.contains("Another paragraph."))
+        _ = try assertSinglePhoto(alignedTo: heading, below: lastLine, screenshot: "111-rich-comment-checklist")
+    }
+
+    func testClient111ThreadPhotoPreviewsAndEditDraft() throws {
         try launch(as: "avery", gateway: 55562, fixture: "visual-104", appearance: "light")
         let draft = app.textViews["composer-editor"].firstMatch
         let compactPlus = app.buttons["composer-options-toggle"].firstMatch
@@ -1666,14 +1731,27 @@ final class NativeProbeTests: XCTestCase {
         clearComposerFixtureIfNeeded(draft)
         tap(draft)
         draft.typeText(String(title))
-        tap(app.buttons["Send entry"].firstMatch)
+        tap(compactPlus)
+        selectComposerPhoto()
+        assertPhotoPreviews(1)
+        let rootSend = app.buttons["Send entry"].firstMatch
+        let rootReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in rootSend.isEnabled },
+                                                   object: rootSend)
+        XCTAssertEqual(XCTWaiter.wait(for: [rootReady], timeout: 8), .completed)
+        tap(rootSend)
         let root = app.staticTexts[String(title)].firstMatch
         XCTAssertTrue(root.waitForExistence(timeout: 10))
+        let single = try assertSinglePhoto(alignedTo: root, screenshot: "111-entry-single-photo")
+        tap(single)
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.pageIndicators.firstMatch.exists)
+        tap(app.buttons["Close"])
         tap(root)
         if !app.staticTexts["Entry"].waitForExistence(timeout: 3) {
             tap(commentAction("Add comment"))
         }
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 6))
+        _ = try assertSinglePhoto(alignedTo: root, screenshot: "111-detail-single-photo")
 
         let comment = "Photo comment " + UUID().uuidString.prefix(6)
         tap(draft)
@@ -1685,12 +1763,11 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["Send comment"])
         let commentText = app.staticTexts[String(comment)]
         XCTAssertTrue(commentText.waitForExistence(timeout: 12))
-        let gallery = app.scrollViews["posted-image-gallery"].firstMatch
         XCTAssertTrue(commentAction("Open comment").waitForExistence(timeout: 15))
-        assertFullBleed(gallery, count: 1, screenshot: "110-posted-comment")
+        _ = try assertSinglePhoto(alignedTo: commentText, screenshot: "111-comment-single-photo")
         tap(commentText)
         XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 6))
-        assertFullBleed(gallery, count: 1, screenshot: "110-focused-comment")
+        _ = try assertSinglePhoto(alignedTo: commentText, screenshot: "111-focused-single-photo")
 
         openRichText()
         XCTAssertTrue(app.staticTexts["Reply"].exists)
@@ -1705,6 +1782,7 @@ final class NativeProbeTests: XCTestCase {
         let replyText = app.staticTexts[String(reply)]
         XCTAssertTrue(replyText.waitForExistence(timeout: 12))
         scrollToBody(replyText)
+        _ = try assertSinglePhoto(alignedTo: replyText, screenshot: "111-reply-single-photo")
         tap(replyText)
         XCTAssertTrue(app.staticTexts[String(reply)].exists)
         let more = app.buttons.matching(identifier: "More comment actions").allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in
@@ -1731,7 +1809,9 @@ final class NativeProbeTests: XCTestCase {
         tap(attachmentPreviews.buttons["composer-remove-photo-1"])
         assertPhotoPreviews(1)
         tap(app.buttons["full-screen-editor-submit"])
-        XCTAssertTrue(app.staticTexts[String(reply) + " revised"].waitForExistence(timeout: 15))
+        let editedReply = app.staticTexts[String(reply) + " revised"]
+        XCTAssertTrue(editedReply.waitForExistence(timeout: 15))
+        _ = try assertSinglePhoto(alignedTo: editedReply, screenshot: "111-edited-reply-single-photo")
     }
 
     func testClient104FocusedPathAndBack() throws {

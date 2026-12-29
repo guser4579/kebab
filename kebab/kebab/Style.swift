@@ -251,6 +251,8 @@ enum Style {
         static let replyBelowBody: CGFloat = x3
         /// Reply count below reply icon row
         static let replyCountBelowIcon: CGFloat = x2
+        /// Gap after a posted body and before its first photo gallery.
+        static let bodyToPhotoGallery: CGFloat = x2
         /// Composer inner padding vertical
         static let composerPaddingVertical: CGFloat = x3
         /// Composer inner padding left

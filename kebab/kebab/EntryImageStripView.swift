@@ -5,12 +5,12 @@
 
 import SwiftUI
 
-/// Renders an entry's image attachments as a horizontal strip of uniform
-/// cards (never a grid), scrolling sideways when they overflow the row.
-/// Tapping any image opens a full-screen pager.
+/// A single photo is an inline tile. A run of photos uses the same tile
+/// in a full-width viewport with a scrollable leading inset.
 struct EntryImageStripView: View {
 
     let attachments: [EntryAttachment]
+    let bodyLeadingInset: CGFloat
 
     private struct ViewerState: Identifiable {
         let id: Int
@@ -20,24 +20,27 @@ struct EntryImageStripView: View {
 
     private let cornerRadius: CGFloat = 12
     private let cellSpacing: CGFloat = 8
-    private let preferredCellWidth: CGFloat = 221
-    private let aspectRatio: CGFloat = 221 / 175
+    private let tileWidth: CGFloat = 221
+    private let tileHeight: CGFloat = 175
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: cellSpacing) {
-                ForEach(attachments.indices, id: \.self) { index in
-                    cell(index)
-                        .containerRelativeFrame(.horizontal) { width, _ in
-                            let gaps = CGFloat(attachments.count - 1) * cellSpacing
-                            let equalShare = (width - gaps) / CGFloat(attachments.count)
-                            return max(min(preferredCellWidth, width), equalShare)
+        Group {
+            if attachments.count == 1 {
+                cell(0)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: cellSpacing) {
+                        ForEach(attachments.indices, id: \.self) { index in
+                            cell(index)
                         }
+                    }
+                    .padding(.leading, bodyLeadingInset)
                 }
+                .defaultScrollAnchor(.leading, for: .initialOffset)
+                .scrollBounceBehavior(.basedOnSize, axes: [.horizontal])
+                .accessibilityIdentifier("posted-image-gallery")
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: [.horizontal])
-        .accessibilityIdentifier("posted-image-gallery")
         .fullScreenCover(item: $viewer) { state in
             ImageViewerView(attachments: attachments, initialIndex: state.id)
         }
@@ -52,7 +55,7 @@ struct EntryImageStripView: View {
                 .overlay {
                     JournalThumbnail(reference: attachments[index].url)
                 }
-                .aspectRatio(aspectRatio, contentMode: .fit)
+                .frame(width: tileWidth, height: tileHeight)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius)
@@ -94,20 +97,18 @@ private struct ImageViewerView: View {
                 .opacity(1 - dismissProgress)
                 .ignoresSafeArea()
 
-            TabView(selection: $currentIndex) {
-                ForEach(Array(attachments.enumerated()), id: \.offset) { index, attachment in
-                    JournalImage(reference: attachment.url) { image in
-                        if let image {
-                            ZoomableImageView(image: image, isCurrent: index == currentIndex, onDismissDrag: handleDismissDrag)
-                        } else {
-                            ProgressView().tint(Style.Color.secondary)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if attachments.count == 1 {
+                    page(at: initialIndex)
+                } else {
+                    TabView(selection: $currentIndex) {
+                        ForEach(attachments.indices, id: \.self) { index in
+                            page(at: index).tag(index)
                         }
                     }
-                    .tag(index)
+                    .tabViewStyle(.page)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: attachments.count > 1 ? .automatic : .never))
             .ignoresSafeArea()
 
             Button {
@@ -125,6 +126,17 @@ private struct ImageViewerView: View {
             .opacity(1 - dismissProgress)
         }
         .presentationBackground(.clear)
+    }
+
+    private func page(at index: Int) -> some View {
+        JournalImage(reference: attachments[index].url) { image in
+            if let image {
+                ZoomableImageView(image: image, isCurrent: index == currentIndex, onDismissDrag: handleDismissDrag)
+            } else {
+                ProgressView().tint(Style.Color.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
     }
 
     private func handleDismissDrag(_ event: DismissDragEvent) {
@@ -149,7 +161,9 @@ private struct ImageViewerView: View {
 /// photos, videos, and documents retain their draft order in every thread.
 struct EntryMediaStack: View {
     let entry: Entry
+    let bodyLeadingInset: CGFloat
     var spacing: CGFloat = 12
+    var bodyToFilesSpacing: CGFloat = Style.Spacing.x2
 
     private enum Kind { case photos, videos, documents }
     private struct Run: Identifiable {
@@ -176,13 +190,16 @@ struct EntryMediaStack: View {
     }
 
     var body: some View {
-        ForEach(runs) { run in
+        ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
+            let followsBody = index == 0 && !entry.content.isEmpty
             if run.kind == .photos {
-                EntryImageStripView(attachments: run.attachments)
+                EntryImageStripView(attachments: run.attachments, bodyLeadingInset: bodyLeadingInset)
+                    .padding(.top, followsBody ? Style.Spacing.bodyToPhotoGallery : 0)
                     .padding(.bottom, spacing)
-                    .layoutValue(key: EntryFullWidthMedia.self, value: true)
+                    .layoutValue(key: EntryFullWidthMedia.self, value: run.attachments.count > 1)
             } else {
                 EntryFilesView(attachments: run.attachments)
+                    .padding(.top, followsBody ? bodyToFilesSpacing : 0)
                     .padding(.bottom, spacing)
             }
         }
