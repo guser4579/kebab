@@ -133,7 +133,7 @@ struct EntryRowView: View {
                     } else if !entry.content.isEmpty {
                         contentText
 
-                        bodyToggle
+                        if markup?.isPlain != false { bodyToggle }
 
                         Color.clear
                             .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
@@ -252,10 +252,6 @@ struct EntryRowView: View {
         entry.isContentHidden ? nil : MarkupCache.document(entry.content)
     }
 
-    private var isListBody: Bool {
-        markup?.hasLists == true
-    }
-
     /// The body as one Text: plain thoughts and masked bodies exactly as
     /// typed, inline styles when there are any.
     private var bodyTextView: Text {
@@ -267,16 +263,14 @@ struct EntryRowView: View {
 
     @ViewBuilder
     private var contentText: some View {
-        if isListBody {
-            listContent
+        if let markup, !markup.isPlain {
+            PostedRichBody(document: markup, sourceLength: entry.content.count) { blocks in
+                if markup.hasLists { listContent(blocks) }
+                else { styledText }
+            }
         } else {
-            bodyTextView
-                .font(Style.Typography.body())
-                .foregroundColor(Style.Color.primaryText)
-                .lineSpacing(4)
+            styledText
                 .lineLimit(isCollapseCandidate && !isBodyExpanded ? Self.collapseLineLimit : nil)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .allowsHitTesting(false)
                 .background {
                     // Measurement only for bodies that could plausibly exceed
                     // the cap — every other row pays nothing.
@@ -285,6 +279,15 @@ struct EntryRowView: View {
                     }
                 }
         }
+    }
+
+    private var styledText: some View {
+        bodyTextView
+            .font(Style.Typography.body())
+            .foregroundColor(Style.Color.primaryText)
+            .lineSpacing(4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
     }
 
     // MARK: - Long-body collapsing
@@ -325,12 +328,8 @@ struct EntryRowView: View {
     }
 
     /// Whether the body genuinely overflows the collapsed presentation.
-    /// Lists decide by line budget; plain text by measured height.
     private var bodyOverflowsCollapse: Bool {
-        if isListBody {
-            return listLineCount > Self.collapseLineLimit
-        }
-        return isCollapseCandidate && fullBodyHeight > cappedBodyHeight + 1
+        isCollapseCandidate && fullBodyHeight > cappedBodyHeight + 1
     }
 
     /// Quiet inline toggle below the body. Expansion and collapse are
@@ -356,52 +355,16 @@ struct EntryRowView: View {
         }
     }
 
-    /// Visual line count of a list body: items are one line each; paragraphs
-    /// count their hard lines.
-    private var listLineCount: Int {
-        (markup?.blocks ?? []).reduce(0) { $0 + $1.lineCount }
-    }
-
-    /// Blocks actually rendered: the full list, or — collapsed — a prefix
-    /// capped at the line budget. Truncating by whole blocks/lines keeps
-    /// list structure, paragraphs, and line breaks fully intact.
-    private var visibleListBlocks: [Markup.Block] {
-        let blocks = markup?.blocks ?? []
-        guard !isBodyExpanded, listLineCount > Self.collapseLineLimit else {
-            return blocks
-        }
-        var budget = Self.collapseLineLimit
-        var shown: [Markup.Block] = []
-        for block in blocks {
-            guard budget > 0 else { break }
-            switch block {
-            case .item:
-                shown.append(block)
-                budget -= 1
-            case .paragraph(let id, let text):
-                let lines = text.components(separatedBy: "\n")
-                if lines.count <= budget {
-                    shown.append(block)
-                    budget -= lines.count
-                } else {
-                    shown.append(.paragraph(id: id, text: lines.prefix(budget).joined(separator: "\n")))
-                    budget = 0
-                }
-            }
-        }
-        return shown
-    }
-
     // List bodies render directly in the feed, with checklist items tappable —
     // no detail-screen round trip to check an item. Toggling needs the server
     // row; pending lists sync in under a second online.
     @ViewBuilder
-    private var listContent: some View {
+    private func listContent(_ blocks: [Markup.Block]) -> some View {
         if entry.share_context_id != nil, let store = feedViewModel?.sharedChecklist {
-            SharedChecklistBlocks(entry: entry, blocks: visibleListBlocks, hitArea: .label, store: store)
+            SharedChecklistBlocks(entry: entry, blocks: blocks, hitArea: .label, store: store)
         } else {
             MarkupBlocksView(
-                blocks: visibleListBlocks,
+                blocks: blocks,
                 checklistHitArea: .label,
                 allowsChecklistToggle: !entry.isPending && entry.user_id == feedViewModel?.currentUserId,
                 onToggleChecklistItem: { lineIndex in

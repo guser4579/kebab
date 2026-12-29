@@ -99,21 +99,14 @@ enum EditorPrewarm {
     @MainActor
     private static func warmEditorViews() {
         guard let window = keyWindow else { return }
-        let host = UIHostingController(rootView: ComposerFullScreenView(
-            text: .constant("Warm"),
-            photoDraft: .idle,
-            attachedLink: .constant(nil),
-            fileStager: .idle,
-            onSend: { false },
-            onDismiss: {}
+        let host = UIHostingController(rootView: ComposerView(
+            text: .constant("Warm"), maxHeight: 180, allowsAttachments: true, onSent: { _ in false }
         ))
         host.view.frame = window.bounds
         host.view.alpha = 0
         host.view.isUserInteractionEnabled = false
-        FocusingTextView.suppressesAutoFocus = true
         window.addSubview(host.view)
         host.view.layoutIfNeeded()
         host.view.removeFromSuperview()
-        FocusingTextView.suppressesAutoFocus = false
     }
 }

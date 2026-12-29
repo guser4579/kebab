@@ -21,7 +21,8 @@ struct CommentDetailView: View {
 
     @State private var didRecordOpen = false
     @State private var displayedComment: Entry
-    @State private var composerText: String = ""
+    @State private var composerText: String
+    private let composerDraftKey: String?
     @State private var composerFocusRequest = false
     @State private var activeEntryMenuEntry: Entry?
     @State private var isEntryActionSheetVisible = false
@@ -58,6 +59,9 @@ struct CommentDetailView: View {
         self.comment = comment
         self.rootId = rootId
         self.feedViewModel = feedViewModel
+        let draftKey = feedViewModel.currentUserId.map { ComposerReplyDraft.key(owner: $0, parent: comment.id) }
+        composerDraftKey = draftKey
+        _composerText = State(initialValue: ComposerReplyDraft.read(key: draftKey))
         _displayedComment = State(initialValue: comment)
         // Confirmed rows from the previous focus are already authorized
         // and let the new screen present its history on the first frame.
@@ -147,13 +151,16 @@ struct CommentDetailView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 ComposerView(
-                    text: $composerText,
+                    text: Binding(get: { composerText }, set: { content in
+                        composerText = content
+                        ComposerReplyDraft.save(content, key: composerDraftKey)
+                    }),
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
                     requestFocus: $composerFocusRequest,
                     sendLabel: "Send comment",
-                    onSent: { _ in
-                        let saved = feedViewModel.queueReply(content: composerText, parentId: displayedComment.id,
+                    onSent: { content in
+                        let saved = feedViewModel.queueReply(content: content, parentId: displayedComment.id,
                                                             rootId: rootId, depth: displayedComment.depth + 1,
                                                             shareContextID: displayedComment.share_context_id)
                         replySaveFailed = !saved

@@ -2,9 +2,7 @@
 //  FormattingBar.swift
 //  kebab
 //
-//  The floating glass capsule above the keyboard in the full-screen editor,
-//  pinned there by EditorContainerView. All it does is report taps: every
-//  operation is a pure function in MarkupEditing.
+//  Shared formatting controls for capture and editing a posted entry.
 //
 
 import Combine
@@ -27,6 +25,7 @@ final class FormattingBarModel: ObservableObject {
 struct FormattingBar: View {
 
     @ObservedObject var model: FormattingBarModel
+    var compact = false
 
     static let capsuleHeight: CGFloat = 52
     static let keyboardGap: CGFloat = 8
@@ -42,7 +41,9 @@ struct FormattingBar: View {
         }
         .frame(height: Self.capsuleHeight)
         .clipShape(Capsule())
-        .kebabGlass(in: Capsule())
+        .background {
+            if !compact { Color.clear.kebabGlass(in: Capsule()) }
+        }
     }
 
     private func buttons(flexible: Bool) -> some View {
@@ -51,12 +52,23 @@ struct FormattingBar: View {
             button("left-to-right-list-bullet", "Bullets", isActive: model.active.bullet, flexible) { .list(.bullet) }
             button("left-to-right-list-number", "Numbers", isActive: model.active.numbered, flexible) { .list(.numbered) }
             divider
-            button("text-indent-less", "Outdent", isEnabled: model.active.canIndent, flexible) { .outdent }
-            button("text-indent-more", "Indent", isEnabled: model.active.canIndent, flexible) { .indent }
-            divider
-            button("text-bold", "Bold", isActive: model.active.bold, flexible) { .inline(.bold) }
-            button("text-italic", "Italic", isActive: model.active.italic, flexible) { .inline(.italic) }
-            button("text-strikethrough", "Strikethrough", isActive: model.active.strikethrough, flexible) { .inline(.strikethrough) }
+            button("text-bold", "Bold", isActive: model.active.bold, isEnabled: model.active.hasSelection, flexible) { .inline(.bold) }
+            button("text-italic", "Italic", isActive: model.active.italic, isEnabled: model.active.hasSelection, flexible) { .inline(.italic) }
+            if !compact {
+                Menu {
+                    Button("Indent") { model.perform(.indent) }.disabled(!model.active.canIndent)
+                    Button("Outdent") { model.perform(.outdent) }.disabled(!model.active.canIndent)
+                    Button("Strikethrough") { model.perform(.inline(.strikethrough)) }
+                        .disabled(!model.active.hasSelection)
+                } label: {
+                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
+                        .foregroundStyle(Style.Color.secondary)
+                        .frame(minWidth: buttonSize, maxWidth: flexible ? .infinity : buttonSize)
+                        .frame(height: buttonSize)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More formatting")
+            }
         }
         .padding(.horizontal, Style.Spacing.x4)
     }

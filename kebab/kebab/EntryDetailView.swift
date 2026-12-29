@@ -35,7 +35,8 @@ struct EntryDetailView: View {
 
     @State private var didRecordOpen = false
     @State private var displayedRootEntry: Entry
-    @State private var composerText: String = ""
+    @State private var composerText: String
+    private let composerDraftKey: String?
     @State private var composerFocusRequest = false
     @State private var activeEntryMenuEntry: Entry?
     @State private var isEntryActionSheetVisible = false
@@ -62,6 +63,9 @@ struct EntryDetailView: View {
         self.feedViewModel = feedViewModel
         self.onRemoveFromCollection = onRemoveFromCollection
         self.autoFocusComposer = autoFocusComposer
+        let draftKey = feedViewModel.currentUserId.map { ComposerReplyDraft.key(owner: $0, parent: entry.id) }
+        composerDraftKey = draftKey
+        _composerText = State(initialValue: ComposerReplyDraft.read(key: draftKey))
         _displayedRootEntry = State(initialValue: entry)
         // Thread geometry is decided before the first frame, not after the
         // fetch: the comments are already on-device, so seed from them here.
@@ -121,13 +125,16 @@ struct EntryDetailView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 ComposerView(
-                    text: $composerText,
+                    text: Binding(get: { composerText }, set: { content in
+                        composerText = content
+                        ComposerReplyDraft.save(content, key: composerDraftKey)
+                    }),
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
                     placeholder: "Add comment",
                     requestFocus: $composerFocusRequest,
                     sendLabel: "Send comment",
-                    onSent: { _ in
-                        let saved = feedViewModel.queueReply(content: composerText, parentId: displayedRootEntry.id,
+                    onSent: { content in
+                        let saved = feedViewModel.queueReply(content: content, parentId: displayedRootEntry.id,
                                                             rootId: displayedRootEntry.id, depth: 1,
                                                             shareContextID: displayedRootEntry.share_context_id)
                         replySaveFailed = !saved

@@ -1,66 +1,41 @@
-//
-//  ComposerPresentationTests.swift
-//  kebabTests
-//
-//  The inline composer and the full-screen one never show the draft together.
-//
-
+import SwiftUI
 import Testing
+import UIKit
 @testable import kebab
 
 @Suite("Composer presentation")
+@MainActor
 struct ComposerPresentationTests {
-
-    @Test("The inline composer shows until full screen opens, then hides at once")
-    func opening() {
-        var presentation = ComposerPresentation()
-        #expect(!presentation.hidesInline)
-        #expect(!presentation.isFullScreen)
-        presentation.open()
-        #expect(presentation.hidesInline)
-        #expect(presentation.isFullScreen)
+    @Test("Reflow preserves the selected text and interactive checklist state")
+    func editorReflow() {
+        let view = ComposerDocumentTextView()
+        let editor = ComposerDocumentEditor(content: "- [x] Bring water\n**Second** line")
+        editor.connect(to: view)
+        let selected = NSRange(location: 6, length: 5)
+        view.selectedRange = selected
+        editor.perform(.inline(.italic))
+        let formatted = editor.content
+        for width in [280.0, 340.0, 280.0] {
+            view.frame.size = CGSize(width: width, height: 180)
+            view.layoutIfNeeded()
+            editor.adopt(formatted)
+            #expect(view.selectedRange == selected)
+            #expect(editor.document.lines[0].kind == .checklist(checked: true))
+        }
     }
 
-    @Test("It stays hidden until the overlay has finished leaving")
-    func closing() {
-        var presentation = ComposerPresentation()
-        presentation.open()
-        presentation.close()
-        #expect(!presentation.isFullScreen)
-        #expect(presentation.hidesInline)
-        presentation.finishLeaving()
-        #expect(!presentation.hidesInline)
-    }
-
-    @Test("A draft comes back resting collapsed, until something expands it")
-    func collapsedOnReturn() {
-        var presentation = ComposerPresentation()
-        #expect(!presentation.restsCollapsed)
-        presentation.open()
-        #expect(!presentation.restsCollapsed)
-        presentation.close()
-        presentation.finishLeaving()
-        #expect(presentation.restsCollapsed)
-        presentation.open()
-        #expect(!presentation.restsCollapsed)
-    }
-
-    @Test("Reopening during the slide away keeps full screen up")
-    func reopenWhileLeaving() {
-        var presentation = ComposerPresentation()
-        presentation.open()
-        presentation.close()
-        presentation.open()
-        presentation.finishLeaving()
-        #expect(presentation.isFullScreen)
-        #expect(presentation.hidesInline)
-    }
-
-    @Test("A stray close or finish changes nothing")
-    func strayCalls() {
-        var presentation = ComposerPresentation()
-        presentation.close()
-        presentation.finishLeaving()
-        #expect(presentation == ComposerPresentation())
+    @Test("The editor keeps a selection while a control changes its style twice")
+    func inlineSelection() {
+        let view = ComposerDocumentTextView()
+        let editor = ComposerDocumentEditor(content: "Shared entry")
+        editor.connect(to: view)
+        let selection = NSRange(location: 2, length: 3)
+        view.selectedRange = selection
+        editor.perform(.inline(.bold))
+        #expect(view.selectedRange == selection)
+        #expect(editor.document.activeFormats(selection).bold)
+        editor.perform(.inline(.bold))
+        #expect(view.selectedRange == selection)
+        #expect(editor.content == "Shared entry")
     }
 }

@@ -6,9 +6,6 @@
 import SwiftUI
 import UIKit
 
-// The editor internals (FocusingTextView + FullScreenTextEditor) live in
-// FullScreenTextEditor.swift, shared with the full-screen composer.
-
 // MARK: - Full-screen edit
 
 struct EditEntryFullScreenView: View {
@@ -53,7 +50,7 @@ struct EditEntryFullScreenView: View {
 
     /// Save control: never persist empty trimmed text; allow tick when unchanged to dismiss only.
     private var tickInteractive: Bool {
-        !trimmedDraft.isEmpty && !hasSubmitted
+        ComposerDocument(text).hasText && !hasSubmitted
     }
 
     private var needsBackendSave: Bool {
@@ -116,16 +113,13 @@ struct EditEntryFullScreenView: View {
                 .padding(.top, 16)
             }
 
-            // Root thoughts only: comments keep plain text, no bar, no styling.
-            FullScreenTextEditor(text: $text, formatting: entry.parent_id == nil)
+            FullScreenTextEditor(text: $text)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
                 .padding(.top, 16)
                 .padding(.bottom, 16)
                 .background(Style.Color.background)
-                // With the bar, text scrolls behind the glass; the editor
-                // insets its own content from the keyboard.
-                .ignoresSafeArea(entry.parent_id == nil ? .keyboard : [], edges: .bottom)
+
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Style.Color.background)

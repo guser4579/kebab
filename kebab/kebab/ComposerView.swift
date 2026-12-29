@@ -3,56 +3,9 @@ import UIKit
 import PhotosUI
 import UniformTypeIdentifiers
 
-// MARK: - NonScrollingTextView
-
-// Suppresses spurious contentOffset mutations when isScrollEnabled = false.
-//
-// UIKit internally calls scrollRangeToVisible (which calls setContentOffset)
-// after layout events and text changes, even when the text view is not in
-// scrolling mode. With a non-scrollable text view whose frame exactly matches
-// its content height, any non-zero contentOffset produces a visible viewport
-// jump — the text briefly appears shifted before the next layout pass corrects
-// it. Blocking those calls keeps the viewport pinned at (0,0) during normal
-// editing. An explicit reset to .zero is always permitted so that transitions
-// from scrolling → non-scrolling mode can clear any accumulated offset.
-private final class NonScrollingTextView: UITextView {
-    /// When set, images on the pasteboard route into the composer's
-    /// attachment pipeline instead of pasting into the text.
-    var onPasteImages: (([UIImage]) -> Void)?
-    /// When set, a pasted bare URL becomes a staged link attachment — the
-    /// same treatment the Paste affordance produces.
-    var onPasteLink: ((URL) -> Void)?
-
-    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
-        if isScrollEnabled || contentOffset == .zero {
-            super.setContentOffset(contentOffset, animated: animated)
-        }
-    }
-
-    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(paste(_:)), onPasteImages != nil, UIPasteboard.general.hasImages {
-            return true
-        }
-        return super.canPerformAction(action, withSender: sender)
-    }
-
-    override func paste(_ sender: Any?) {
-        if let onPasteImages, UIPasteboard.general.hasImages,
-           let images = UIPasteboard.general.images, !images.isEmpty {
-            onPasteImages(images)
-            return
-        }
-        if let onPasteLink, let url = PastedLink.current() {
-            onPasteLink(url)
-            return
-        }
-        super.paste(sender)
-    }
-}
-
 // MARK: - GrowingTextView (UITextView-backed)
 
-private struct GrowingTextView: UIViewRepresentable {
+struct GrowingTextView: UIViewRepresentable {
 
     @Binding var text: String
     @Binding var isFocused: Bool
@@ -61,15 +14,14 @@ private struct GrowingTextView: UIViewRepresentable {
     let maxHeight: CGFloat
     /// One truncated line: a draft resting collapsed.
     var isSingleLine = false
+    var isRoomy = false
+    var formatting: FormattingBarModel
     /// Horizontal text insets vary by composer layout: tighter next to the
     /// inline + button, roomier when text owns the full row.
     let leadingInset: CGFloat
     let trailingInset: CGFloat
     var onFocus: (() -> Void)?
     let onUserEdit: () -> Void
-    /// Fires when the content height crosses the max-inline-height boundary
-    /// (the composer's constrained state).
-    var onConstrainedChange: ((Bool) -> Void)?
     /// Routes pasted images into the attachment pipeline (root composer only).
     var onPasteImages: (([UIImage]) -> Void)?
     /// Routes a pasted bare URL into the staged-link attachment.
@@ -85,8 +37,8 @@ private struct GrowingTextView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let textView = NonScrollingTextView()
+    func makeUIView(context: Context) -> ComposerDocumentTextView {
+        let textView = ComposerDocumentTextView()
         textView.backgroundColor = .clear
         textView.isScrollEnabled = false
         textView.textContainerInset = UIEdgeInsets(
@@ -101,25 +53,27 @@ private struct GrowingTextView: UIViewRepresentable {
         textView.font      = Style.Typography.faceUIFont(16)
         textView.textColor = Style.Color.primaryTextUIColor
         textView.delegate  = context.coordinator
-        textView.text      = text
         textView.onPasteImages = onPasteImages
         textView.onPasteLink = onPasteLink
+        textView.accessibilityLabel = "Draft"
+        textView.accessibilityIdentifier = "composer-editor"
+        textView.keyboardDismissMode = .interactive
+        context.coordinator.editor.connect(to: textView)
         return textView
     }
 
-    func updateUIView(_ textView: UITextView, context: Context) {
+    func updateUIView(_ textView: ComposerDocumentTextView, context: Context) {
         context.coordinator.parent = self
-        (textView as? NonScrollingTextView)?.onPasteImages = onPasteImages
-        (textView as? NonScrollingTextView)?.onPasteLink = onPasteLink
-        if textView.text != text {
-            textView.text = text
-        }
+        textView.onPasteImages = onPasteImages
+        textView.onPasteLink = onPasteLink
+        context.coordinator.editor.adopt(text)
         if textView.textContainerInset.left != leadingInset
             || textView.textContainerInset.right != trailingInset {
             var inset = textView.textContainerInset
             inset.left = leadingInset
             inset.right = trailingInset
             textView.textContainerInset = inset
+            textView.setNeedsLayout()
         }
         let maximumLines = isSingleLine ? 1 : 0
         if textView.textContainer.maximumNumberOfLines != maximumLines {
@@ -146,7 +100,7 @@ private struct GrowingTextView: UIViewRepresentable {
     // content — which was the root cause of cursor/viewport jumping.
     func sizeThatFits(
         _ proposal: ProposedViewSize,
-        uiView: UITextView,
+        uiView: ComposerDocumentTextView,
         context: Context
     ) -> CGSize? {
         // Resolve a concrete width. If the proposal is nil or infinite (e.g.
@@ -166,7 +120,11 @@ private struct GrowingTextView: UIViewRepresentable {
             CGSize(width: width, height: .greatestFiniteMagnitude)
         ).height
 
-        let shouldScroll = fittedHeight > maxHeight
+        let available = proposal.height.flatMap { $0.isFinite && $0 > minHeight ? $0 : nil }
+        let heightLimit = isRoomy
+            ? min(maxHeight, available ?? max(minHeight, fittedHeight))
+            : maxHeight
+        let shouldScroll = !isSingleLine && fittedHeight > heightLimit
         if uiView.isScrollEnabled != shouldScroll {
             if !shouldScroll {
                 // Clear any accumulated scroll position before disabling scroll
@@ -174,29 +132,43 @@ private struct GrowingTextView: UIViewRepresentable {
                 uiView.contentOffset = .zero
             }
             uiView.isScrollEnabled = shouldScroll
-            // Notify outside the layout pass — the owner mutates view state
-            // (the expand affordance) in response.
-            let constrained = shouldScroll
-            DispatchQueue.main.async {
-                onConstrainedChange?(constrained)
-            }
         }
 
-        return CGSize(width: width, height: min(maxHeight, max(minHeight, fittedHeight)))
+        let height = isRoomy ? heightLimit : min(heightLimit, max(minHeight, fittedHeight))
+        return CGSize(width: width, height: height)
     }
 
     // MARK: Coordinator
 
-    class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate {
         var parent: GrowingTextView
+        let editor: ComposerDocumentEditor
 
         init(_ parent: GrowingTextView) {
             self.parent = parent
+            editor = ComposerDocumentEditor(content: parent.text)
+            super.init()
+            editor.onChange = { [weak self] text in self?.parent.text = text }
+            editor.onUserEdit = { [weak self] in self?.parent.onUserEdit() }
+            editor.onSelection = { [weak self] active in
+                if let model = self?.parent.formatting, model.active != active {
+                    model.active = active
+                }
+            }
+            parent.formatting.perform = { [weak editor] action in editor?.perform(action) }
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange,
+                      replacementText text: String) -> Bool {
+            editor.shouldChange(range, replacement: text)
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            parent.onUserEdit()
-            parent.text = textView.text ?? ""
+            editor.textDidChange()
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            editor.selectionDidChange()
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
@@ -205,6 +177,7 @@ private struct GrowingTextView: UIViewRepresentable {
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            editor.textDidChange()
             parent.isFocused = false
         }
     }
@@ -228,17 +201,14 @@ struct ComposerView: View {
     /// External focus request (e.g. returning from the full-screen composer);
     /// consumed once honored.
     @Binding var requestFocus: Bool
-    /// Returning from full screen: the draft rests as one line until focused.
-    @Binding var restsCollapsed: Bool
+    @State private var localFocusRequest = false
+    @Binding var expanded: Bool
     let sendLabel: String
     let onSent: (String) -> Bool
     var onFocus: (() -> Void)?
-    /// Present ⇒ the constrained state shows the expand affordance, which
-    /// hands this draft to the full-screen composer.
-    var onExpandTapped: (() -> Void)?
-    /// Present ⇒ the + menu offers Long note, which opens the full-screen
-    /// composer on the draft as it stands.
-    var onOpenLongNote: (() -> Void)?
+    var collections: [Collection]
+    var collectionID: UUID?
+    var onCollectionChange: ((UUID?) -> Void)?
     /// The draft's files. Nil where attachments don't apply.
     var fileStager: ComposerFileStager?
     /// Keeps the body current with the stager. An idle one stands in when
@@ -254,12 +224,13 @@ struct ComposerView: View {
         photoDraft: ComposerPhotoDraft? = nil,
         attachedLink: Binding<URL?> = .constant(nil),
         requestFocus: Binding<Bool> = .constant(false),
-        restsCollapsed: Binding<Bool> = .constant(false),
+        expanded: Binding<Bool>? = nil,
         sendLabel: String = "Send entry",
         onSent: @escaping (String) -> Bool,
         onFocus: (() -> Void)? = nil,
-        onExpandTapped: (() -> Void)? = nil,
-        onOpenLongNote: (() -> Void)? = nil,
+        collections: [Collection] = [],
+        collectionID: UUID? = nil,
+        onCollectionChange: ((UUID?) -> Void)? = nil,
         fileStager: ComposerFileStager? = nil
     ) {
         self._text = text
@@ -270,27 +241,31 @@ struct ComposerView: View {
         self.photoDraft = photoDraft ?? .idle
         self._attachedLink = attachedLink
         self._requestFocus = requestFocus
-        self._restsCollapsed = restsCollapsed
+        self._expanded = expanded ?? .constant(false)
+        self.controlsExpansion = expanded != nil
         self.sendLabel = sendLabel
         self.onSent = onSent
         self.onFocus = onFocus
-        self.onExpandTapped = onExpandTapped
-        self.onOpenLongNote = onOpenLongNote
+        self.collections = collections
+        self.collectionID = collectionID
+        self.onCollectionChange = onCollectionChange
         self.fileStager = fileStager
         self._observedStager = ObservedObject(wrappedValue: fileStager ?? .idle)
     }
 
     @State private var isFocused: Bool = false
-    /// True while the text content exceeds the max inline height (internal
-    /// scrolling active) — the composer's constrained state.
-    @State private var isConstrained: Bool = false
-    /// Armed by a send, cleared on the next focus change or fresh typing.
-    /// While armed, every animation reaching the composer subtree is
-    /// stripped (see the .transaction guard on the body): clearing the
-    /// draft collapses the composer, and any animation in flight — the
-    /// composerState layout animation or a host's ambient withAnimation —
-    /// would walk the send button through that collapse. Send state
-    /// changes must land instantly instead.
+    private let controlsExpansion: Bool
+    @State private var localExpanded = false
+    @State private var showsFormatting = false
+    @StateObject private var formatting = FormattingBarModel()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var largeEditor: Bool { controlsExpansion ? expanded : localExpanded }
+
+    private func setExpanded(_ value: Bool) {
+        if controlsExpansion { expanded = value } else { localExpanded = value }
+    }
+
     @State private var suppressLayoutAnimation = false
     @StateObject private var voice = VoiceTranscriber()
     // Attachment picker presentation
@@ -311,7 +286,7 @@ struct ComposerView: View {
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ComposerDocument(text).hasText
             || !photoDraft.slots.isEmpty
             || hasFiles
             || attachedLink != nil
@@ -325,11 +300,11 @@ struct ComposerView: View {
     /// Focused (or holding a draft) ⇒ text owns its own region above a stable
     /// action row — five levels of accommodation, one composer, one draft.
     private var showsCollapsedDraft: Bool {
-        restsCollapsed && !isFocused && !voice.isRecording
+        !largeEditor && !isFocused && !voice.isRecording
     }
 
     private var isExpandedLayout: Bool {
-        isFocused || (!text.isEmpty && !showsCollapsedDraft)
+        largeEditor || isFocused || (!text.isEmpty && !showsCollapsedDraft)
     }
 
     /// Leading text inset: tight next to the inline + button, roomy when the
@@ -346,6 +321,8 @@ struct ComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsControls {
+                if largeEditor { expandedHeader }
+
                 if attachedLink != nil || photoDraft.restoreFailed || !photoDraft.slots.isEmpty || hasFiles {
                     VStack(alignment: .leading, spacing: 8) {
                         if let url = attachedLink {
@@ -380,7 +357,16 @@ struct ComposerView: View {
                 }
                 .padding(.horizontal, isExpandedLayout ? 0 : rowEdgeInset)
 
+                if largeEditor, let onCollectionChange {
+                    ComposerCollectionContext(collections: collections, selectedID: collectionID, onSelect: onCollectionChange)
+                        .padding(.horizontal, Style.Spacing.x4)
+                }
+
                 if isExpandedLayout {
+                    if showsFormatting, isFocused {
+                        FormattingBar(model: formatting, compact: !largeEditor)
+                            .padding(.horizontal, Style.Spacing.x2)
+                    }
                     actionRow
                 }
             }
@@ -398,7 +384,7 @@ struct ComposerView: View {
             }
         }
         .animation(
-            suppressLayoutAnimation ? nil : Style.Animation.composerState,
+            suppressLayoutAnimation || reduceMotion ? nil : Style.Animation.composerState,
             value: isExpandedLayout
         )
         // Re-arm animations on the next genuine interaction, never on a
@@ -411,10 +397,6 @@ struct ComposerView: View {
         .onChange(of: isFocused) { _, focused in
             suppressLayoutAnimation = false
             showsAttachmentOptions = false
-            if focused { restsCollapsed = false }
-        }
-        .onChange(of: voice.isRecording) { _, recording in
-            if recording { restsCollapsed = false }
         }
         .onChange(of: text) { _, newValue in
             if !newValue.isEmpty {
@@ -426,14 +408,20 @@ struct ComposerView: View {
         // composer. The subtle tint keeps placeholder/text contrast on the
         // dark theme without going opaque.
         .background {
-            Color.clear.kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
+            if largeEditor {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(Style.Color.background)
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Style.Color.separator, lineWidth: 1))
+            } else {
+                Color.clear.kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer-capsule")
         .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
             guard showsAttachmentOptions, showsControls else { return nil }
             return ComposerOptionsPresentation(
-                anchor: anchor, offersRichText: onOpenLongNote != nil,
+                anchor: anchor, offersRichText: true,
                 select: selectAttachment, dismiss: { showsAttachmentOptions = false }
             )
         }
@@ -521,6 +509,11 @@ struct ComposerView: View {
         }
     }
 
+    private var expandedEditorHeight: CGFloat {
+        let attachmentHeight: CGFloat = attachedLink == nil && photoDraft.slots.isEmpty && !hasFiles ? 0 : 48
+        return max(92, maxHeight - attachmentHeight)
+    }
+
     // The editor owns the height and its text-container insets position the caret.
     private var textArea: some View {
         ZStack(alignment: .leading) {
@@ -539,14 +532,18 @@ struct ComposerView: View {
             GrowingTextView(
                 text: $text,
                 isFocused: $isFocused,
-                requestFocus: $requestFocus,
-                maxHeight: maxHeight,
+                requestFocus: Binding(
+                    get: { requestFocus || localFocusRequest },
+                    set: { requestFocus = $0; localFocusRequest = $0 }
+                ),
+                maxHeight: largeEditor ? expandedEditorHeight : maxHeight,
                 isSingleLine: showsCollapsedDraft,
+                isRoomy: largeEditor,
+                formatting: formatting,
                 leadingInset: textLeadingInset,
                 trailingInset: textTrailingInset,
                 onFocus: onFocus,
                 onUserEdit: voice.stop,
-                onConstrainedChange: { isConstrained = $0 },
                 onPasteImages: allowsAttachments ? { appendPastedImages($0) } : nil,
                 // Standard iOS paste of a bare URL converges on the same
                 // staged-link attachment as the Paste affordance.
@@ -555,32 +552,48 @@ struct ComposerView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
-        // Restrained expand affordance: only once expansion is genuinely
-        // useful (content exceeds the max inline height), floating clear of
-        // text on a small scrim so the two never tangle.
-        .overlay(alignment: .topTrailing) {
-            if isConstrained, isExpandedLayout, onExpandTapped != nil {
-                expandButton
-                    .padding(.top, 6)
-                    .padding(.trailing, 6)
-            }
+        .frame(height: largeEditor ? expandedEditorHeight : nil)
+    }
+
+    private var expandedHeader: some View {
+        HStack {
+            sizeButton(collapse: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Style.Spacing.x2)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Style.Color.separator).frame(height: 1)
         }
     }
 
-    private var expandButton: some View {
+    private func sizeButton(collapse: Bool) -> some View {
         Button {
-            voice.stop()
-            onExpandTapped?()
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                setExpanded(!collapse)
+            }
         } label: {
-            // Outward chevrons: expand this draft into the full-screen
-            // composer (whose header shows the inward inverse to collapse).
-            Icon("chevrons-expand", glyphSize: Style.Icon.glyphSmall)
-                .foregroundColor(Style.Color.secondary)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Style.Color.composerBackground.opacity(0.85)))
-                .contentShape(Circle())
+            Icon(collapse ? "composer-collapse" : "composer-expand", glyphSize: Style.Icon.glyphSmall)
+                .foregroundStyle(Style.Color.secondary)
+                .frame(width: controlHitSize, height: controlHitSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(collapse ? "Collapse composer" : "Expand composer")
+    }
+
+    private var formattingButton: some View {
+        Button {
+            showsFormatting.toggle()
+        } label: {
+            Image(systemName: "textformat")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(showsFormatting ? Style.Color.primaryText : Style.Color.secondary)
+                .frame(width: controlHitSize, height: controlHitSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Text formatting")
+        .accessibilityAddTraits(showsFormatting ? .isSelected : [])
     }
 
     // Stable bottom action row for the expanded layout: + at the leading
@@ -589,7 +602,9 @@ struct ComposerView: View {
     private var actionRow: some View {
         HStack(spacing: 0) {
             if allowsAttachments { attachMenu }
+            if isFocused { formattingButton }
             Spacer(minLength: 0)
+            if !largeEditor && isFocused && !text.isEmpty { sizeButton(collapse: false) }
             trailingActions
         }
         .padding(.horizontal, rowEdgeInset)
@@ -687,7 +702,6 @@ struct ComposerView: View {
         .accessibilityLabel("Composer options")
         .accessibilityValue(showsAttachmentOptions ? "Expanded" : "Collapsed")
         .accessibilityIdentifier("composer-options-toggle")
-        .disabled(photoDraft.slots.count >= ComposerPhotoDraft.limit && onOpenLongNote == nil && fileStager == nil)
     }
 
     private func selectAttachment(_ option: ComposerOption) {
@@ -695,7 +709,8 @@ struct ComposerView: View {
         switch option {
         case .richText:
             voice.stop()
-            onOpenLongNote?()
+            showsFormatting = true
+            if !isFocused { localFocusRequest = true }
         case .files:
             pickerDraft = photoDraft.generation
             isFileImporterPresented = true
@@ -763,15 +778,16 @@ struct ComposerView: View {
     func sendIfNeeded() {
         showsAttachmentOptions = false
         voice.stop()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Images, files or a staged link alone are sendable — text context is
         // optional. The host reads the photo draft and staged link (and
         // clears them) inside onSent.
         guard !isPreparingAttachments,
-              !trimmed.isEmpty || !photoDraft.slots.isEmpty || hasFiles || attachedLink != nil
+              hasContent
         else { return }
         guard onSent(text) else { return }
         suppressLayoutAnimation = true
+        showsFormatting = false
+        setExpanded(false)
         text = ""
         // Stays suppressed until the next focus change or fresh typing (see
         // the onChange re-arms on the body) — send state changes land

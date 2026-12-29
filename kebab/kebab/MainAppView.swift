@@ -4,12 +4,17 @@ import Supabase
 @Observable
 private final class FeedTextDraft {
     private let storageKey: String
+    private var collectionKey: String { storageKey + ".collection" }
+    var collectionChoice: ComposerCollectionChoice {
+        didSet { UserDefaults.standard.set(collectionChoice.stored, forKey: collectionKey) }
+    }
     var text: String {
         didSet { UserDefaults.standard.set(text, forKey: storageKey) }
     }
 
     init(storageKey: String) {
         self.storageKey = storageKey
+        collectionChoice = ComposerCollectionChoice(stored: UserDefaults.standard.string(forKey: storageKey + ".collection"))
         text = UserDefaults.standard.string(forKey: storageKey) ?? ""
     }
 }
@@ -103,9 +108,10 @@ struct MainAppView: View {
     @State private var deleteCandidate: Collection?
     /// Pending entry whose sync permanently failed; drives the Retry/Discard alert.
     @State private var pendingWarningId: UUID?
-    /// Full-screen composer — the same draft (text and photos) at
-    /// maximum accommodation, entered from the constrained state's expand control.
-    @State private var composerPresentation = ComposerPresentation()
+    @State private var composerExpanded = false
+    private var draftCollectionID: UUID? {
+        composerDraft.collectionChoice.target(current: feedViewModel.activeCollectionFilter?.targetCollectionId)
+    }
     // Post-capture state: the just-captured entry gets a transient action
     // strip (Comment / Add to collection / Edit) and a brief settling
     // emphasis. Action-dismissed first, timer-dismissed second (~10s).
@@ -277,7 +283,7 @@ struct MainAppView: View {
         let activeStore = scopeCoordinator.store(for: FeedScope(filter: feedViewModel.activeCollectionFilter))
         // Active collection filter targets the composer: the new
         // entry lands in the filtered collection.
-        let targetId = feedViewModel.activeCollectionFilter?.targetCollectionId
+        let targetId = draftCollectionID
         guard let queuedId = feedViewModel.queueEntry(
             content: content,
             files: composerFiles.readyFiles,
@@ -291,11 +297,18 @@ struct MainAppView: View {
         composerFiles.didEnqueue()
         composerPhotos.didEnqueue()
         composerLink = nil
+        composerDraft.collectionChoice = .currentScope
         // Creating is a strong resume signal, and the committed (pending)
         // entry is searchable immediately — offline included.
         recentActivityStore.record(rootId: queuedId, contextEntryId: queuedId, kind: .created)
         searchCorpusStore.rebuildIndex()
-        if !activeStore.isAtLiveEdge {
+        let activeScope = FeedScope(filter: feedViewModel.activeCollectionFilter)
+        let belongsInScope: Bool = switch activeScope {
+        case .all: true
+        case .sub(let id): id == targetId
+        case .parent(let id): id == targetId || collectionsViewModel.collections.contains { $0.id == targetId && $0.parentId == id }
+        }
+        if belongsInScope && !activeStore.isAtLiveEdge {
             // Preserve the reading position: hold the new entry out of
             // the rendered feed and surface it through the FAB count.
             activeStore.holdOwnEntry(id: queuedId)
@@ -375,21 +388,6 @@ struct MainAppView: View {
         addToCollectionAppearsInPlace = true
         withAnimation(.easeOut(duration: 0.15)) {
             isAddToCollectionVisible = true
-        }
-    }
-
-    private func openComposerFullScreen() {
-        dismissPostCapture()
-        withAnimation(.easeOut(duration: 0.25)) {
-            composerPresentation.open()
-        }
-    }
-
-    private func closeComposerFullScreen() {
-        withAnimation(.easeOut(duration: 0.25)) {
-            composerPresentation.close()
-        } completion: {
-            composerPresentation.finishLeaving()
         }
     }
 
@@ -911,9 +909,9 @@ struct MainAppView: View {
                     }
                 }
                 .ignoresSafeArea(edges: .top)
-                .allowsHitTesting(!isSettingsOpen)
-                .accessibilityElement(children: isSettingsOpen ? .ignore : .contain)
-                .accessibilityHidden(isSettingsOpen)
+                .allowsHitTesting(!isSettingsOpen && !composerExpanded)
+                .accessibilityElement(children: (isSettingsOpen || composerExpanded) ? .ignore : .contain)
+                .accessibilityHidden(isSettingsOpen || composerExpanded)
                 // The feed layer is keyboard-independent, always: the keyboard
                 // is an input surface that covers the feed, never one that
                 // resizes it. The composer floats in its own keyboard-avoiding
@@ -933,7 +931,7 @@ struct MainAppView: View {
                                 && !isRenameVisible
                                 && deleteCandidate == nil
                                 && !isFullScreenEditVisible
-                                && !composerPresentation.isFullScreen
+                                && !composerExpanded
                                 && !isAddToCollectionVisible
                                 // On pushed screens the left edge means "back".
                                 && (PopGestureDelegate.shared.navigationController?.viewControllers.count ?? 1) <= 1
@@ -966,20 +964,17 @@ struct MainAppView: View {
                             showsControls: !isSettingsOpen,
                             photoDraft: composerPhotos,
                             attachedLink: $composerLink,
-                            restsCollapsed: $composerPresentation.restsCollapsed,
+                            expanded: $composerExpanded,
                             onSent: { content in
                                 sendDraft(content)
                             },
                             onFocus: {
                                 dismissPostCapture()
                             },
-                            onExpandTapped: {
-                                openComposerFullScreen()
-                            },
-                            onOpenLongNote: {
-                                // Room to write: the full-screen composer,
-                                // focused, with the draft exactly as it is.
-                                openComposerFullScreen()
+                            collections: collectionsViewModel.collections,
+                            collectionID: draftCollectionID,
+                            onCollectionChange: { id in
+                                composerDraft.collectionChoice = id.map(ComposerCollectionChoice.collection) ?? .unfiled
                             },
                             fileStager: composerFiles
                         )
@@ -1002,7 +997,7 @@ struct MainAppView: View {
                 .frame(maxWidth: .infinity)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .allowsHitTesting(!isSettingsOpen)
-                .hiddenBehindFullScreen(composerPresentation.hidesInline || fullScreenEditEntry != nil, accessibilityCovered: isSettingsOpen)
+                .hiddenBehindFullScreen(fullScreenEditEntry != nil, accessibilityCovered: isSettingsOpen)
 
                 // Settings layer: lives conceptually on the left side of the
                 // app. An always-mounted panel (stable node identity) that
@@ -1139,26 +1134,6 @@ struct MainAppView: View {
                             feedViewModel.activeCollectionFilter = .all(parentId: created.id)
                         }
                     )
-                    .transition(.move(edge: .bottom))
-                }
-            }
-            // Full-screen composer: the same draft at maximum accommodation.
-            // Entering saves nothing; collapsing takes the keyboard down with it,
-            // and the draft returns to the inline composer unfocused.
-            .overlay {
-                if composerPresentation.isFullScreen {
-                    FeedDraftEditor(draft: composerDraft, onStartTyping: dismissPostCapture) { text in
-                        ComposerFullScreenView(
-                            text: text,
-                            photoDraft: composerPhotos,
-                            attachedLink: $composerLink,
-                            fileStager: composerFiles,
-                            onSend: { sendDraft(text.wrappedValue) },
-                            onDismiss: {
-                                closeComposerFullScreen()
-                            }
-                        )
-                    }
                     .transition(.move(edge: .bottom))
                 }
             }

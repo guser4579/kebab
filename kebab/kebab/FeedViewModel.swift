@@ -658,9 +658,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     static func extractFirstLink(from text: String) -> (content: String, attachment: EntryAttachment?) {
-        let range = NSRange(text.startIndex..., in: text)
+        let linkText = Markup.plainText(text)
+        let range = NSRange(linkText.startIndex..., in: linkText)
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
-              let url = detector.matches(in: text, range: range).compactMap({ $0.url?.webDestination }).first
+              let url = detector.matches(in: linkText, range: range).compactMap({ $0.url?.webDestination }).first
         else { return (text, nil) }
 
         let attachment = EntryAttachment(

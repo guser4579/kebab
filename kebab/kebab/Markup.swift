@@ -172,7 +172,7 @@ nonisolated enum Markup {
         for (index, raw) in lines.enumerated() {
             let line = parseLine(raw)
             guard var kind = line.kind else {
-                if !hasInlineStyles, !inline(raw).spans.isEmpty {
+                if !hasInlineStyles, (raw.unicodeScalars.starts(with: literalInlineHeader.unicodeScalars) || inline(raw).runs.contains { !$0.style.isEmpty }) {
                     hasInlineStyles = true
                 }
                 pending.append(raw)
@@ -260,7 +260,72 @@ nonisolated enum Markup {
     /// Parses one line's inline styles. Never spans a newline: callers hand
     /// over single lines, and a stray newline simply ends any search for a
     /// closing marker.
+    // A narrow compatibility extension for runs that cannot round-trip
+    // through the legacy Markdown subset (such as formatting mid-word).
+    // Older clients display the text without these optional styles. List
+    // markers and physical line positions remain identical for the server.
+    static let literalInlineHeader = "\u{2063}\u{FE0F}"
+    private static let inlineControl: Unicode.Scalar = "\u{2063}"
+
+    static func encodeLiteralInline(_ runs: [(text: String, style: InlineStyle)]) -> String {
+        var result = literalInlineHeader
+        var active: InlineStyle = []
+        for run in runs {
+            if run.style != active {
+                result.unicodeScalars.append(inlineControl)
+                if let code = Unicode.Scalar(0xFE00 + run.style.rawValue) {
+                    result.unicodeScalars.append(code)
+                }
+                active = run.style
+            }
+            for scalar in run.text.unicodeScalars {
+                if scalar == inlineControl { result.unicodeScalars.append(scalar) }
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
+    }
+
+    private static func literalInline(_ line: String) -> InlineLayout {
+        var runs: [InlineRun] = []
+        var style: InlineStyle = []
+        let scalars = Array(line.unicodeScalars.dropFirst(2))
+        var index = 0
+        var offset = literalInlineHeader.utf16.count
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if scalar == inlineControl, index + 1 < scalars.count {
+                let next = scalars[index + 1]
+                if (0xFE00...0xFE07).contains(next.value) {
+                    style = InlineStyle(rawValue: Int(next.value) - 0xFE00)
+                    index += 2
+                    offset += 2
+                    continue
+                }
+                if next == inlineControl {
+                    index += 1
+                    offset += 1
+                }
+            }
+            let text = String(scalar)
+            let end = offset + text.utf16.count
+            if let last = runs.last, last.style == style, last.range.upperBound == offset {
+                runs[runs.count - 1] = InlineRun(text: last.text + text, style: style,
+                                               range: last.range.lowerBound..<end)
+            } else {
+                runs.append(InlineRun(text: text, style: style, range: offset..<end))
+            }
+            offset = end
+            index += 1
+        }
+        return InlineLayout(runs: runs, spans: [])
+    }
+
     static func inline(_ line: String) -> InlineLayout {
+        if line.unicodeScalars.starts(with: literalInlineHeader.unicodeScalars) {
+            return literalInline(line)
+        }
+
         let chars = Array(line)
         var offsets: [Int] = [0]
         offsets.reserveCapacity(chars.count + 1)

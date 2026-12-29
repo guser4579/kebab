@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 /// Rows read a parsed body several times per evaluation; parse each body once.
 enum MarkupCache {
@@ -62,6 +63,30 @@ enum MarkupText {
         case (false, false): return nil
         }
     }
+}
+
+/// The same mark, tint and accessibility value in drafts and posted lists.
+struct ChecklistGlyph: View {
+    let checked: Bool
+
+    var body: some View {
+        Image(uiImage: Self.image(checked: checked))
+            .renderingMode(.template)
+            .foregroundStyle(Color(uiColor: Self.color(checked: checked)))
+            .accessibilityHidden(true)
+    }
+
+    static func image(checked: Bool) -> UIImage {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)
+        return UIImage(systemName: checked ? "checkmark.square" : "square",
+                       withConfiguration: configuration) ?? UIImage()
+    }
+
+    static func color(checked: Bool) -> UIColor {
+        checked ? Style.Color.secondaryUIColor : Style.Color.primaryTextUIColor
+    }
+
+    static func value(checked: Bool) -> String { checked ? "Checked" : "Unchecked" }
 }
 
 /// A body containing list lines, laid out block by block. Text stays
@@ -177,9 +202,7 @@ struct MarkupBlocksView: View {
             onToggleChecklistItem(lineIndex)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Style.Spacing.x3) {
-                Image(systemName: checked ? "checkmark.square" : "square")
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundColor(checked ? Style.Color.secondary : Style.Color.primaryText)
+                ChecklistGlyph(checked: checked)
 
                 Text(MarkupText.attributed(content))
                     .font(Style.Typography.body())
@@ -196,8 +219,88 @@ struct MarkupBlocksView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(content)
-        .accessibilityValue(checked ? "Checked" : "Unchecked")
+        .accessibilityValue(ChecklistGlyph.value(checked: checked))
         .disabled(!allowsChecklistToggle)
         .allowsHitTesting(allowsChecklistToggle)
+    }
+}
+
+/// A long formatted body opens from a fixed control above the changing
+/// content. The control stays at the same scroll position in either state
+/// and the reading column keeps its full width.
+struct PostedRichBody<Content: View>: View {
+    let document: Markup.Document
+    let sourceLength: Int
+    @ViewBuilder let render: ([Markup.Block]) -> Content
+    @Environment(\.dynamicTypeSize) private var dynamicType
+    @State private var expanded = false
+    @State private var fullHeight: CGFloat = 0
+    @State private var previewHeight: CGFloat = 0
+
+    static var lineBudget: Int { 8 }
+
+    private var preview: [Markup.Block] {
+        var remaining = Self.lineBudget
+        var blocks: [Markup.Block] = []
+        for block in document.blocks where remaining > 0 {
+            if case .paragraph(let id, let text) = block, block.lineCount > remaining {
+                let prefix = text.components(separatedBy: "\n").prefix(remaining).joined(separator: "\n")
+                blocks.append(.paragraph(id: id, text: prefix))
+            } else {
+                blocks.append(block)
+            }
+            remaining -= block.lineCount
+        }
+        return blocks
+    }
+
+    private var shouldMeasure: Bool {
+        sourceLength > (dynamicType.isAccessibilitySize ? 18 : 64)
+    }
+
+    private var blockLineLimit: Int {
+        if !document.hasLists || preview.count == 1 { return Self.lineBudget }
+        return max(2, Self.lineBudget / preview.count)
+    }
+
+    var body: some View {
+        let previewBlocks = preview
+        let overflows = previewBlocks != document.blocks || fullHeight > previewHeight + 1
+        VStack(alignment: .leading, spacing: 0) {
+            if overflows || expanded {
+                Button {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { expanded.toggle() }
+                } label: {
+                    Icon(expanded ? "composer-collapse" : "composer-expand", glyphSize: Style.Icon.glyphSmall)
+                        .foregroundStyle(Style.Color.secondary)
+                        .frame(width: 44, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "Collapse entry text" : "Expand entry text")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            render(expanded ? document.blocks : previewBlocks)
+                .lineLimit(expanded || !shouldMeasure ? nil : blockLineLimit)
+                .background {
+                    if shouldMeasure, previewBlocks == document.blocks {
+                        ZStack(alignment: .topLeading) {
+                            render(previewBlocks)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                            render(previewBlocks)
+                                .lineLimit(blockLineLimit)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { previewHeight = $0 }
+                        }
+                        .hidden()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+        }
     }
 }

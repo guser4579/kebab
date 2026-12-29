@@ -80,6 +80,7 @@ nonisolated enum MarkupEditing {
         var strikethrough = false
         /// Indent and Outdent work on list lines only.
         var canIndent = false
+        var hasSelection = false
     }
 
     // MARK: - Lines

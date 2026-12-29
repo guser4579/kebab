@@ -34,8 +34,9 @@ struct CommentLinkText: View {
             return Parsed(strippedText: text, urls: [])
         }
 
-        let nsRange = NSRange(text.startIndex..., in: text)
-        let matches = detector.matches(in: text, options: [], range: nsRange)
+        let linkText = usesFormatting ? Markup.plainText(text) : text
+        let nsRange = NSRange(linkText.startIndex..., in: linkText)
+        let matches = detector.matches(in: linkText, options: [], range: nsRange)
 
         guard !matches.isEmpty else {
             return Parsed(strippedText: text, urls: [])

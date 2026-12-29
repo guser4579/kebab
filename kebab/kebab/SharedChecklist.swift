@@ -238,20 +238,28 @@ struct FormattedCommentBody: View {
     let feedViewModel: FeedViewModel?
 
     var body: some View {
-        if !entry.isContentHidden, MarkupCache.document(entry.content).hasLists {
-            let blocks = MarkupCache.document(entry.content).blocks
+        if !entry.isContentHidden, !MarkupCache.document(entry.content).isPlain {
+            let document = MarkupCache.document(entry.content)
             VStack(alignment: .leading, spacing: 0) {
-                if entry.share_context_id != nil, let store = feedViewModel?.sharedChecklist {
-                    SharedChecklistBlocks(entry: entry, blocks: blocks, hitArea: .label, store: store)
-                } else {
-                    MarkupBlocksView(
-                        blocks: blocks,
-                        checklistHitArea: .label,
-                        allowsChecklistToggle: !entry.isPending && entry.user_id == feedViewModel?.currentUserId,
-                        onToggleChecklistItem: { feedViewModel?.toggleChecklistItem(entry: entry, lineIndex: $0) }
-                    )
+                PostedRichBody(document: document, sourceLength: entry.content.count) { blocks in
+                    if document.hasLists {
+                        if entry.share_context_id != nil, let store = feedViewModel?.sharedChecklist {
+                            SharedChecklistBlocks(entry: entry, blocks: blocks, hitArea: .label, store: store)
+                        } else {
+                            MarkupBlocksView(
+                                blocks: blocks,
+                                checklistHitArea: .label,
+                                allowsChecklistToggle: !entry.isPending && entry.user_id == feedViewModel?.currentUserId,
+                                onToggleChecklistItem: { feedViewModel?.toggleChecklistItem(entry: entry, lineIndex: $0) }
+                            )
+                        }
+                    } else {
+                        CommentLinkText(text: maskedText, usesFormatting: true)
+                    }
                 }
-                CommentLinkText(text: maskedText, showsBody: false)
+                if document.hasLists {
+                    CommentLinkText(text: maskedText, showsBody: false, usesFormatting: true)
+                }
             }
         } else {
             CommentLinkText(text: maskedText, usesFormatting: !entry.isContentHidden)

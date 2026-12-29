@@ -860,6 +860,158 @@ final class NativeProbeTests: XCTestCase {
         capture("103-narrow-large-child")
     }
 
+    private func clearComposerFixtureIfNeeded(_ draft: XCUIElement) {
+        guard let existing = draft.value as? String, !existing.isEmpty else { return }
+        tap(draft)
+        draft.typeKey("a", modifierFlags: .command)
+        draft.typeText(XCUIKeyboardKey.delete.rawValue)
+        // Let the next launch take the compact idle path.
+        app.terminate()
+        app.launch()
+    }
+
+    func testClient106ComposerKeepsKeyboardAndRestoresDraft() throws {
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104")
+        let draft = app.textViews["composer-editor"]
+        let expand = app.buttons["Expand composer"]
+        let collapse = app.buttons["Collapse composer"]
+        let collection = app.buttons["Collection"]
+        let keyboard = app.keyboards.firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        XCTAssertFalse(expand.exists)
+        XCTAssertFalse(collection.exists)
+        tap(draft)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        XCTAssertFalse(expand.exists)
+        let title = "Pack water " + UUID().uuidString.prefix(5)
+        draft.typeText(String(title))
+        XCTAssertTrue(expand.waitForExistence(timeout: 6))
+        tap(app.buttons["Text formatting"])
+        let bullets = app.buttons["Bullets"]
+        XCTAssertTrue(bullets.waitForExistence(timeout: 5))
+        bullets.tap()
+        XCTAssertTrue(bullets.isSelected)
+        bullets.tap()
+        XCTAssertFalse(bullets.isSelected)
+        tap(app.buttons["Numbers"])
+        XCTAssertTrue(app.buttons["Numbers"].isSelected)
+        tap(app.buttons["Checklist"])
+        XCTAssertTrue(app.buttons["Checklist"].isSelected)
+        capture("106-writing-checklist")
+
+        tap(expand)
+        XCTAssertTrue(collapse.waitForExistence(timeout: 5))
+        XCTAssertTrue(collection.exists)
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertEqual(draft.value as? String, String(title))
+        capture("106-expanded-composer")
+        let box = app.buttons["draft-checkbox-0"]
+        if box.exists {
+            box.tap()
+            XCTAssertEqual(box.value as? String, "Checked")
+        } else {
+            let frame = draft.frame
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.minX + 31, dy: frame.minY + 24)).tap()
+        }
+
+        tap(collapse)
+        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        XCTAssertFalse(collection.exists)
+        XCTAssertTrue(keyboard.exists)
+        // A toggle and two layout changes must leave the caret at the end.
+        draft.typeText(" today\nBring a map")
+        XCTAssertEqual(draft.value as? String, String(title) + " today\nBring a map")
+        XCTAssertEqual(app.buttons["draft-checkbox-0"].value as? String, "Checked")
+        XCTAssertEqual(app.buttons["draft-checkbox-1"].value as? String, "Unchecked")
+        capture("106-collapsed-draft")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        XCTAssertTrue((draft.value as? String)?.contains("Bring a map") == true)
+        tap(app.buttons["Send entry"])
+        let checked = app.buttons[String(title) + " today"].firstMatch
+        XCTAssertTrue(checked.waitForExistence(timeout: 12))
+        XCTAssertEqual(checked.value as? String, "Checked")
+        XCTAssertEqual(app.buttons["Bring a map"].firstMatch.value as? String, "Unchecked")
+        capture("106-posted-checklist")
+    }
+
+    func testClient106NarrowSelectionWithReduceMotion() throws {
+        let restoreMotion = try enableReduceMotion()
+        defer { restoreMotion() }
+        try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
+        let draft = app.textViews["composer-editor"]
+        let keyboard = app.keyboards.firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        XCTAssertFalse(app.buttons["Collection"].exists)
+        capture("106-narrow-idle")
+        tap(draft)
+        draft.typeText("Sunflower")
+        tap(app.buttons["Text formatting"])
+        let bold = app.buttons["Bold"]
+        let italic = app.buttons["Italic"]
+        XCTAssertFalse(bold.isEnabled)
+        draft.typeKey("a", modifierFlags: .command)
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: bold)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        tap(bold)
+        XCTAssertTrue(bold.isSelected)
+        tap(italic)
+        XCTAssertTrue(italic.isSelected)
+        tap(app.buttons["Expand composer"])
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertTrue(bold.isSelected)
+        XCTAssertTrue(italic.isSelected)
+        XCTAssertTrue(app.buttons["Collection"].exists)
+        capture("106-narrow-expanded-selection")
+        tap(app.buttons["Collapse composer"])
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertTrue(bold.isSelected)
+        XCTAssertTrue(italic.isSelected)
+        XCTAssertFalse(app.buttons["Collection"].exists)
+        capture("106-narrow-collapsed-selection")
+        // Keep this fixture's editable drafts independent across scenarios.
+        draft.typeText(XCUIKeyboardKey.delete.rawValue)
+    }
+
+    func testClient106OfflineRichPostAndDisclosure() throws {
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104", appearance: "light")
+        defer { try? setVisual103("network/up", port: 55560) }
+        let draft = app.textViews["composer-editor"]
+        tap(draft)
+        let title = "Offline list " + UUID().uuidString.prefix(5)
+        draft.typeText(String(title))
+        tap(app.buttons["Text formatting"])
+        tap(app.buttons["Checklist"])
+        for index in 2...11 { draft.typeText("\nItem \(index)") }
+        try setVisual103("network/down", port: 55560)
+        tap(app.buttons["Send entry"])
+        XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 12))
+        let disclosure = app.buttons["Expand entry text"].firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 10))
+        scrollToBody(disclosure)
+        let anchor = disclosure.frame.minY
+        tap(disclosure)
+        let collapse = app.buttons["Collapse entry text"].firstMatch
+        XCTAssertTrue(collapse.waitForExistence(timeout: 6))
+        XCTAssertEqual(collapse.frame.minY, anchor, accuracy: 3)
+        XCTAssertTrue(app.buttons["Item 11"].firstMatch.exists)
+        capture("106-posted-expanded")
+        tap(collapse)
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Item 11"].exists)
+        XCTAssertEqual(disclosure.frame.minY, anchor, accuracy: 3)
+        capture("106-posted-collapsed")
+        try setVisual103("network/up", port: 55560)
+        XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertEqual(app.buttons.matching(identifier: String(title)).count, 1)
+    }
+
     func testClient104FocusedPathAndBack() throws {
         try setVisual103("avatars/fail", port: 55560)
         defer { try? setVisual103("avatars/normal", port: 55560) }
@@ -1190,28 +1342,49 @@ final class NativeProbeTests: XCTestCase {
         capture("100-nested-identity")
     }
 
-    func testClient100ComposerWithReduceMotion() throws {
+    private func enableReduceMotion() throws -> () -> Void {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
-        let accessibility = settings.staticTexts["Accessibility"].firstMatch
-        for _ in 0..<4 where !accessibility.isHittable { settings.swipeUp() }
-        XCTAssertTrue(accessibility.waitForExistence(timeout: 5))
-        accessibility.tap()
-        let motion = settings.staticTexts["Motion"].firstMatch
-        XCTAssertTrue(motion.waitForExistence(timeout: 5))
-        motion.tap()
-        let reduce = settings.switches["Reduce Motion"]
+        func swipe(from start: Double, to end: Double) {
+            let from = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: start))
+            let to = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: end))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+
+        let reduce = settings.switches.matching(NSPredicate(format: "label CONTAINS[c] %@", "Reduce Motion")).firstMatch
+        if !settings.navigationBars["Motion"].exists {
+            if !settings.navigationBars["Accessibility"].exists {
+                let accessibility = settings.staticTexts["Accessibility"].firstMatch
+                for _ in 0..<7 where !accessibility.isHittable { swipe(from: 0.30, to: 0.65) }
+                for _ in 0..<10 where !accessibility.isHittable { swipe(from: 0.65, to: 0.33) }
+                guard accessibility.isHittable else { throw XCTSkip("Settings Accessibility is unavailable on this simulator") }
+                accessibility.tap()
+            }
+            let motion = settings.staticTexts["Motion"].firstMatch
+            for _ in 0..<5 where !motion.isHittable { swipe(from: 0.65, to: 0.30) }
+            guard motion.isHittable else { throw XCTSkip("Motion settings are unavailable on this simulator") }
+            let position = motion.frame
+            let cell = settings.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: position.midX, dy: position.midY))
+            cell.tap()
+            if !reduce.waitForExistence(timeout: 3), motion.isHittable { cell.tap() }
+        }
         XCTAssertTrue(reduce.waitForExistence(timeout: 5))
         let original = reduce.value as? String
         let control = reduce.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
         if original != "1" { control.tap() }
-        defer {
+        waitFor(reduce, value: "1", timeout: 5)
+        return {
             if original != "1" {
                 settings.activate()
                 if reduce.value as? String == "1" { control.tap() }
             }
         }
-        waitFor(reduce, value: "1", timeout: 5)
+    }
+
+    func testClient100ComposerWithReduceMotion() throws {
+        let restoreMotion = try enableReduceMotion()
+        defer { restoreMotion() }
         try launch(as: "avery", fixture: "visual-100")
         checkMenu("100-composer-reduce-motion")
     }

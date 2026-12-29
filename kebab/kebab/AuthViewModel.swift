@@ -143,6 +143,8 @@ final class AuthViewModel: ObservableObject {
         ReminderStore.cancelAllDeliveryForSessionEnd()
         if let owner = currentUserId?.uuidString {
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner)
+            UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner + ".collection")
+            ComposerReplyDraft.clear(owner: owner)
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed.link." + owner)
         }
         UserDefaults.standard.removeObject(forKey: "composer.draft.feed")

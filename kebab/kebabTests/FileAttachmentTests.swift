@@ -246,27 +246,18 @@ struct FileAttachmentTests {
         let text = Binding(get: { draft }, set: { draft = $0 })
         var accepted = false
         var sends = 0
-        var dismissals = 0
-        let submit = {
-            sends += 1
-            return accepted
-        }
-        let send: () -> Void
-        if fullscreen {
-            let composer = ComposerFullScreenView(text: text, photoDraft: .idle, attachedLink: .constant(nil),
-                                                  fileStager: .idle, onSend: submit, onDismiss: { dismissals += 1 })
-            send = composer.sendIfNeeded
-        } else {
-            let composer = ComposerView(text: text, maxHeight: 120, onSent: { _ in submit() })
-            send = composer.sendIfNeeded
-        }
+        var expanded = fullscreen
+        let composer = ComposerView(text: text, maxHeight: 120,
+                                    expanded: Binding(get: { expanded }, set: { expanded = $0 }),
+                                    onSent: { _ in sends += 1; return accepted })
+        let send = composer.sendIfNeeded
         send()
-        #expect(draft == original && dismissals == 0 && sends == 1)
+        #expect(draft == original && expanded == fullscreen && sends == 1)
         draft += " edit"
         accepted = true
         send()
         #expect(draft.isEmpty && sends == 2)
-        #expect(dismissals == (fullscreen ? 1 : 0))
+        #expect(!expanded)
     }
 
     @MainActor

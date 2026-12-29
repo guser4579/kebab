@@ -139,27 +139,35 @@ struct EntryContentView: View {
 
     @ViewBuilder
     private var contentText: some View {
-        if let markup, markup.hasLists {
-            if entry.share_context_id != nil, let store = sharingViewModel?.sharedChecklist {
-                SharedChecklistBlocks(entry: entry, blocks: markup.blocks, store: store)
-            } else {
-                MarkupBlocksView(
-                    blocks: markup.blocks,
-                    allowsChecklistToggle: onToggleChecklistItem != nil &&
-                        entry.user_id == sharingViewModel?.currentUserId,
-                    onToggleChecklistItem: { onToggleChecklistItem?(entry, $0) }
-                )
+        if let markup, !markup.isPlain {
+            PostedRichBody(document: markup, sourceLength: entry.content.count) { blocks in
+                if markup.hasLists {
+                    if entry.share_context_id != nil, let store = sharingViewModel?.sharedChecklist {
+                        SharedChecklistBlocks(entry: entry, blocks: blocks, store: store)
+                    } else {
+                        MarkupBlocksView(
+                            blocks: blocks,
+                            allowsChecklistToggle: onToggleChecklistItem != nil &&
+                                entry.user_id == sharingViewModel?.currentUserId,
+                            onToggleChecklistItem: { onToggleChecklistItem?(entry, $0) }
+                        )
+                    }
+                } else {
+                    styledText
+                }
             }
         } else {
-            bodyTextView
-                .font(Style.Typography.body())
-                .foregroundColor(Style.Color.primaryText)
-                .lineSpacing(4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Non-interactive: taps pass through to a host's background
-                // NavigationLink (the thread spine's root).
-                .allowsHitTesting(false)
+            styledText
         }
+    }
+
+    private var styledText: some View {
+        bodyTextView
+            .font(Style.Typography.body())
+            .foregroundColor(Style.Color.primaryText)
+            .lineSpacing(4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
     }
 
     /// Plain thoughts and masked bodies exactly as typed; inline styles when
