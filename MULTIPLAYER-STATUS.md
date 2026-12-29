@@ -9,6 +9,145 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 120
+
+Build 120 is a client-only polish pass from Build 119 source
+`d71205c06151222c9f948d5d1975952264d89e06`. The hosted backend and migration
+history carry forward from Build 119.
+
+- Contextual sheets use the shared 8-point leading, trailing, and bottom
+  gutter, including above the keyboard. The Build 119 Plus glass and
+  22-point upper corners carry forward. The lower corners are concentric
+  with the device contour and use the same continuous 22-point minimum
+  on the square-cornered iPhone SE. Fill and clipping share one visible
+  outline, with the glass's optical rim outside that outline.
+- The presenter mounts one sheet, waits for its geometry and any outgoing
+  keyboard, and holds the measured height while translating the whole surface.
+  It uses the same 250 ms motion on exit and a 120 ms fade with Reduce Motion.
+  The single presenter retains replacement, canceled drag, outside dismissal
+  and accessibility escape behavior. The native legal readers and system
+  pickers retain their platform presentation.
+- Show Less keeps its independent capsule and 44-point minimum hit area.
+  Its visible bottom is 12 points above the composer, with the feed visible
+  in the gap. Scrolling, Jump to newest, a feed tap, composer interaction,
+  navigation, or 10 seconds dismiss the pill while keeping the post expanded.
+  Activating the pill collapses the post and preserves the feed anchor.
+
+### Verification
+
+- Debug passed 307 tests and Release passed 306 tests across 26 suites in
+  each configuration. Thirteen targeted native scenarios passed, covering
+  cold and repeat presentation, replacement, outside tap, canceled and
+  committed drag, invitation and signed media preview, share by email,
+  reminder editing and keyboard, collection and profile actions, unsynced
+  edit discard, Accessibility Large, and Reduce Motion. Feed checks exercised
+  direct collapse, viewport anchoring, Jump to newest, entry and outside taps,
+  navigation to Activity Center, composer focus and options, scrolling, and
+  inactivity. After passive dismissal the same posts stayed expanded.
+- The iPhone 17 (3×) captured 24-pixel gutters in light mode at rest and
+  above the keyboard. The iPhone SE (2×) captured 16-pixel gutters in
+  dark mode at rest and above the keyboard. The top and bottom edges have
+  one material transition. Video frame samples tracked the grabber and
+  first action icon at steady offsets from the glass edge during slides
+  and interactive drag. Native accessibility frames measured the 12-point
+  Show Less gap.
+- [Visual evidence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/Visual/Review) ·
+  [Gutter pixel samples](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/Visual/gutter-pixel-samples.txt) ·
+  [Motion frame comparison](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/Visual/Review/iPhone17-sheet-motion.png) ·
+  [Sheet motion recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/iPhone17-Sheets.mp4).
+
+### Release
+
+- Signed source commit `7ba3a4893fc437bf1f48ce3a7af48106e2753b92` on `codex/polish-120`.
+- [Signed 1.0 (120) archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/Kebab-1.0-120.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/ipa-sha256.txt).
+- Xcode completed the TestFlight upload at 4:36:58 p.m. ET on December 29,
+  2026. Apple's upload response was `Uploaded package is processing`.
+  The App Store Connect browser session requires sign-in before confirming
+  internal assignment, adding the external group, and verifying Testing.
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-120-Evidence.nZdQGp/upload.log).
+
+## Client 119
+
+Build 119 uses one edge-to-edge contextual sheet for entry and comment
+actions, Share, Invitation, reminders, collection and profile actions,
+and discard confirmation. It reuses the Plus menu’s Liquid Glass and
+Reduce Transparency treatment. The material extends past the clipped
+contour to keep the optical rim outside the sheet. The upper corners are
+22 points. UIKit resolves the physical lower corners from the window
+independently of the keyboard. Titleless action sheets retain the
+accessible grabber. Sheets enter and exit by translation, reduce to a
+short fade with Reduce Motion, and retain the single presentation slot.
+[Investigation and design decisions](BUILD-119-INVESTIGATION.md).
+
+- Copy Link success and failure use the same capsule, position, animation,
+  and VoiceOver announcement. Retry remains available in the sheet.
+- Show More animates the layout below the tapped entry with scroll offset
+  adjustment disabled. The feed reserves space for Show Less above the
+  composer. Entry Detail starts expanded. Jump to newest resolves the
+  permanent feed edge in one geometry transaction, including the first
+  return after a cold start. Management actions remain in the entry menu.
+- Search retries a scan invalidated by a concurrent local change and can
+  use verified entry pages if the collection-membership fetch fails.
+  Random, Lists, Resurfaced, Photos, and Recent activity remain reachable
+  on an empty journal. Shared results and lens entry taps recheck access.
+
+### Hosted attachment migration
+
+Applied `20261231200000_multiplayer_legacy_invitation_media_119.sql` to
+`bjhyaqjimicxtgulvnrl`. The hosted ledger records `20261229201602` as
+`kebab_multiplayer_legacy_invitation_media_119_0cff61ab654d`. The read-only
+preflight confirmed 11 active users, 1,797 entries, and the existing
+private `entry-files` bucket and authorization policies. The SQL replayed
+twice locally. Deployment added functions and grants without copying
+objects, migrating entry rows in bulk, or changing bucket policies. The
+read-only catalog and aggregate data inventory served as the backup
+evidence for this release.
+
+At link creation, legacy owned JPEGs and video thumbnails are copied to
+private Storage. The server verifies ownership and copy metadata under
+the entry locks and uses the existing invitation transaction, preview,
+email, expiration, and recipient signing rules. Retries reuse deterministic
+keys. Missing, foreign, and unrecognized media stay protected. The
+historical source objects are preserved for existing data and cleanup.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Complete suites on the signed source | 306 Debug tests and 305 Release tests passed across 26 suites in each configuration. |
+| Simulator | iPhone 17 and iPhone SE (3rd generation) on iOS 26.5. Coverage included cold and repeat jumps, one-pixel viewport anchoring on expansion and collapse, fully expanded detail, the shared keyboard edge for the feed and composer, light and dark sheets, short and committed drags, outside dismissal, Reduce Motion, Accessibility Large, and unsynced-edit discard confirmation. Search retrieved old content after an offline relaunch and navigated through all five Explore paths. |
+| Sharing | Copy Link retry and toast placement, signup handoff, signed photo viewing, and hosted native acceptance passed. The web landing showed a redacted preview and the beta install link before app handoff. Native acceptance opened the exact hosted entry and wrote one acceptance event. |
+| Hosted regression | Four disposable accounts verified legacy root and nested media, ownership checks, failed-copy rollback, raw signed bytes, email, two reusable-link recipients, and outsider denial. The three-account Build 118 regression and the full four-account multiplayer contract passed on the same backend, including Realtime and signed media. The read-only inventory found 11 active users and zero active fixture accounts. The full-contract test verified all four additional fixtures were cleaned up. |
+| Visual QA | Pixel sampling verified the bright rim was removed. Captures show display-specific lower corners on both phone sizes, keyboard-visible and keyboard-hidden sheets, success and error toasts, and the expanded feed above the composer. |
+
+A physical-device TestFlight install and spoken VoiceOver playback were
+outside simulator verification. The accessible dismissal control, action
+labels, and announcement path were exercised or inspected in the app.
+
+[Visual evidence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Visual/Review) ·
+[Sheet edge measurements](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Visual/sheet-edge-pixel-samples.txt) ·
+[iPhone 17 motion recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Visual/iPhone17-sheet-feed-motion.mp4) ·
+[Debug results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Debug-ReleaseSource-Retry.xcresult) ·
+[Release results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Release-ReleaseSource.xcresult)
+
+### Signed archive and TestFlight
+
+- Release source `d71205c06151222c9f948d5d1975952264d89e06` on
+  `codex/premium-119`. [Signed 1.0 (119) archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Kebab-1.0-119.xcarchive).
+- The exported IPA passed deep signature and entitlement verification for
+  `com.sean.kebab`, Apple Distribution team `CPAS7LJ7Q5`, hosted multiplayer,
+  and external TestFlight eligibility. [Package verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/ipa-verification.json).
+- App Store Connect accepted the signed upload on December 29, 2026, at
+  3:44 p.m. ET. [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/upload.log).
+
+- App Store Connect showed 1.0 (119) as **Testing** in both `kebab-beta`
+  and `kebab-beta-ext` on December 29, 2026, at 4:01 PM ET. The external build
+  was submitted through TestFlight Beta App Review.
+  [Internal group](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-Internal.jpg) ·
+  [External group](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-External.jpg).
+
 ## Client 118
 
 Build 118 fixes invitation sharing for supported editor attachments and
