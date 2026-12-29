@@ -749,8 +749,6 @@ struct MainAppView: View {
                                     }
                                 ),
                                 onFeedInteraction: { [prompt = feedCollapsePrompt] in
-                                    // A Show more tap may replace the prompt in this same
-                                    // event. A feed gesture can dismiss only its prior prompt.
                                     if let prompt, prompt.scope == scope, feedCollapsePrompt == prompt {
                                         dismissCollapsePill()
                                     }
@@ -800,6 +798,12 @@ struct MainAppView: View {
                     // The collapse control sits outside the readable viewport.
                     // A bottom-only reserve leaves the visible row origin intact.
                     .padding(.bottom, hasExpandedFeedEntry ? expandedFeedClearance : 0)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { [prompt = feedCollapsePrompt] in
+                        // A Show more tap can replace the prompt in this same
+                        // event. This gesture can dismiss only its prior prompt.
+                        if prompt != nil, feedCollapsePrompt == prompt { dismissCollapsePill() }
+                    })
                     .task(id: authViewModel.currentUserId) {
                         composerFiles.configure(owner: authViewModel.currentUserId)
                         composerSelection.configureAttachments(owner: authViewModel.currentUserId)

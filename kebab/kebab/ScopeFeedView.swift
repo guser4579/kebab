@@ -99,8 +99,6 @@ struct ScopeFeedView: View {
                 }
             }
         }
-        .contentShape(Rectangle())
-        .simultaneousGesture(TapGesture().onEnded { onFeedInteraction() })
         .overlay(alignment: .top) { fab }
         .overlay(alignment: .bottom) {
             if store.olderLoadFailed {

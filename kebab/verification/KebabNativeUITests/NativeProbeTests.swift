@@ -885,13 +885,10 @@ final class NativeProbeTests: XCTestCase {
                         withVelocity: .slow, thenHoldForDuration: 0.15)
         }
         try exercise("Outside tap within the feed") {
-            // Entry content begins below the separator. Tap the preceding
-            // row's bottom spacing, which is outside its navigation link.
-            let author = app.descendants(matching: .any).matching(identifier: "entry-identity").allElementsBoundByIndex
-                .last { $0.frame.maxY <= newest.frame.minY }
-            guard let author else { return XCTFail("Expanded row has no visible byline") }
+            let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
+            let gapY = (pill.frame.maxY + composer.frame.minY) / 2
             app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: 8, dy: author.frame.minY - 20)).tap()
+                .withOffset(CGVector(dx: 64, dy: gapY)).tap()
             XCTAssertFalse(app.staticTexts["Entry"].exists)
         }
         try exercise("Entry tap") {
@@ -938,20 +935,26 @@ final class NativeProbeTests: XCTestCase {
         }
 
         var toggle: XCUIElement?
-        for _ in 0..<28 {
+        for _ in 0..<50 {
             toggle = historicalToggle()
             if toggle != nil { break }
-            advance()
+            if historical.exists, historical.frame.maxY < 240 {
+                end.press(forDuration: 0.05, thenDragTo: end.withOffset(CGVector(dx: 0, dy: 85)),
+                          withVelocity: .slow, thenHoldForDuration: 0.1)
+            } else {
+                advance()
+            }
         }
+        let showMore = try XCTUnwrap(toggle)
         let collapsedHeight = historical.frame.height
         XCTAssertTrue(jump.isHittable)
-        tap(try XCTUnwrap(toggle))
+        tap(showMore)
         XCTAssertTrue(pill.waitForExistence(timeout: 5))
         tap(jump)
         XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
         XCTAssertTrue(pill.waitForNonExistence(timeout: 3))
 
-        for _ in 0..<26 where !historical.isHittable { advance() }
+        for _ in 0..<50 where !historical.isHittable { advance() }
         XCTAssertTrue(historical.isHittable)
         XCTAssertGreaterThan(historical.frame.height, collapsedHeight + 80)
     }
