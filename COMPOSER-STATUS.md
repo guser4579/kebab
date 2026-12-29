@@ -26,5 +26,24 @@ Branch `codex/composer-106` starts at build 105 commit
 
 ## Verification and release
 
-The full test suites and the simulator captures are recorded with the signed
-release artifact.
+The signed source passed all 292 Debug and 291 Release tests across 22 suites
+in each configuration. The iPhone 17 simulator verified repeated format
+toggles, keyboard and caret continuity, draft checkboxes across collapse and
+relaunch, and an offline checklist that appeared once after reconnect. The
+long-entry disclosure stayed in the same scroll position in both states.
+The iPhone SE at Accessibility Large with Reduce Motion enabled verified
+that bold and italic selection survived both size changes. Accessibility
+labels and checked values were verified in the simulator UI tree. Spoken
+VoiceOver feedback remains unverified.
+
+Xcode archived and signed Release source
+`a6de3f88c9491927e8d2df3513e569c9dc19a255` for `com.sean.kebab`,
+version `1.0 (106)`, team `CPAS7LJ7Q5`. The signed IPA SHA-256 is
+`3abc6d63dac68272999722fd48b5290955e7ff161f8f8c7c86078ca7b8b1ee02`.
+The archive, signed export, simulator captures, and test results are in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-106-Evidence.1CaS7M`.
+
+TestFlight upload is pending. Xcode could not read the Apple developer
+account from Keychain while the Mac was locked. Both upload attempts stopped
+before transmission. The signed archive is ready to upload after the
+Mac is unlocked, then distribute through `kebab-beta` and `kebab-beta-ext`.
