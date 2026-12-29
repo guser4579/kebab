@@ -83,9 +83,11 @@ labels, and announcement path were exercised or inspected in the app.
 - App Store Connect accepted the signed upload on December 29, 2026, at
   3:44 p.m. ET. [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/upload.log).
 
-- App Store Connect showed Build 119 as **Processing** at 3:55 p.m. ET.
-  Both TestFlight groups still showed 1.0 (118) as their newest testing build.
-  [App Store Connect receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-Processing.jpg).
+- App Store Connect showed 1.0 (119) as **Testing** in both `kebab-beta`
+  and `kebab-beta-ext` on December 29, 2026, at 4:01 PM ET. The external build
+  was submitted through TestFlight Beta App Review.
+  [Internal group](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-Internal.jpg) ·
+  [External group](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-External.jpg).
 
 ## Client 118
 
