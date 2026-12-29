@@ -57,7 +57,10 @@ compact-to-full-screen handoff, light and dark appearances, Accessibility
 Extra Large, selection, checklist continuation and checked state, offline
 posting and relaunch, three-dot comment edit and cancel, and native Files
 and Photos presentation. A picked photo was restored after relaunch, then
-removed before submission. The hosted three-account check uploaded and
+removed before submission. A fresh simulator fixture verified ancestor
+paths, direct replies, avatar fallback, and back navigation. An iPhone 17
+run with Reduce Motion enabled verified opening and dismissing the editor
+and its attachment menu. The hosted three-account check uploaded and
 downloaded the actual comment attachment bytes.
 
 The QA simulator cannot capture a new photo with a physical camera.
@@ -65,8 +68,9 @@ Spoken VoiceOver feedback and a physical TestFlight install were outside
 the verified coverage. Older clients ignore the new shared-media projection,
 so they can read the reply text but need build 107 to see its attachments.
 
-Xcode signed Release `com.sean.kebab` version `1.0 (107)` using Apple
-Distribution team `CPAS7LJ7Q5`. The local signed export SHA-256 is
+Xcode archived implementation commit
+`de25811828dd5ee7e64c290e4a462a60e1cca286` as Release `com.sean.kebab`,
+version `1.0 (107)`, using Apple Distribution team `CPAS7LJ7Q5`. The local signed export SHA-256 is
 `54a8c8d33165cf9df883b4d1de2756e4909653ed268d51484ec2140aa7d19bf1`.
 Apple accepted the upload at 01:46:59 UTC on December 29, 2026.
 [Build 1.0 (107)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/3fcfc77b-e705-4c1a-ae59-4b949b727afe)
