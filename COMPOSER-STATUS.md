@@ -48,8 +48,10 @@ version `1.0 (106)`, team `CPAS7LJ7Q5`. The signed IPA SHA-256 is
 The archive, signed export, simulator captures, and test results are in
 `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-106-Evidence.1CaS7M`.
 
-TestFlight upload is pending. Xcode could not read the Apple developer
-account from Keychain while the Mac was locked. Both upload attempts stopped
-before transmission. The refreshed App Store Connect build list still ended
-at 105. The signed archive is ready to upload after the Mac is unlocked,
-then distribute through `kebab-beta` and `kebab-beta-ext`.
+Apple accepted the existing signed archive at 00:56:03 UTC on December 29,
+2026. App Store Connect marks the upload **Complete** and shows
+[build 1.0 (106)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/66bb1b0a-3229-41d1-a9a7-14e81b422cb4)
+as **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received it automatically. The external group received it through
+TestFlight Beta App Review with the What to Test notes saved. App Store
+Connect screenshots are in the release evidence folder.
