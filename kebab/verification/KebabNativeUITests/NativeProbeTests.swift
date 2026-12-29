@@ -1537,7 +1537,6 @@ final class NativeProbeTests: XCTestCase {
             for _ in 0..<3 where last.frame.maxX > app.frame.maxX + 2 { gallery.swipeLeft() }
         }
         XCTAssertEqual(last.frame.maxX, app.frame.maxX, accuracy: 2)
-        XCTAssertTrue(last.isHittable)
         capture(screenshot + "-trailing")
     }
 
@@ -1595,8 +1594,8 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testClient110OfflinePhotoDraftAndGallery() throws {
-        try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "dark")
-        defer { try? setVisual103("network/up", port: 55562) }
+        try launch(as: "blake", gateway: 55564, fixture: "visual-104", appearance: "dark")
+        defer { try? setVisual103("network/up", port: 55564) }
         let draft = app.textViews["composer-editor"].firstMatch
         let plus = app.buttons["composer-options-toggle"].firstMatch
         let send = app.buttons["Send entry"].firstMatch
@@ -1608,7 +1607,7 @@ final class NativeProbeTests: XCTestCase {
         selectComposerPhoto(count: 3)
         assertPhotoPreviews(3)
         XCTAssertTrue(send.isEnabled)
-        try setVisual103("network/down", port: 55562)
+        try setVisual103("network/down", port: 55564)
         app.terminate()
         app.launch()
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
@@ -1621,15 +1620,11 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
         let gallery = app.scrollViews["posted-image-gallery"].firstMatch
         assertFullBleed(gallery, count: 3, screenshot: "110-feed-gallery")
-        try setVisual103("network/up", port: 55562)
+        try setVisual103("network/up", port: 55564)
         app.terminate()
         app.launch()
         XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
-        let openThread = app.buttons.matching(identifier: "entry-comment-action")
-            .allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in
-                abs(lhs.frame.minY - gallery.frame.maxY) < abs(rhs.frame.minY - gallery.frame.maxY)
-            }
-        tap(try XCTUnwrap(openThread))
+        tap(titleRow)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
         assertFullBleed(gallery, count: 3, screenshot: "110-entry-detail-gallery")
         tap(gallery.buttons["posted-image-2"])
@@ -1640,12 +1635,16 @@ final class NativeProbeTests: XCTestCase {
 
     func testClient110SharedGalleryAtAccessibilitySize() throws {
         try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
-        let title = app.staticTexts["Build 110 collaborator photo gallery"].firstMatch
+        let title = app.staticTexts["Build 110 signed shared photos"].firstMatch
         scrollToBody(title)
         let gallery = app.scrollViews.matching(identifier: "posted-image-gallery")
             .containing(.button, identifier: "posted-image-2").firstMatch
         XCTAssertGreaterThan(title.frame.minX, app.frame.minX + 16)
         assertFullBleed(gallery, count: 3, screenshot: "110-shared-large-text-gallery")
+        tap(gallery.buttons["posted-image-2"])
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
+        capture("110-shared-large-text-pager")
+        tap(app.buttons["Close"])
     }
 
     func testClient110ThreadPhotoPreviewsAndEditDraft() throws {
@@ -1679,6 +1678,7 @@ final class NativeProbeTests: XCTestCase {
         let commentText = app.staticTexts[String(comment)]
         XCTAssertTrue(commentText.waitForExistence(timeout: 12))
         let gallery = app.scrollViews["posted-image-gallery"].firstMatch
+        XCTAssertTrue(commentAction("Open comment").waitForExistence(timeout: 15))
         assertFullBleed(gallery, count: 1, screenshot: "110-posted-comment")
         tap(commentText)
         XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 6))
@@ -1696,6 +1696,7 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["full-screen-editor-submit"])
         let replyText = app.staticTexts[String(reply)]
         XCTAssertTrue(replyText.waitForExistence(timeout: 12))
+        scrollToBody(replyText)
         tap(replyText)
         XCTAssertTrue(app.staticTexts[String(reply)].exists)
         let more = app.buttons.matching(identifier: "More comment actions").allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in

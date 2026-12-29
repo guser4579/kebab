@@ -6,10 +6,12 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
-import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
+process.env.KEBAB_LOCAL_GATEWAY_PORT = "55540";
+const { call, createEntry, login } = await import("./multiplayer_live_test.mjs");
 const local = "http://127.0.0.1:55540";
-const port = 55562;
+const port = Number(process.env.KEBAB_SIMULATOR_PHOTO_PORT ?? 55562);
+assert([55562, 55564].includes(port));
 const postgres = (sql, variables = []) => execFileSync("psql", [
   "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
   "-U", "postgres", "-d", "postgres", ...variables.flatMap(value => ["-v", value])
@@ -58,20 +60,30 @@ function serve() {
           if (userID !== folder) return res.writeHead(403).end();
           const chunks = [];
           for await (const chunk of req) chunks.push(chunk);
-          postgres(
-            "insert into storage.objects (bucket_id, name, owner_id) values (:'bucket', :'path', :'owner') on conflict do nothing;",
-            ["bucket=" + bucket, "path=" + folder + "/" + filename, "owner=" + folder]
-          );
-          photos.set(key, Buffer.concat(chunks));
-          return res.end(JSON.stringify({ Key: key }));
+          let bytes = Buffer.concat(chunks);
+          const contentType = req.headers["content-type"] ?? "";
+          if (contentType.startsWith("multipart/form-data")) {
+            const form = await new Response(bytes, { headers: { "Content-Type": contentType } }).formData();
+            const file = form.get("");
+            if (!(file instanceof File)) return res.writeHead(400).end();
+            bytes = Buffer.from(await file.arrayBuffer());
+          }
+          if (bucket === "entry-files") {
+            postgres(
+              "insert into storage.objects (bucket_id, name, owner_id) values ('entry-files', :'path', :'owner') on conflict do nothing;",
+              ["path=" + folder + "/" + filename, "owner=" + folder]
+            );
+          }
+          photos.set(key, bytes);
+          return res.end(JSON.stringify({ Key: key, Id: randomUUID() }));
         }
 
         if (!photos.has(key)) return res.writeHead(404).end();
         if (userID !== folder) {
           const entries = await call("/rest/v1/rpc/multiplayer_feed_page_102", {jwt, method: "POST", body: {}});
           const reference = (bucket === "entry-files" ? "editor:" : "") + folder + "/" + filename;
-          if (!entries.some(entry =>
-            entry.attachments?.some(attachment => attachment.url === reference))) {
+          if (!entries.some(entry => [...(entry.attachments ?? []), ...(entry.editor_media ?? [])]
+            .some(attachment => attachment.url === reference))) {
             return res.writeHead(403).end();
           }
         }
@@ -82,6 +94,14 @@ function serve() {
 
       const upstream = request({ hostname: "127.0.0.1", port: 55560, path: req.url,
         method: req.method, headers: req.headers }, response => {
+        if (req.method === "POST" && response.statusCode >= 400) {
+          let body = "";
+          response.on("data", chunk => { body += chunk; });
+          response.on("end", () => {
+            try { console.log(path, response.statusCode, JSON.parse(body).code ?? ""); }
+            catch { console.log(path, response.statusCode); }
+          });
+        }
         res.writeHead(response.statusCode, response.headers);
         response.pipe(res);
       });
@@ -91,7 +111,7 @@ function serve() {
       if (!res.headersSent) res.writeHead(500);
       res.end();
     }
-  }).listen(port, "127.0.0.1", () => console.log("Composer simulator photo gateway ready on 55562"));
+  }).listen(port, "127.0.0.1", () => console.log("Composer simulator photo gateway ready on " + port));
 }
 
 async function seedShared(photos) {
@@ -101,7 +121,7 @@ async function seedShared(photos) {
   ).split("\n").filter(Boolean);
   assert(recipients.length >= 2, "Seed the local visual-104 fixtures first.");
   const author = await login("composer-110-" + randomUUID() + "@kebab.example");
-  const title = "Build 110 collaborator photo gallery";
+  const title = "Build 110 signed shared photos";
   const rpc = (name, body) => call("/rest/v1/rpc/" + name, {jwt: author.jwt, method: "POST", body});
   const mutation = randomUUID();
   const attachments = [];
