@@ -351,6 +351,12 @@ struct ComposerView: View {
             .padding(.horizontal, Style.Spacing.x4)
             .padding(.bottom, focused ? Style.Spacing.x2 : 0)
             .modifier(ComposerAttachmentPicker(request: $attachmentRequest, importer: attachmentImport, onDismiss: resumeAfterPicker))
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                showsOptions = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                showsOptions = false
+            }
             .onDisappear {
                 showsOptions = false
                 voice.stop()

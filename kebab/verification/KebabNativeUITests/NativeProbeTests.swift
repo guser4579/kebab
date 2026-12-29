@@ -1245,6 +1245,192 @@ final class NativeProbeTests: XCTestCase {
         capture("108-compact-after-deleting-text")
     }
 
+    private var optionsPanel: XCUIElement {
+        app.descendants(matching: .any)["composer-options-panel"].firstMatch
+    }
+
+    private func compactCapsuleFrame() -> CGRect {
+        let plus = app.buttons["composer-options-toggle"].firstMatch
+        let draft = app.textViews["composer-editor"].firstMatch
+        let mic = app.buttons["Start dictation"]
+        let send = app.buttons["Send entry"].firstMatch
+        // The accessibility group's frame includes the safe-area and outer
+        // padding. Measure the visible capsule from its row and 2pt inset.
+        return plus.frame.union(draft.frame).union(send.exists ? send.frame : mic.frame)
+            .insetBy(dx: -2, dy: -2)
+    }
+
+    private func assertMenuAnchored(to anchorFrame: CGRect) {
+        let panel = optionsPanel
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        let aligned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            abs(anchorFrame.minY - panel.frame.maxY - 12) <= 2
+        }, object: panel)
+        XCTAssertEqual(XCTWaiter.wait(for: [aligned], timeout: 5), .completed)
+        XCTAssertEqual(anchorFrame.minY - panel.frame.maxY, 12, accuracy: 2)
+        XCTAssertEqual(panel.frame.minX, anchorFrame.minX, accuracy: 1)
+        XCTAssertEqual(panel.frame.width, anchorFrame.width, accuracy: 1)
+    }
+
+    func testClient109CompactMenuAnchor() throws {
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104", appearance: "dark")
+        let draft = app.textViews["composer-editor"].firstMatch
+        let plus = app.buttons["composer-options-toggle"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        let send = app.buttons["Send entry"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+
+        func check(_ screenshot: String, keyboardVisible: Bool) {
+            let anchor = compactCapsuleFrame()
+            XCTAssertFalse(anchor.isEmpty)
+            tap(plus)
+            assertMenuAnchored(to: anchor)
+            let buttons = optionsPanel.buttons
+            XCTAssertEqual(buttons.allElementsBoundByIndex.map(\.label), ["Rich text", "Files", "Photos", "Camera"])
+            XCTAssertTrue(buttons.allElementsBoundByIndex.allSatisfy { $0.isHittable && $0.frame.height >= 44 })
+            XCTAssertFalse(app.textViews["full-screen-text-editor"].exists)
+            capture(screenshot)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.10)).tap()
+            XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
+            XCTAssertEqual(keyboard.exists, keyboardVisible)
+        }
+
+        XCTAssertFalse(keyboard.exists)
+        XCTAssertFalse(send.exists)
+        check("109-compact-idle", keyboardVisible: false)
+        tap(draft)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        XCTAssertFalse(send.exists)
+        check("109-compact-focused-empty", keyboardVisible: true)
+        draft.typeText("One line")
+        let singleLine = compactCapsuleFrame()
+        check("109-compact-one-line", keyboardVisible: true)
+        draft.typeText("\nTwo lines\nThree lines\nFour lines\nFive lines\nSix lines\nSeven lines")
+        XCTAssertLessThan(compactCapsuleFrame().minY, singleLine.minY - 20)
+        check("109-compact-at-cap", keyboardVisible: true)
+
+        let anchor = compactCapsuleFrame()
+        tap(plus)
+        assertMenuAnchored(to: anchor)
+        tap(optionsPanel.buttons["composer-option-files"])
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        tap(cancel)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 6))
+        XCTAssertTrue((draft.value as? String)?.hasSuffix("Seven lines") == true)
+        check("109-compact-after-keyboard-return", keyboardVisible: true)
+        clearComposerFixtureIfNeeded(draft)
+    }
+
+    func testClient109NarrowMenuScroll() throws {
+        try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        tap(draft)
+        draft.typeText((1...10).map { "Line \($0)" }.joined(separator: "\n"))
+        let anchor = compactCapsuleFrame()
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        assertMenuAnchored(to: anchor)
+        let scroll = app.scrollViews["composer-options-panel"].firstMatch
+        let rich = optionsPanel.buttons["composer-option-richText"]
+        let camera = optionsPanel.buttons["composer-option-camera"]
+        XCTAssertTrue(scroll.exists, "The narrow accessibility viewport needs a scrollable menu.")
+        XCTAssertTrue(rich.isHittable)
+        capture("109-narrow-menu-top")
+        scroll.swipeUp()
+        XCTAssertTrue(camera.isHittable)
+        assertMenuAnchored(to: anchor)
+        capture("109-narrow-menu-scrolled")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)).tap()
+        XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        clearComposerFixtureIfNeeded(draft)
+    }
+
+    func testClient109ToolbarAndPickerRoundTrip() throws {
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104", appearance: "dark")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        tap(draft)
+        draft.typeText("Field notes")
+        openRichText()
+
+        let keyboard = app.keyboards.firstMatch
+        let editor = app.textViews["full-screen-text-editor"]
+        let rail = app.descendants(matching: .any)["composer-formatting-bar"].firstMatch
+        let plus = rail.buttons["full-screen-attachments-toggle"]
+        let checklist = rail.buttons["Checklist"]
+        XCTAssertTrue(plus.exists)
+        XCTAssertEqual(plus.label, "Attachments")
+        XCTAssertEqual(plus.value as? String, "Collapsed")
+        XCTAssertEqual(app.buttons.matching(identifier: "full-screen-attachments-toggle").count, 1)
+        XCTAssertTrue(rail.frame.contains(plus.frame))
+        XCTAssertGreaterThanOrEqual(plus.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(plus.frame.height, 44)
+        XCTAssertEqual(plus.frame.midY, checklist.frame.midY, accuracy: 1)
+        XCTAssertLessThan(plus.frame.midX, checklist.frame.midX)
+        XCTAssertFalse(app.buttons["Expand composer"].exists)
+        XCTAssertFalse(app.buttons["More formatting"].exists)
+        tap(checklist)
+        XCTAssertTrue(checklist.isSelected)
+        capture("109-editor-glass-toolbar")
+        let leading = plus.frame.minX - rail.frame.minX
+        rail.scrollViews.firstMatch.swipeLeft()
+        XCTAssertEqual(plus.frame.minX - rail.frame.minX, leading, accuracy: 1)
+        XCTAssertEqual(plus.frame.midY, rail.frame.midY, accuracy: 1)
+        XCTAssertTrue(plus.isHittable)
+        XCTAssertTrue(rail.frame.intersects(rail.buttons["Outdent"].frame))
+        capture("109-editor-scrolled-toolbar")
+
+        let railFrame = rail.frame
+        tap(plus)
+        assertMenuAnchored(to: railFrame)
+        XCTAssertEqual(optionsPanel.buttons.allElementsBoundByIndex.map(\.label), ["Files", "Photos", "Camera"])
+        XCTAssertTrue(keyboard.exists)
+        capture("109-editor-attachment-menu")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.22)).tap()
+        XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
+
+        editor.typeKey("a", modifierFlags: .command)
+        tap(plus)
+        tap(optionsPanel.buttons["composer-option-files"])
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        tap(cancel)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        XCTAssertEqual(editor.value as? String, "Field notes")
+
+        tap(plus)
+        tap(optionsPanel.buttons["composer-option-camera"])
+        let dismissCamera = app.buttons["DismissImagePickerButton"].firstMatch
+        if dismissCamera.waitForExistence(timeout: 6) {
+            tap(dismissCamera)
+            XCTAssertTrue(dismissCamera.waitForNonExistence(timeout: 6))
+        } else {
+            XCTAssertTrue(app.staticTexts["Camera is unavailable on this device."].exists)
+        }
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+
+        tap(plus)
+        selectComposerPhoto()
+        let preview = app.buttons["Remove photo"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        editor.typeText("Replaced selection")
+        XCTAssertEqual(editor.value as? String, "Replaced selection")
+        editor.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(editor.value as? String, "Field notes")
+        rail.scrollViews.firstMatch.swipeRight()
+        XCTAssertTrue(checklist.isSelected)
+        XCTAssertTrue(preview.exists)
+        capture("109-editor-after-pickers")
+        tap(preview)
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(draft.waitForExistence(timeout: 6))
+        clearComposerFixtureIfNeeded(draft)
+    }
+
     func testClient104FocusedPathAndBack() throws {
         try setVisual103("avatars/fail", port: 55560)
         defer { try? setVisual103("avatars/normal", port: 55560) }

@@ -20,6 +20,9 @@ struct FullScreenEntryEditor<Context: View>: View {
 
     @State private var showsOptions = false
     @State private var attachmentRequest: ComposerOption?
+    @State private var focused = false
+    @State private var requestsFocus = false
+    @State private var returnsFromPickerToKeyboard = false
     @State private var isSubmitting = false
     @State private var issue: String?
     @StateObject private var formatting = FormattingBarModel()
@@ -36,7 +39,8 @@ struct FullScreenEntryEditor<Context: View>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("full-screen-entry-editor")
             .accessibilityAction(.escape, onClose)
-            .modifier(ComposerAttachmentPicker(request: $attachmentRequest, importer: attachmentImport))
+            .modifier(ComposerAttachmentPicker(request: $attachmentRequest, importer: attachmentImport,
+                                                onDismiss: resumeAfterPicker))
     }
 
     private var attachmentImport: ComposerAttachmentImport {
@@ -54,7 +58,8 @@ struct FullScreenEntryEditor<Context: View>: View {
                     .padding(.horizontal, Style.Layout.entryContentPadding)
                     .padding(.top, 12)
             }
-            FullScreenTextEditor(text: $text, selection: selection, onPasteImages: attachmentImport.addImages,
+            FullScreenTextEditor(text: $text, focused: $focused, requestsFocus: $requestsFocus,
+                                 selection: selection, onPasteImages: attachmentImport.addImages,
                                  onPasteLink: title == "New entry" ? { stagedLink = $0 } : nil,
                                  focusOnOpen: canEdit,
                                  formatting: formatting)
@@ -74,33 +79,25 @@ struct FullScreenEntryEditor<Context: View>: View {
     }
 
     private var actionRail: some View {
-        HStack(spacing: Style.Spacing.base) {
-            Button { showsOptions.toggle() } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 17, weight: .medium))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+        FormattingBar(model: formatting, attachmentsExpanded: showsOptions, onAttachments: { showsOptions.toggle() })
             .disabled(!canEdit)
-            .accessibilityLabel("Attachments")
-            .accessibilityIdentifier("full-screen-attachments-toggle")
+            .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
+                guard showsOptions else { return nil }
+                return ComposerOptionsPresentation(anchor: anchor, offersRichText: false,
+                    select: { option in
+                        showsOptions = false
+                        issue = nil
+                        returnsFromPickerToKeyboard = focused
+                        attachmentRequest = option
+                    }, dismiss: { showsOptions = false })
+            }
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.bottom, 16)
+    }
 
-            FormattingBar(model: formatting)
-                .disabled(!canEdit)
-        }
-        .foregroundStyle(Style.Color.secondary)
-        .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
-            guard showsOptions else { return nil }
-            return ComposerOptionsPresentation(anchor: anchor, offersRichText: false,
-                select: { option in
-                    showsOptions = false
-                    issue = nil
-                    attachmentRequest = option
-                }, dismiss: { showsOptions = false })
-        }
-        .padding(.horizontal, Style.Layout.entryContentPadding)
-        .padding(.bottom, 16)
+    private func resumeAfterPicker() {
+        if returnsFromPickerToKeyboard { requestsFocus = true }
+        returnsFromPickerToKeyboard = false
     }
 
     private var header: some View {

@@ -34,7 +34,7 @@ struct ComposerOptionsPresentation {
         ComposerOption.allCases.filter { offersRichText || $0 != .richText }
     }
 
-    var panel: some View {
+    private var rows: some View {
         VStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
                 Button {
@@ -57,6 +57,15 @@ struct ComposerOptionsPresentation {
             }
         }
         .padding(.vertical, Style.Spacing.x2)
+    }
+
+    var panel: some View {
+        ViewThatFits(in: .vertical) {
+            rows.fixedSize(horizontal: false, vertical: true)
+            ScrollView { rows }
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                .scrollDismissesKeyboard(.never)
+        }
         .background {
             RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius)
                 .fill(.regularMaterial)
@@ -66,9 +75,11 @@ struct ComposerOptionsPresentation {
                         .fill(.black.opacity(0.28))
                 }
         }
+        .clipShape(RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Composer options menu")
         .accessibilityIdentifier("composer-options-panel")
+        .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, dismiss)
     }
 }
@@ -111,29 +122,22 @@ private struct ComposerOptionsHost: ViewModifier {
                 ZStack(alignment: .topLeading) {
                     if let presentation {
                         let composer = geometry[presentation.anchor]
+                        let menuBottom = composer.minY - ComposerOption.gap
                         Color.clear
-                            .frame(height: max(0, composer.minY))
                             .contentShape(Rectangle())
                             .onTapGesture(perform: presentation.dismiss)
                             .accessibilityHidden(true)
                             .transition(.identity)
 
-                        VStack(spacing: 0) {
-                            Spacer(minLength: 0)
-                            ViewThatFits(in: .vertical) {
-                                presentation.panel.fixedSize(horizontal: false, vertical: true)
-                                ScrollView {
-                                    presentation.panel
-                                }
-                                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-                                .clipShape(RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
-                            }
-                            .frame(maxHeight: max(0, composer.minY - ComposerOption.gap))
-                            Color.clear.frame(height: ComposerOption.gap).allowsHitTesting(false)
+                        if menuBottom > 0 {
+                            presentation.panel
+                                .frame(width: composer.width)
+                                .transition(ComposerOptionsMotion(reduceMotion: reduceMotion).transition)
+                                // This frame is the available space; the panel retains its
+                                // natural height when it fits and hugs the bottom of it.
+                                .frame(height: menuBottom, alignment: .bottom)
+                                .offset(x: composer.minX)
                         }
-                        .frame(width: composer.width, height: max(0, composer.minY), alignment: .bottom)
-                        .offset(x: composer.minX)
-                        .transition(ComposerOptionsMotion(reduceMotion: reduceMotion).transition)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

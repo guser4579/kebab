@@ -4,11 +4,11 @@ import UIKit
 /// Editing a posted body uses the same document and text input as capture.
 struct FullScreenTextEditor: View {
     @Binding var text: String
+    @Binding var focused: Bool
+    @Binding var requestsFocus: Bool
     var selection: ComposerSelection? = nil
     var onPasteImages: (([UIImage]) -> Void)? = nil
     var onPasteLink: ((URL) -> Void)? = nil
-    @State private var focused = false
-    @State private var requestsFocus = false
     var focusOnOpen = true
     @ObservedObject var formatting: FormattingBarModel
 
