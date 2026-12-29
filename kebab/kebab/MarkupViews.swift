@@ -231,9 +231,12 @@ struct MarkupBlocksView: View {
 struct PostedRichBody<Content: View>: View {
     let document: Markup.Document
     let sourceLength: Int
+    var alwaysExpanded = false
+    var feedExpansion: EntryRowView.FeedExpansion?
     @ViewBuilder let render: ([Markup.Block]) -> Content
     @Environment(\.dynamicTypeSize) private var dynamicType
-    @State private var expanded = false
+    @State private var locallyExpanded = false
+    private var expanded: Bool { alwaysExpanded || (feedExpansion?.isExpanded ?? locallyExpanded) }
     @State private var fullHeight: CGFloat = 0
     @State private var previewHeight: CGFloat = 0
 
@@ -270,7 +273,7 @@ struct PostedRichBody<Content: View>: View {
             render(expanded ? document.blocks : previewBlocks)
                 .lineLimit(expanded || !shouldMeasure ? nil : blockLineLimit)
                 .background {
-                    if shouldMeasure, previewBlocks == document.blocks {
+                    if !alwaysExpanded, shouldMeasure, previewBlocks == document.blocks {
                         ZStack(alignment: .topLeading) {
                             render(previewBlocks)
                                 .lineLimit(nil)
@@ -286,8 +289,15 @@ struct PostedRichBody<Content: View>: View {
                         .accessibilityHidden(true)
                     }
                 }
-            if overflows || expanded {
-                Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
+            if !alwaysExpanded && ((!expanded && overflows) || (expanded && feedExpansion == nil)) {
+                Button(expanded ? "Show less" : "Show more") {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        if let feedExpansion { feedExpansion.expand() }
+                        else { locallyExpanded.toggle() }
+                    }
+                }
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.secondary)
                     .buttonStyle(.plain)

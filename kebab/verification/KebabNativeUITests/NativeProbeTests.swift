@@ -632,6 +632,130 @@ final class NativeProbeTests: XCTestCase {
         capture("117-collection-cancel-keeps-feed")
     }
 
+    func testClient118PhotoShareFeedback() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let name = app.staticTexts["Build 118 share a photo"]
+        scrollToBody(name)
+        tap(name)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["posted-image-0"].firstMatch.exists)
+        tap(app.buttons["Share entry"].firstMatch)
+        let copy = app.buttons["Copy Link"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        capture("118-glass-share")
+        try setVisual103("invitation-failure/on", port: 55566)
+        defer { try? setVisual103("invitation-failure/off", port: 55566) }
+        tap(copy)
+        let error = app.staticTexts["Couldn’t create a link. Try again."]
+        XCTAssertTrue(error.waitForExistence(timeout: 8))
+        XCTAssertTrue(copy.isHittable)
+        capture("118-error-toast")
+        try setVisual103("invitation-failure/off", port: 55566)
+        tap(copy)
+        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 8))
+        capture("118-success-toast")
+        tap(app.buttons["Share by email"])
+        let field = app.textFields.firstMatch
+        tap(field)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        capture("118-glass-keyboard")
+    }
+
+    func testClient118AttachmentPreviewAndAcceptance() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        openInvitationFixture("photo")
+        let accept = app.buttons["invitation-accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["invitation-teaser"].exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "attachment")).firstMatch.exists)
+        capture("118-attachment-preview")
+        tap(accept)
+        XCTAssertTrue(app.staticTexts["Build 118 shared attachment"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["posted-image-0"].firstMatch.waitForExistence(timeout: 8))
+        tap(app.buttons["posted-image-0"].firstMatch)
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "photo-loading").firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Photo unavailable"].exists)
+        capture("118-accepted-photo")
+    }
+
+    func testClient118SearchOldEntriesAndOfflineRelaunch() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        func openSearch() -> XCUIElement {
+            tap(app.buttons["Search"].firstMatch)
+            let field = app.textFields["search-thoughts-field"]
+            XCTAssertTrue(field.waitForExistence(timeout: 8))
+            return field
+        }
+        let field = openSearch()
+        let random = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Random")).firstMatch
+        XCTAssertTrue(random.waitForExistence(timeout: 15))
+        capture("118-search-landing")
+        tap(field)
+        field.typeText("Basalt")
+        let match = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "archival thought")).firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 12))
+        capture("118-older-result")
+        tap(match)
+        XCTAssertTrue(app.staticTexts["Basalt archival thought"].waitForExistence(timeout: 10))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertEqual(field.value as? String, "Basalt")
+        tap(app.buttons["Clear search"])
+        field.typeText("zqvnoentry\u{8}\u{8}xx")
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 8))
+        try setVisual103("network/down", port: 55566)
+        defer { try? setVisual103("network/up", port: 55566) }
+        app.terminate()
+        app.launch()
+        let offline = openSearch()
+        tap(offline)
+        offline.typeText("Basalt")
+        XCTAssertTrue(match.waitForExistence(timeout: 12))
+        capture("118-offline-older-result")
+    }
+
+    func testClient118FeedExpansionAndColdJump() throws {
+        try setVisual103("feed-delay/on", port: 55566)
+        defer { try? setVisual103("feed-delay/off", port: 55566) }
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let newest = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 15))
+        let jump = app.buttons["Jump to newest entry"]
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(jump.waitForExistence(timeout: 8))
+        capture("118-cold-before-jump")
+        tap(jump)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(newest.isHittable)
+        capture("118-cold-after-jump")
+        let showMore = app.buttons["Show more"].firstMatch
+        XCTAssertTrue(showMore.waitForExistence(timeout: 8))
+        tap(showMore)
+        let collapse = app.buttons["collapse-expanded-entry"]
+        XCTAssertTrue(collapse.waitForExistence(timeout: 8))
+        let anchored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            newest.exists && newest.frame.minY >= 85 && newest.frame.minY < 240
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [anchored], timeout: 6), .completed)
+        capture("118-expanded-feed")
+        tap(collapse)
+        XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
+        tap(newest)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        XCTAssertFalse(collapse.exists)
+        XCTAssertFalse(app.buttons["Show more"].exists)
+        capture("118-expanded-detail")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(newest.waitForExistence(timeout: 8))
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(jump.waitForExistence(timeout: 8))
+        tap(jump)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(newest.isHittable)
+    }
+
     private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
         let x = title.frame.midX
         let y = title.frame.midY
@@ -1604,7 +1728,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Expand entry text"].exists)
         scrollToBody(disclosure)
         tap(disclosure)
-        XCTAssertTrue(app.buttons["Show less"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["collapse-expanded-entry"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["Item 11"].firstMatch.exists)
         capture("108-offline-post")
         try setVisual103("network/up", port: 55560)

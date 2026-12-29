@@ -29,7 +29,6 @@ struct SearchLensListView: View {
     @State private var isFullScreenEditVisible = false
     @State private var addToCollectionEntry: Entry?
     @State private var isAddToCollectionVisible = false
-    @State private var addToCollectionAppearsInPlace = false
     @State private var pendingWarningId: UUID?
 
     init(tile: SearchTile, workspace: SearchWorkspace, feedViewModel: FeedViewModel) {
@@ -71,7 +70,6 @@ struct SearchLensListView: View {
             isEditVisible: $isFullScreenEditVisible,
             addToCollectionEntry: $addToCollectionEntry,
             isAddToCollectionVisible: $isAddToCollectionVisible,
-            addToCollectionAppearsInPlace: $addToCollectionAppearsInPlace,
             feedViewModel: feedViewModel,
             openReminderSheet: { openReminderSheet(for: $0) },
             // A cold row's new home comes back with the corpus refetch.

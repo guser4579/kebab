@@ -11,6 +11,7 @@ import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
 import { runInvitation114, runNativeInvitation114 } from "./multiplayer_invitation_114_test.mjs";
 import { runInvitation113 } from "./multiplayer_invitation_113_test.mjs";
+import { runClient118 } from "./multiplayer_client_118_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
@@ -536,7 +537,46 @@ async function runComposer107() {
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--client-107-editor")) {
+  if (process.argv.includes("--client-118")) {
+    const jpeg = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
+    // A synthetic byte fixture verifies Storage transport; media playback
+    // is covered in the editor's native tests.
+    const video = Buffer.from("00000018667479706d703432000000006d70343269736f6d", "hex");
+    await runClient118({
+      request, signIn, log: message => console.log(message),
+      async upload(user, path, kind) {
+        const bytes = kind === "photo" ? jpeg : video;
+        const type = kind === "photo" ? "image/jpeg" : "video/mp4";
+        await expectStatus(await storageObject(user, "entry-files", path, { method: "POST", bytes, type }), 200);
+        return bytes.length;
+      },
+      async verifyDownload(member, outsider, path, kind) {
+        const signed = await request(`/storage/v1/object/sign/entry-files/${path}`, {
+          method: "POST", jwt: member.jwt, body: { expiresIn: 60 }
+        });
+        await exactBytes(await fetch(origin + "/storage/v1" + signed.signedURL, { redirect: "error" }),
+          kind === "photo" ? jpeg : video);
+        assert(!(await storageObject(outsider, "entry-files", path)).ok);
+      },
+      async web(token) {
+        const response = await fetch(origin + "/functions/v1/multiplayer-invitation-preview", {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+          headers: { Origin: "https://guser4579.github.io", "Content-Type": "application/json" },
+          body: JSON.stringify({ token })
+        });
+        await expectStatus(response, 200);
+        return response.json();
+      },
+      async sendEmail(owner, body) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await request("/functions/v1/multiplayer-share-email", {
+            method: "POST", jwt: owner.jwt, body: { ...body, invitation: 114 }
+          });
+          assert.equal(result.accepted, true);
+        }
+      }
+    });
+  } else if (process.argv.includes("--client-107-editor")) {
     await runComposer107();
   } else if (process.argv.includes("--native-invitation")) {
     stage = "native hosted invitation acceptance";

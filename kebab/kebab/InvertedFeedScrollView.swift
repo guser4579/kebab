@@ -30,14 +30,17 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     /// Screens of remaining history below which the next page is prefetched.
     var prefetchScreens: CGFloat = 2.5
     @Binding var scrollToLiveEdgeSignal: Int
+    var expandedEntryID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
     var onLiveEdgeChange: ((Bool) -> Void)? = nil
     var historyDistance: CGFloat
     var onBeyondOneScreen: ((Bool) -> Void)? = nil
     var onApproachHistoryEnd: (() -> Void)? = nil
-    var onUserScroll: (() -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
 
-    @State private var position = ScrollPosition(idType: UUID.self)
+    @State private var isAtLiveEdge = true
+    private enum FeedAnchor: Hashable { case newest }
     @State private var lastRequestedHistoryHeight: CGFloat?
 
     private struct Thresholds: Equatable {
@@ -47,38 +50,50 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(items) { item in
-                    row(item)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    // A constant target outside the lazy stack is already
+                    // measured on the first jump, regardless of row heights.
+                    Color.clear.frame(height: 1 / displayScale).id(FeedAnchor.newest)
+                    LazyVStack(spacing: 0) {
+                        ForEach(items) { item in
+                            row(item)
+                        }
+                    }
                 }
             }
-            .scrollTargetLayout()
-        }
-        .scrollIndicators(.hidden) // deliberate: the feed reads as one surface
-        .scrollPosition($position)
-        .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: Thresholds.self) { geometry in
-            let distance = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-            let remaining = geometry.contentSize.height - (geometry.contentOffset.y + geometry.containerSize.height)
-            let nearHistory = remaining < geometry.containerSize.height * prefetchScreens
-            return Thresholds(live: distance <= liveEdgeTolerance, beyondScreen: distance > historyDistance,
-                              historyHeight: nearHistory ? geometry.contentSize.height : nil)
-        } action: { old, new in
-            if old.live != new.live { onLiveEdgeChange?(new.live) }
-            if old.beyondScreen != new.beyondScreen { onBeyondOneScreen?(new.beyondScreen) }
-            if lastRequestedHistoryHeight != new.historyHeight {
-                lastRequestedHistoryHeight = new.historyHeight
-                if new.historyHeight != nil { onApproachHistoryEnd?() }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Thresholds.self) { geometry in
+                let distance = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+                let remaining = geometry.contentSize.height - (geometry.contentOffset.y + geometry.containerSize.height)
+                let nearHistory = remaining < geometry.containerSize.height * prefetchScreens
+                return Thresholds(live: distance <= liveEdgeTolerance, beyondScreen: distance > historyDistance,
+                                  historyHeight: nearHistory ? geometry.contentSize.height : nil)
+            } action: { old, new in
+                if old.live != new.live {
+                    isAtLiveEdge = new.live
+                    onLiveEdgeChange?(new.live)
+                }
+                if old.beyondScreen != new.beyondScreen { onBeyondOneScreen?(new.beyondScreen) }
+                if lastRequestedHistoryHeight != new.historyHeight {
+                    lastRequestedHistoryHeight = new.historyHeight
+                    if new.historyHeight != nil { onApproachHistoryEnd?() }
+                }
             }
-        }
-        .onScrollPhaseChange { _, newPhase in
-            if newPhase == .interacting { onUserScroll?() }
-        }
-        .onChange(of: scrollToLiveEdgeSignal) { _, _ in
-            // The newest item sits at the top edge.
-            withAnimation(.easeOut(duration: 0.3)) {
-                position.scrollTo(edge: .top)
+            .onChange(of: scrollToLiveEdgeSignal) { _, _ in
+                if isAtLiveEdge { onLiveEdgeChange?(true) }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) {
+                    proxy.scrollTo(FeedAnchor.newest, anchor: .top)
+                }
+            }
+            .onChange(of: expandedEntryID) { previous, current in
+                guard let anchor = current ?? previous,
+                      items.contains(where: { $0.id == anchor }) else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo(anchor, anchor: .top) }
             }
         }
     }

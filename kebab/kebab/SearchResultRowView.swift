@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 
 // MARK: - Shared display helpers
 
@@ -347,22 +348,8 @@ struct SearchResultRowView: View {
         return nil
     }
 
-    /// Exact-context navigation: a comment opens that comment; a root opens
-    /// the thought.
-    @ViewBuilder
     private var destination: some View {
-        if item.entry.parent_id == nil {
-            EntryDetailView(
-                entry: item.entry,
-                feedViewModel: feedViewModel
-            )
-        } else {
-            CommentDetailView(
-                comment: item.entry,
-                rootId: item.rootId,
-                feedViewModel: feedViewModel
-            )
-        }
+        SearchEntryDestination(entry: item.entry, rootID: item.rootId, feedViewModel: feedViewModel)
     }
 
     // MARK: - Reacquisition
@@ -376,6 +363,70 @@ struct SearchResultRowView: View {
         reacquireOpacity = 0.55
         withAnimation(.easeOut(duration: 1.0)) {
             reacquireOpacity = 0
+        }
+    }
+}
+
+
+/// A shared result is an index hint. Resolve it using the current session
+/// before presenting the entry or comment, with the existing exact route.
+struct SearchEntryDestination: View {
+    let entry: Entry
+    let rootID: UUID
+    let feedViewModel: FeedViewModel
+
+    @EnvironmentObject private var corpus: SearchCorpusStore
+    @State private var authorizedEntry: Entry?
+    @State private var unavailable = false
+
+    var body: some View {
+        Group {
+            if entry.share_context_id == nil {
+                content(entry)
+            } else if let authorizedEntry {
+                content(authorizedEntry)
+            } else if unavailable {
+                Text("Entry unavailable")
+                    .font(Style.Typography.body())
+                    .foregroundStyle(Style.Color.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Style.Color.background)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Style.Color.background)
+            }
+        }
+        .task(id: entry.id) { await authorizeSharedEntry() }
+    }
+
+    @ViewBuilder
+    private func content(_ row: Entry) -> some View {
+        if row.parent_id == nil {
+            EntryDetailView(entry: row, feedViewModel: feedViewModel)
+        } else {
+            CommentDetailView(comment: row, rootId: rootID, feedViewModel: feedViewModel)
+        }
+    }
+
+    private func authorizeSharedEntry() async {
+        guard let context = entry.share_context_id, let repository = feedViewModel.multiplayer,
+              let owner = feedViewModel.currentUserId else { return }
+        do {
+            let visible = try await repository.isVisibleInSearch(context, viewer: owner)
+            let current = visible ? try await feedViewModel.authorizedEntry(id: entry.id) : nil
+            let root = current?.parent_id != nil ? try await feedViewModel.authorizedEntry(id: rootID) : current
+            guard !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == owner else { return }
+            if let current, let root, !current.isTombstone, !current.isContentHidden,
+               !root.isTombstone, !root.isContentHidden, current.share_context_id == context {
+                authorizedEntry = current
+            } else {
+                unavailable = true
+                if !visible { _ = corpus.invalidateSharedThread(rootID) }
+                else { corpus.markStale() }
+            }
+        } catch {
+            if !Task.isCancelled { unavailable = true }
         }
     }
 }

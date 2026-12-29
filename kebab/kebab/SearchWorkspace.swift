@@ -263,7 +263,9 @@ final class SearchWorkspace {
         hasAppeared = true
         Task {
             await corpus.refreshIfNeeded()
-            self.recentActivity.prune { self.corpus.containsRoot($0) }
+            if self.corpus.hasCurrentSnapshot, !self.corpus.refreshFailed {
+                self.recentActivity.prune { self.corpus.containsRoot($0) }
+            }
         }
     }
 }

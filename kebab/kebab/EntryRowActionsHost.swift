@@ -20,7 +20,6 @@ extension View {
         isEditVisible: Binding<Bool>,
         addToCollectionEntry: Binding<Entry?>,
         isAddToCollectionVisible: Binding<Bool>,
-        addToCollectionAppearsInPlace: Binding<Bool>,
         feedViewModel: FeedViewModel,
         openReminderSheet: @escaping (Entry) -> Void,
         onEntryMoved: (() -> Void)? = nil
@@ -31,7 +30,6 @@ extension View {
             isEditVisible: isEditVisible,
             addToCollectionEntry: addToCollectionEntry,
             isAddToCollectionVisible: isAddToCollectionVisible,
-            addToCollectionAppearsInPlace: addToCollectionAppearsInPlace,
             feedViewModel: feedViewModel,
             openReminderSheet: openReminderSheet,
             onEntryMoved: onEntryMoved
@@ -71,7 +69,6 @@ private struct EntryActionsHost: ViewModifier {
     @Binding var isEditVisible: Bool
     @Binding var addToCollectionEntry: Entry?
     @Binding var isAddToCollectionVisible: Bool
-    @Binding var addToCollectionAppearsInPlace: Bool
     let feedViewModel: FeedViewModel
     let openReminderSheet: (Entry) -> Void
     let onEntryMoved: (() -> Void)?
@@ -109,9 +106,7 @@ private struct EntryActionsHost: ViewModifier {
                         entry: entry,
                         onDismiss: {
                             FullScreenPresentation.dismiss(id: entry.id, isVisible: $isAddToCollectionVisible,
-                                                           item: $addToCollectionEntry, reduceMotion: reduceEditorMotion) {
-                                addToCollectionAppearsInPlace = false
-                            }
+                                                           item: $addToCollectionEntry, reduceMotion: reduceEditorMotion)
                         },
                         onConfirm: { oldId, newId in
                             // Local-first move: membership patches every warm
@@ -128,9 +123,7 @@ private struct EntryActionsHost: ViewModifier {
                             }
                         }
                     )
-                    // Quick-action path appears in place (a quiet fade in its
-                    // final position); the ellipsis path keeps its slide.
-                    .transition(reduceEditorMotion ? .identity : (addToCollectionAppearsInPlace ? .opacity : .move(edge: .bottom)))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
     }
@@ -160,7 +153,6 @@ private struct EntryActionsHost: ViewModifier {
                 onAddToCollection: {
                     sheet.dismiss {
                         addToCollectionEntry = entry
-                        addToCollectionAppearsInPlace = false
                         withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
                             isAddToCollectionVisible = true
                         }
@@ -202,6 +194,7 @@ private struct EntryActionsHost: ViewModifier {
             do {
                 if leave { try await repository.leave(contextID) }
                 else { try await repository.hide(contextID) }
+                _ = searchCorpusStore.invalidateSharedThread(entry.id)
                 scopeCoordinator.removeEverywhere(id: entry.id)
             } catch {
                 noticeCenter.show("Couldn’t update sharing")

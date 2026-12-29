@@ -482,6 +482,7 @@ struct EntryDetailView: View {
             do {
                 if leave { try await repository.leave(contextID) }
                 else { try await repository.hide(contextID) }
+                _ = searchCorpusStore.invalidateSharedThread(entry.id)
                 scopeCoordinator.removeEverywhere(id: entry.id)
                 if leave { dismiss() }
             } catch {

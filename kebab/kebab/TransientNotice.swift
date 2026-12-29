@@ -14,20 +14,25 @@ import UIKit
 @MainActor
 final class TransientNoticeCenter: ObservableObject {
 
-    @Published private(set) var message: String?
+    @Published private(set) var notice: Notice?
+
+    struct Notice {
+        let message: String
+        let tone: FeedbackToast.Tone
+    }
     private var clearTask: Task<Void, Never>?
 
-    func show(_ message: String, announce: Bool = true) {
+    func show(_ message: String, tone: FeedbackToast.Tone = .neutral, announce: Bool = true) {
         if announce { AccessibilityNotification.Announcement(message).post() }
         clearTask?.cancel()
         withAnimation(Style.Animation.feedback(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
-            self.message = message
+            notice = Notice(message: message, tone: tone)
         }
         clearTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2.4)) } catch { return }
             guard let self, !Task.isCancelled else { return }
             withAnimation(Style.Animation.feedback(reduceMotion: UIAccessibility.isReduceMotionEnabled)) {
-                self.message = nil
+                self.notice = nil
             }
             self.clearTask = nil
         }

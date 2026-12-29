@@ -125,7 +125,7 @@ struct EntryContentView: View {
     @ViewBuilder
     private var contentText: some View {
         if let markup, !markup.isPlain {
-            PostedRichBody(document: markup, sourceLength: entry.content.count) { blocks in
+            PostedRichBody(document: markup, sourceLength: entry.content.count, alwaysExpanded: true) { blocks in
                 if markup.hasLists {
                     if entry.share_context_id != nil, let store = sharingViewModel?.sharedChecklist {
                         SharedChecklistBlocks(entry: entry, blocks: blocks, store: store)

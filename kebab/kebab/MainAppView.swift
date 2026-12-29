@@ -17,14 +17,10 @@ private final class FeedTextDraft {
 /// Read the shared draft inside the editor so typing does not rebuild feed rows.
 private struct FeedDraftEditor<Editor: View>: View {
     @Bindable var draft: FeedTextDraft
-    let onStartTyping: () -> Void
     @ViewBuilder let editor: (Binding<String>) -> Editor
 
     var body: some View {
         editor($draft.text)
-            .onChange(of: draft.text.isEmpty) { _, empty in
-                if !empty { onStartTyping() }
-            }
     }
 }
 
@@ -85,7 +81,6 @@ struct MainAppView: View {
     @State private var isAddToCollectionVisible: Bool = false
     /// True when the Add-to-collection surface should appear in place (quick
     /// action, keyboard may be mid-dismissal behind it) instead of sliding up.
-    @State private var addToCollectionAppearsInPlace = false
     /// Full-screen New Collection creation, entered directly from + while All
     /// is selected (the only relevant action in that state).
     @State private var isNewCollectionVisible = false
@@ -105,7 +100,6 @@ struct MainAppView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
 
     private func openComposer(focused: Bool) {
-        dismissPostCapture()
         composerSelection.returnsToKeyboard = focused
         withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isComposerEditorOpen = true }
     }
@@ -115,18 +109,10 @@ struct MainAppView: View {
         else { dismissEditorKeyboard() }
         withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isComposerEditorOpen = false }
     }
-    // Post-capture state: the just-captured entry gets a transient action
-    // strip (Comment / Add to collection / Edit) and a brief settling
-    // emphasis. Action-dismissed first, timer-dismissed second (~10s).
-    @State private var postCaptureEntryId: UUID?
-    /// Shorter-lived (~650ms) surface emphasis on the new row — a receipt.
+    /// Brief acknowledgement on the new row.
     @State private var settlingEntryId: UUID?
-    /// Invalidates stale timers when a newer capture supersedes the strip.
-    @State private var postCaptureGeneration = 0
-    // Comment quick action: programmatic push into the entry's detail view
-    // with the comment composer pre-focused.
-    @State private var commentTargetEntry: Entry?
-    @State private var isCommentTargetActive = false
+    /// Each warm feed scope owns its expanded row independently.
+    @State private var expandedFeedEntries: [FeedScope: UUID] = [:]
     /// Lightweight transient messages (e.g. "Failed to delete") — a floating
     /// capsule above the composer, never a modal. Shared through the
     /// environment so pushed screens can surface failures after dismissing.
@@ -186,7 +172,6 @@ struct MainAppView: View {
     private static let settingsTransition: Animation = .spring(response: 0.36, dampingFraction: 1.0)
 
     private func openSettings() {
-        dismissPostCapture()
         // The keyboard is an independent surface: drop it decisively so it
         // isn't left hovering over the settings panel.
         UIApplication.shared.sendAction(
@@ -332,97 +317,8 @@ struct MainAppView: View {
             // the rendered feed and surface it through the FAB count.
             activeStore.holdOwnEntry(id: queuedId)
         }
-        // The quick actions belong to the creation event, not to the new
-        // row's viewport position: they appear above the composer whether
-        // or not the entry itself is on screen.
-        beginPostCapture(for: queuedId)
+        settlingEntryId = queuedId
         return true
-    }
-
-    // MARK: - Post-capture state
-
-    private func beginPostCapture(for entryId: UUID) {
-        postCaptureGeneration += 1
-        let generation = postCaptureGeneration
-
-        withAnimation(.easeOut(duration: 0.25)) {
-            postCaptureEntryId = entryId
-        }
-        // Settling is a ~650ms receipt; the row fades back on clear. It never
-        // replays: promotion keeps the same id and this state is set only here.
-        settlingEntryId = entryId
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
-            if settlingEntryId == entryId {
-                settlingEntryId = nil
-            }
-        }
-        // Timer dismissal is the fallback, never the primary rule.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
-            if postCaptureGeneration == generation {
-                dismissPostCapture()
-            }
-        }
-    }
-
-    /// Any meaningful user action dismisses the post-capture state at once.
-    private func dismissPostCapture() {
-        guard postCaptureEntryId != nil else { return }
-        postCaptureGeneration += 1
-        settlingEntryId = nil
-        withAnimation(.easeOut(duration: 0.25)) {
-            postCaptureEntryId = nil
-        }
-    }
-
-    /// The just-captured entry once promoted. Quick actions need the server
-    /// row (comments, filing, editing all live there); online promotion is
-    /// sub-second, offline the strip stays inert until sync — matching the
-    /// pending row's disabled actions. Promoted rows live in the warm scope
-    /// stores (rendered lists or arrival buffers), never in a corpus mirror.
-    private func promotedPostCaptureEntry() -> Entry? {
-        guard let id = postCaptureEntryId else { return nil }
-        guard let entry = scopeCoordinator.entry(id: id), !entry.isPending else { return nil }
-        return entry
-    }
-
-    private func openCommentQuickAction() {
-        guard let entry = promotedPostCaptureEntry() else { return }
-        dismissPostCapture()
-        commentTargetEntry = entry
-        isCommentTargetActive = true
-    }
-
-    private func openAddToCollectionQuickAction() {
-        guard let entry = promotedPostCaptureEntry() else { return }
-        dismissPostCapture()
-        // Discrete sequence, no choreography: resign the keyboard, then put
-        // the opaque full-screen surface up in its final position immediately.
-        // The keyboard finishes its exit invisibly BEHIND the surface, and the
-        // feed (keyboard-independent) never moves — one visible plane change.
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder),
-            to: nil, from: nil, for: nil
-        )
-        addToCollectionEntry = entry
-        addToCollectionAppearsInPlace = true
-        withAnimation(.easeOut(duration: 0.15)) {
-            isAddToCollectionVisible = true
-        }
-    }
-
-    private func openEditQuickAction() {
-        guard let entry = promotedPostCaptureEntry() else { return }
-        dismissPostCapture()
-        fullScreenEditEntry = entry
-        withAnimation(.easeOut(duration: 0.25)) {
-            isFullScreenEditVisible = true
-        }
-    }
-
-    private func openRemindQuickAction() {
-        guard let entry = promotedPostCaptureEntry() else { return }
-        dismissPostCapture()
-        openReminderSheet(for: entry)
     }
 
     // MARK: - Reminders
@@ -447,7 +343,6 @@ struct MainAppView: View {
     /// only a genuine miss goes to the server.
     private func handleReminderDeepLink(_ entryId: UUID) {
         reminderStore.deepLinkEntryId = nil
-        dismissPostCapture()
         if let local = scopeCoordinator.entry(id: entryId) ?? searchCorpusStore.entry(id: entryId),
            !local.isPending {
             presentReminderDeepLink(local)
@@ -613,79 +508,58 @@ struct MainAppView: View {
         for id in roots { await reconcileInvitationAccess(id) }
     }
 
-    /// Transient strip in the reclaimed area above the composer, targeting
-    /// the entry that was just created. Flat capsules, feed language.
-    private var postCaptureStrip: some View {
-        // Scrolls rather than compressing labels if the three don't fit at a
-        // given width; they fit comfortably at common device widths.
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Style.Spacing.x2) {
-                postCaptureAction(
-                    "Comment",
-                    iconName: "message-circle",
-                    action: openCommentQuickAction
-                )
-                postCaptureAction(
-                    "Add to collection",
-                    iconName: "folder",
-                    action: openAddToCollectionQuickAction
-                )
-                postCaptureAction(
-                    "Edit",
-                    iconName: "pencil-edit-02",
-                    action: openEditQuickAction
-                )
-                // Last in the row on purpose: the primary three keep their
-                // positions, and this one is reachable by scrolling.
-                postCaptureAction(
-                    "Remind me",
-                    iconName: "clock-01",
-                    action: openRemindQuickAction
-                )
-            }
-            .padding(.horizontal, Style.Spacing.x4)
-            .frame(maxWidth: .infinity)
-        }
-        // Horizontal ScrollViews claim all offered height; pin to content.
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-
-    private func postCaptureAction(
-        _ title: String,
-        iconName: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button {
-            action()
-        } label: {
-            HStack(spacing: 6) {
-                Icon(iconName, glyphSize: Style.Icon.glyphSmall)
-                    .foregroundColor(Style.Color.primaryText)
-
-                Text(title)
-                    .font(Style.Typography.meta())
-                    .foregroundColor(Style.Color.primaryText)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .padding(.horizontal, Style.Spacing.x3)
-            .frame(height: 36)
-            .background(
-                Capsule()
-                    .fill(Style.Color.composerBackground)
-                    .overlay(Capsule().stroke(Style.Color.separator, lineWidth: 1))
+    @ViewBuilder private var renameEditor: some View {
+        if isRenameVisible, let target = renameTarget {
+            NewCollectionFullScreenView(
+                collectionsViewModel: collectionsViewModel,
+                onDismiss: {
+                    FullScreenPresentation.dismiss(id: target.id, isVisible: $isRenameVisible,
+                                                   item: $renameTarget, reduceMotion: reduceEditorMotion)
+                },
+                title: target.parentId == nil ? "Rename collection" : "Rename sub-collection",
+                existingSiblingNames: target.parentId == nil ? [] :
+                    collectionsViewModel.collections
+                        .filter { $0.parentId == target.parentId && $0.id != target.id }
+                        .map { $0.name },
+                renameTarget: target,
+                onSuccess: { _ in
+                    // The corpus's collection-name signal is stale the
+                    // moment the local rename lands.
+                    searchCorpusStore.markStale()
+                },
+                onPersisted: {
+                    // Breadcrumb names in warm scopes refresh only
+                    // AFTER the server rename commits — revalidating
+                    // earlier would refetch the old names.
+                    scopeCoordinator.revalidateAllWarm()
+                }
             )
-            .contentShape(Capsule())
+            .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
         }
-        .buttonStyle(.plain)
     }
 
-    /// Optimistic entry deletion: the entry leaves every warm scope the
-    /// instant the user confirms — no collapse, no fade, the row is simply
-    /// gone — while the backend delete runs invisibly (with its own transport
-    /// retries). Only a genuine failure restores the entry and surfaces a
-    /// transient notice.
+    @ViewBuilder private var collapseEntryPill: some View {
+        let scope = FeedScope(filter: feedViewModel.activeCollectionFilter)
+        if expandedFeedEntries[scope] != nil {
+            Button {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { expandedFeedEntries[scope] = nil }
+            } label: {
+                Label("Show less", systemImage: "chevron.up")
+                    .font(Style.Typography.meta())
+                    .foregroundStyle(Style.Color.primaryText)
+                    .padding(.horizontal, Style.Spacing.x3)
+                    .padding(.vertical, Style.Spacing.x2)
+                    .kebabGlass(in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("collapse-expanded-entry")
+        }
+    }
+
     private func showTransientNotice(_ message: String) {
         noticeCenter.show(message)
     }
@@ -735,7 +609,6 @@ struct MainAppView: View {
                             openSettings()
                         },
                         onSearchTapped: {
-                            dismissPostCapture()
                             if searchWorkspace == nil {
                                 searchWorkspace = SearchWorkspace(
                                     corpus: searchCorpusStore,
@@ -760,12 +633,10 @@ struct MainAppView: View {
                             collectionsViewModel.collections.first { $0.id == id }?.parentId
                         },
                         onSelectAll: {
-                            dismissPostCapture()
                             scopeCoordinator.activate(.all)
                             feedViewModel.activeCollectionFilter = nil
                         },
                         onSelectParent: { parent in
-                            dismissPostCapture()
                             scopeCoordinator.activate(.parent(parent.id))
                             // A parent becoming active makes its subs likely
                             // next stops: warm their newest pages.
@@ -777,7 +648,6 @@ struct MainAppView: View {
                             feedViewModel.activeCollectionFilter = .all(parentId: parent.id)
                         },
                         onSelectSub: { sub in
-                            dismissPostCapture()
                             // Chips are optional refinements that toggle:
                             // re-tapping the active one returns to the parent
                             // aggregate (no explicit "All" control).
@@ -799,7 +669,6 @@ struct MainAppView: View {
                                 #selector(UIResponder.resignFirstResponder),
                                 to: nil, from: nil, for: nil
                             )
-                            dismissPostCapture()
                             // From All the only relevant action is creating a
                             // collection — go straight to the full-screen flow.
                             if case .all = collectionsSheetContext {
@@ -835,10 +704,11 @@ struct MainAppView: View {
                                 feedViewModel: feedViewModel,
                                 containerHeight: geometry.size.height,
                                 settlingEntryId: settlingEntryId,
-                                onUserScroll: { dismissPostCapture() },
-                                onEntryOpened: { dismissPostCapture() },
+                                expandedEntryID: Binding(
+                                    get: { expandedFeedEntries[scope] },
+                                    set: { expandedFeedEntries[scope] = $0 }
+                                ),
                                 onMoreTapped: { entry in
-                                    dismissPostCapture()
                                     activeEntryMenuEntry = entry
                                 },
                                 onResurfaceTapped: { entry in
@@ -865,7 +735,6 @@ struct MainAppView: View {
                                     pendingWarningId = entry.id
                                 },
                                 onReminderTapped: { entry in
-                                    dismissPostCapture()
                                     openReminderSheet(for: entry, start: .editCurrent)
                                 },
                                 reminderStore: reminderStore
@@ -1069,20 +938,14 @@ struct MainAppView: View {
                     )
                 )
                 // Composer layer: a keyboard-avoiding ZStack sibling, NOT a
-                // safeAreaInset. The strip and every composer state change
+                // safeAreaInset. The pill and every composer state change
                 // (focus, growth, clearing on send) float over the feed
                 // without touching its scroll insets; only this layer rides
                 // the keyboard.
                 VStack(spacing: 0) {
-                    // The area above the composer hosts the transient
-                    // post-capture actions — overlaid, never layout.
-                    if postCaptureEntryId != nil {
-                        postCaptureStrip
-                            .padding(.bottom, Style.Spacing.x2)
-                            .transition(.opacity)
-                    }
+                    collapseEntryPill
 
-                    FeedDraftEditor(draft: composerDraft, onStartTyping: dismissPostCapture) { text in
+                    FeedDraftEditor(draft: composerDraft) { text in
                         ComposerView(
                             text: text,
                             maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
@@ -1094,9 +957,6 @@ struct MainAppView: View {
                             requestFocus: $composerFocusRequest,
                             onSent: { content in
                                 sendDraft(content)
-                            },
-                            onFocus: {
-                                dismissPostCapture()
                             },
                             fileStager: composerFiles,
                             selection: composerSelection,
@@ -1174,10 +1034,15 @@ struct MainAppView: View {
                         }
                 )
             }
+            .task(id: settlingEntryId) {
+                guard let id = settlingEntryId else { return }
+                do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+                if settlingEntryId == id { settlingEntryId = nil }
+            }
             .composerOptionsHost()
             .overlay {
                 if isComposerEditorOpen {
-                    FeedDraftEditor(draft: composerDraft, onStartTyping: {}) { text in
+                    FeedDraftEditor(draft: composerDraft) { text in
                         FullScreenEntryEditor(text: text, photos: composerPhotos, files: composerFiles,
                             retained: .constant([]), stagedLink: $composerLink, selection: composerSelection,
                             title: "New entry", actionLabel: "Send entry",
@@ -1192,7 +1057,6 @@ struct MainAppView: View {
                 isEditVisible: $isFullScreenEditVisible,
                 addToCollectionEntry: $addToCollectionEntry,
                 isAddToCollectionVisible: $isAddToCollectionVisible,
-                addToCollectionAppearsInPlace: $addToCollectionAppearsInPlace,
                 feedViewModel: feedViewModel,
                 openReminderSheet: { openReminderSheet(for: $0) }
             )
@@ -1241,58 +1105,10 @@ struct MainAppView: View {
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
-            // Lightweight transient notice (delete failures): a floating
-            // capsule above the composer that fades in and out on its own.
-            .overlay(alignment: .bottom) {
-                if let notice = noticeCenter.message {
-                    Text(notice)
-                        .font(Style.Typography.meta())
-                        .foregroundColor(Style.Color.primaryText)
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, Style.Spacing.x2)
-                        .padding(.horizontal, Style.Spacing.x4)
-                        .frame(minHeight: 36)
-                        .background(
-                            Capsule()
-                                .fill(Style.Color.composerBackground)
-                                .overlay(Capsule().stroke(Style.Color.separator, lineWidth: 1))
-                        )
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                        .padding(.bottom, 96)
-                        .transition(.opacity)
-                        .allowsHitTesting(false)
-                }
-            }
             // Full-screen Rename launched from the contextual sheet, with the
             // existing name prefilled.
             .overlay {
-                if isRenameVisible, let target = renameTarget {
-                    NewCollectionFullScreenView(
-                        collectionsViewModel: collectionsViewModel,
-                        onDismiss: {
-                            FullScreenPresentation.dismiss(id: target.id, isVisible: $isRenameVisible,
-                                                           item: $renameTarget, reduceMotion: reduceEditorMotion)
-                        },
-                        title: target.parentId == nil ? "Rename collection" : "Rename sub-collection",
-                        existingSiblingNames: target.parentId == nil ? [] :
-                            collectionsViewModel.collections
-                                .filter { $0.parentId == target.parentId && $0.id != target.id }
-                                .map { $0.name },
-                        renameTarget: target,
-                        onSuccess: { _ in
-                            // The corpus's collection-name signal is stale the
-                            // moment the local rename lands.
-                            searchCorpusStore.markStale()
-                        },
-                        onPersisted: {
-                            // Breadcrumb names in warm scopes refresh only
-                            // AFTER the server rename commits — revalidating
-                            // earlier would refetch the old names.
-                            scopeCoordinator.revalidateAllWarm()
-                        }
-                    )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
-                }
+                renameEditor
             }
             // A reminder that came due while the user was elsewhere in Kebab:
             // its own quiet banner, never the system one over the app.
@@ -1363,15 +1179,6 @@ struct MainAppView: View {
             }
             // Comment quick action: straight into the new entry's thread with
             // the comment composer focused — jot → think with zero extra taps.
-            .navigationDestination(isPresented: $isCommentTargetActive) {
-                if let entry = commentTargetEntry {
-                    EntryDetailView(
-                        entry: entry,
-                        feedViewModel: feedViewModel,
-                        autoFocusComposer: true
-                    )
-                }
-            }
             .onChange(of: composerLink) { _, newValue in
                 UserDefaults.standard.set(newValue?.absoluteString, forKey: linkDraftKey)
             }
@@ -1432,16 +1239,22 @@ struct MainAppView: View {
                 }
                 if case let .accessChanged(rootID) = signal {
                     reconciledRevocations.remove(rootID)
-                    Task { await reconcileInvitationAccess(rootID) }
+                    searchCorpusStore.markStale()
+                    Task {
+                        await reconcileInvitationAccess(rootID)
+                        if isSearchActive { await searchCorpusStore.refreshIfNeeded() }
+                    }
                     return
                 }
                 guard case let .general(subjectID) = signal else { return }
+                searchCorpusStore.markStale()
                 multiplayerActivityRefreshRevision &+= 1
                 Task {
                     if let subjectID {
                         await feedViewModel.refreshSharedEntry(subjectID, inPlace: true, fromRealtime: true)
                     }
                     await refreshActivityBell()
+                    if isSearchActive { await searchCorpusStore.refreshIfNeeded() }
                 }
                 scopeCoordinator.revalidateAllWarm()
             }
@@ -1453,7 +1266,7 @@ struct MainAppView: View {
                                      onDismiss: { sheet.dismiss() })
             }
         }
-        .partialSheetHost(partialSheets)
+        .partialSheetHost(partialSheets, notices: noticeCenter)
         .onChange(of: onboarding, initial: true) { _, invitation in
             if let invitation { showInvitation(invitation); onboarding = nil }
         }

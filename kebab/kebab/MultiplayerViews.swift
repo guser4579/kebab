@@ -9,66 +9,45 @@ struct MultiplayerShareView: View {
     @State private var enteringEmail = false
     @State private var email = ""
     @State private var busy = false
-    @State private var error: String?
-    @StateObject private var toast = TransientNoticeCenter()
+    @EnvironmentObject private var notices: TransientNoticeCenter
 
     var body: some View {
-        VStack(spacing: Style.Spacing.x3) {
-            if let message = toast.message {
-                SuccessToast(text: message)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                    .accessibilityIdentifier("share-success-toast")
-            }
-            EntryPartialSheet(title: "Share entry", onDismiss: onDismiss) {
-                VStack(spacing: 0) {
-                    if enteringEmail {
-                        TextField("Recipient’s email", text: $email)
-                            .font(Style.Typography.body())
-                            .foregroundStyle(Style.Color.primaryText)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .textContentType(.emailAddress)
-                            .padding(.vertical, 12)
-                            .padding(.horizontal, 16)
-                            .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
-                            .padding(.horizontal, Style.Layout.entryContentPadding)
-                            .disabled(busy)
-                            .onChange(of: email) {
-                                error = nil
-                            }
-                        EntryPartialSheetPrimary(
-                            title: busy ? "Sharing…" : "Share",
-                            disabled: busy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ) { Task { await share() } }
-                        .padding(.top, Style.Spacing.x4)
-                        EntryPartialSheetBack { enteringEmail = false; error = nil }
-                            .disabled(busy)
-                            .padding(.top, Style.Spacing.base)
-                    } else {
-                        EntryPartialSheetRow(title: "Share by email", action: {
-                            enteringEmail = true
-                            error = nil
-                        }) { Icon("email") } trailing: { EmptyView() }
+        EntryPartialSheet(title: "Share entry", onDismiss: onDismiss) {
+            VStack(spacing: 0) {
+                if enteringEmail {
+                    TextField("Recipient’s email", text: $email)
+                        .font(Style.Typography.body())
+                        .foregroundStyle(Style.Color.primaryText)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.emailAddress)
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 16)
+                        .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
+                        .padding(.horizontal, Style.Layout.entryContentPadding)
                         .disabled(busy)
-                        EntryPartialSheetRow(title: "Copy Link", action: {
-                            Task { await copyLink() }
-                        }) { Icon("link-02") } trailing: { EmptyView() }
+                    EntryPartialSheetPrimary(
+                        title: busy ? "Sharing…" : "Share",
+                        disabled: busy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) { Task { await share() } }
+                    .padding(.top, Style.Spacing.x4)
+                    EntryPartialSheetBack { enteringEmail = false }
                         .disabled(busy)
-                    }
-                    if let error {
-                        Text(error)
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.destructive)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, Style.Layout.entryContentPadding)
-                            .padding(.top, Style.Spacing.x2)
-                    }
+                        .padding(.top, Style.Spacing.base)
+                } else {
+                    EntryPartialSheetRow(title: "Share by email", action: {
+                        enteringEmail = true
+                    }) { Icon("email") } trailing: { EmptyView() }
+                    .disabled(busy)
+                    EntryPartialSheetRow(title: "Copy Link", action: {
+                        Task { await copyLink() }
+                    }) { Icon("link-02") } trailing: { EmptyView() }
+                    .disabled(busy)
                 }
-                .padding(.top, 12)
-                .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
             }
+            .padding(.top, 12)
+            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
         }
     }
 
@@ -85,14 +64,13 @@ struct MultiplayerShareView: View {
               let owner = feedViewModel.currentUserId,
               repository.supabase.auth.currentSession?.user.id == owner else { return }
         busy = true
-        error = nil
         defer { busy = false }
 
         let key = "\(owner).\(entry.id).reusable-invitation"
         var draft = InvitationVault.read(ReusableInvitationDraft.self, key: key) ?? ReusableInvitationDraft()
         if !draft.isCurrent { draft = ReusableInvitationDraft() }
         guard InvitationVault.write(draft, key: key) else {
-            error = "Couldn’t save this invitation. Try again."
+            notices.show("Couldn’t save this invitation. Try again.", tone: .error)
             return
         }
         do {
@@ -112,7 +90,7 @@ struct MultiplayerShareView: View {
                     delivery = InvitationOperation(email: address, token: draft.operation.token)
                 }
                 guard InvitationVault.write(delivery, key: deliveryKey) else {
-                    error = "Couldn’t save this invitation. Try again."
+                    notices.show("Couldn’t save this invitation. Try again.", tone: .error)
                     return
                 }
                 try await repository.sendInvitation(entryID: entry.id, operation: delivery)
@@ -120,21 +98,30 @@ struct MultiplayerShareView: View {
                 InvitationVault.clear(deliveryKey)
                 enteringEmail = false
                 email = ""
-                toast.show("Invitation sent", announce: true)
+                notices.show("Invitation sent", tone: .success)
             } else {
                 let url = draft.operation.link.url
                 UIPasteboard.general.setItems([[UTType.url.identifier: url]], options: [.localOnly: true])
-                toast.show("Link copied", announce: true)
+                notices.show("Link copied", tone: .success)
             }
             await feedViewModel.refreshSharedEntry(entry.id)
         } catch {
-            if !Task.isCancelled {
+            guard !Task.isCancelled,
+                  repository.supabase.auth.currentSession?.user.id == owner else { return }
+            let message: String
+            switch (error as? PostgrestError)?.code {
+            case "K1181": message = "Reattach the older file or photo, then try sharing again."
+            case "K1182": message = "An attachment is unavailable. Reattach it and try again."
+            case "54000": message = "Sharing limit reached. Try again later."
+            case "42501": message = "Only the owner can share this entry."
+            default:
                 if case FunctionsError.httpError(400, _) = error, address != nil {
-                    self.error = "Check the email address and try again."
+                    message = "Check the email address and try again."
                 } else {
-                    self.error = address == nil ? "Couldn’t create a link. Try again." : "Couldn’t send the invitation. Try again."
+                    message = address == nil ? "Couldn’t create a link. Try again." : "Couldn’t send the invitation. Try again."
                 }
             }
+            notices.show(message, tone: .error)
         }
     }
 }

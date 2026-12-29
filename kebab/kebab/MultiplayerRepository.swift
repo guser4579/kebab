@@ -155,6 +155,19 @@ struct MultiplayerRepository {
         try await supabase.rpc("multiplayer_activity_with_identity").execute().value
     }
 
+    func isVisibleInSearch(_ contextID: UUID, viewer: UUID) async throws -> Bool {
+        struct Membership: Decodable { let context_id: UUID }
+        let matches: [Membership] = try await supabase.from("multiplayer_share_members")
+            .select("context_id")
+            .eq("context_id", value: contextID)
+            .eq("user_id", value: viewer)
+            .eq("state", value: "active")
+            .is("hidden_at", value: nil)
+            .limit(1)
+            .execute().value
+        return !matches.isEmpty
+    }
+
     func markRead(_ id: UUID) async throws {
         _ = try await supabase.rpc("multiplayer_mark_notification_read", params: [
             "p_notification_id": id, "p_mutation_id": UUID()

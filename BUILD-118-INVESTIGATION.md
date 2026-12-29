@@ -31,8 +31,8 @@ unchanged when this note was written.
   can simultaneously insert buffered arrivals and promote pending rows.
   The initial jump is most exposed to unmeasured heights. The source establishes
   a coupled scroll and layout transaction. Native video will determine the
-  visible effect after separating the two. Drive the native offset directly
-  and flush arrivals outside the animation while retaining UUID identity.
+  visible effect after separating the two. Place a constant scroll target outside the lazy stack and flush arrivals
+  outside the animation while retaining UUID identity.
 - **Expansion and publishing.** `EntryRowView` owns ephemeral text expansion;
   the inline button is below the paragraph. Its height changes without
   animation today, but the button leaves reach and row recycling can lose the
@@ -64,8 +64,19 @@ available.
 
 | Decision | Reference and rule |
 | --- | --- |
-| Shallower shared sheet with a glass face | Use the compact Plus material family with a 24-point continuous contour, 8-point existing gutter, an 82% elevated tint over system material, one 1-point inset hairline, a 14-point soft shadow and a 26% black scrim. The same contour clips the fill and stroke. Reduce Transparency is opaque. Keyboard travel changes position only. The [Dropbox sheet](https://refero.design/screens/69f7453f-eb9d-4288-a7c1-36ac0f2a54a1) informs bounded corners and short vertical actions. [Any Distance](https://refero.design/screens/d94d0b8a-45bb-40b4-ada6-c29ee58f8e2e) informs predictable body width. |
+| Shallower shared sheet with a glass face | Use the compact Plus material family with a 24-point continuous contour, 8-point existing gutter, a 72% elevated tint over system material, one 1-point inset hairline, a 14-point soft shadow and a 26% black scrim. The same contour clips the fill and stroke. Reduce Transparency is opaque. Keyboard travel changes position only. The [Dropbox sheet](https://refero.design/screens/69f7453f-eb9d-4288-a7c1-36ac0f2a54a1) informs bounded corners and short vertical actions. [Any Distance](https://refero.design/screens/d94d0b8a-45bb-40b4-ada6-c29ee58f8e2e) informs predictable body width. |
 | One feedback capsule | Extend the Kebab “Link copied” geometry and timing to destructive feedback, using semantic color and a matching filled alert symbol. Layer the toast above the sheet without changing its measurement. [Transient feedback reference](https://refero.design/screens/2d8c0c03-227e-4777-9e97-4379f7982d48) |
 | Retrieval shortcuts | Search keeps the field and result hierarchy. Put populated Random, Lists, Resurfaced and Photos/Media lenses first and keep recent activity on the landing. Adapt quick category access from [Calm](https://refero.design/screens/1ad499a4-8823-4601-b2b3-af2d560b709a) and recent-first hierarchy from [Any Distance](https://refero.design/screens/d94d0b8a-45bb-40b4-ada6-c29ee58f8e2e). |
 | Stable reading and dismissal | Scope-owned feed expansion uses an immediate height change and a single glass collapse affordance. Detail always shows the full body. Keep the existing shared sheet presenter, drag tracking, spring release and Reduce Motion behavior. [Gesture guidance](https://github.com/emilkowalski/skills/blob/main/skills/gestures/SKILL.md) |
 | Accessible wrap | Keep type sizes. At accessibility sizes stack reminder date beneath its label and let author names and timestamps wrap. Preserve single-line bylines at standard sizes. |
+
+
+The first visual pass exposed a lazy-stack correction during expansion:
+the collapse pill remained in place while the viewport drifted into older
+rows. Build 118 now anchors the affected row during both height changes and
+the native test checks the expanded row itself. After returning from Search
+detail, Clear restores keyboard focus for the next query.
+
+A direct native offset command was tested first. A repeat cold-launch test
+caught it fighting the lazy scroll position, so the release path targets a
+permanent feed header with SwiftUI's scroll reader instead.

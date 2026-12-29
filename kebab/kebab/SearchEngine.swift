@@ -60,7 +60,7 @@ actor SearchEngine {
         docs = snapshot.entries.compactMap { entry in
             // Hidden content is deliberately concealed — it never matches, and
             // deleted/inactive content never reaches the corpus at all.
-            guard !entry.isContentHidden else { return nil }
+            guard !entry.isContentHidden, !entry.isTombstone else { return nil }
             let rootId = entry.root_id ?? entry.id
             let collectionId = membership[rootId]
             let collectionName = collectionId.flatMap { collectionNames[$0] }

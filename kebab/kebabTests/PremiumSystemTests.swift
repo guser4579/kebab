@@ -15,6 +15,7 @@ struct PremiumSystemTests {
             (Style.Color.reminder, Style.Color.background),
             (Style.Color.resurface, Style.Color.background),
             (Style.Color.successForeground, Style.Color.successBackground),
+            (Style.Color.errorForeground, Style.Color.errorBackground),
             (Style.Color.disabledForeground, Style.Color.disabledBackground),
             (Style.Color.destructive, Style.Color.elevatedSurface),
         ]

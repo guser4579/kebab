@@ -107,7 +107,7 @@ struct PartialSheetActions {
 private struct PartialSheetHost: ViewModifier {
     let presenter: PartialSheetPresenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var cornerRadius = Style.Layout.partialSheetMinimumCornerRadius
+    @ObservedObject var notices: TransientNoticeCenter
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
@@ -126,7 +126,10 @@ private struct PartialSheetHost: ViewModifier {
                         .accessibilityHidden(true)
                         .transition(reduceMotion ? .identity : .opacity)
                     presenter.content()
-                        .environment(\.partialSheetCornerRadius, cornerRadius)
+                        .overlay(alignment: .top) {
+                            toast
+                                .alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
+                        }
                         .accessibilityAction(.escape) { presenter.dismissCurrent() }
                         .transition(reduceMotion ? .identity : .move(edge: .bottom))
                 }
@@ -134,71 +137,48 @@ private struct PartialSheetHost: ViewModifier {
             .ignoresSafeArea(.container, edges: .bottom)
             .allowsHitTesting(presenter.isVisible)
         }
-        .background {
-            SheetCornerRadiusProbe { cornerRadius = $0 }
-                .padding(BottomEdgeSurface.gutter)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        .overlay(alignment: .bottom) {
+            if !presenter.isPresented {
+                toast.padding(.bottom, 96)
+            }
         }
         .environment(\.partialSheets, presenter)
         .onChange(of: reduceMotion, initial: true) { _, enabled in
             presenter.reduceMotion = enabled
         }
     }
-}
 
-/// Measures the resting bottom corners at the physical display edge. The
-/// probe stays there while the keyboard or a drag moves the visible sheet.
-private struct SheetCornerRadiusProbe: UIViewRepresentable {
-    let onResolve: (CGFloat) -> Void
-
-    func makeUIView(context: Context) -> Probe {
-        let view = Probe()
-        let radius = UICornerRadius.containerConcentric(minimum: Style.Layout.partialSheetMinimumCornerRadius)
-        view.cornerConfiguration = .uniformCorners(radius: radius)
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ view: Probe, context: Context) {
-        view.onResolve = onResolve
-    }
-
-    final class Probe: UIView {
-        var onResolve: ((CGFloat) -> Void)?
-        private var resolvedRadius: CGFloat?
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            guard window != nil, !bounds.isEmpty else { return }
-            let radius = effectiveRadius(corner: [.bottomLeft, .bottomRight])
-            guard radius != resolvedRadius else { return }
-            resolvedRadius = radius
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.resolvedRadius == radius else { return }
-                self.onResolve?(radius)
-            }
+    @ViewBuilder private var toast: some View {
+        if let notice = notices.notice {
+            FeedbackToast(text: notice.message, tone: notice.tone)
+                .transition(.opacity)
+                .allowsHitTesting(false)
         }
     }
 }
 
 private struct PartialSheetChrome: ViewModifier {
     let onDismiss: () -> Void
-    @Environment(\.partialSheetCornerRadius) private var cornerRadius
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        let contour = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let contour = RoundedRectangle(cornerRadius: Style.Layout.partialSheetCornerRadius, style: .continuous)
         PixelAlignedSheetLayout(scale: displayScale) { content }
-            .background { Style.Color.background }
+            .background {
+                if reduceTransparency {
+                    contour.fill(Style.Color.elevatedSurface)
+                } else {
+                    contour.fill(.regularMaterial)
+                    contour.fill(Style.Color.elevatedSurface.opacity(0.72))
+                }
+            }
             .overlay {
-                contour.stroke(Style.Color.separator, lineWidth: 2)
+                contour.strokeBorder(Style.Color.sheetBorder, lineWidth: 1)
                     .allowsHitTesting(false)
             }
-            // The opaque fill and stroke meet at one clip. The outer half
-            // of the centered stroke is cut away, leaving one point inside.
             .clipShape(contour)
+            .shadow(color: .black.opacity(0.14), radius: 14, y: 4)
             .draggableSheet(onDismiss: onDismiss)
             .padding(.horizontal, BottomEdgeSurface.gutter)
             .padding(.bottom, BottomEdgeSurface.gutter)
@@ -223,12 +203,11 @@ private struct PixelAlignedSheetLayout: Layout {
 
 extension EnvironmentValues {
     @Entry var partialSheets: PartialSheetPresenter?
-    @Entry fileprivate var partialSheetCornerRadius = Style.Layout.partialSheetMinimumCornerRadius
 }
 
 extension View {
-    func partialSheetHost(_ presenter: PartialSheetPresenter) -> some View {
-        modifier(PartialSheetHost(presenter: presenter))
+    func partialSheetHost(_ presenter: PartialSheetPresenter, notices: TransientNoticeCenter) -> some View {
+        modifier(PartialSheetHost(presenter: presenter, notices: notices))
     }
 
     func partialSheetSurface(onDismiss: @escaping () -> Void) -> some View {

@@ -47,9 +47,9 @@ final class SearchCorpusStore: ObservableObject {
     /// explicitly instead of issuing one unbounded request whose size a
     /// server-side `db-max-rows` could silently clip. Each request stays well
     /// under any realistic cap.
-    private static let corpusPageSize = 1000
+    private static let corpusPageSize = 250
     /// Backstop so a misbehaving server can never spin the paging loop.
-    private static let corpusMaxPages = 500
+    private static let corpusMaxPages = 2_000
 
     /// In-flight cached-snapshot load (startup decode happens off-main).
     /// Refresh awaits it so Search never treats a still-loading corpus as
@@ -68,6 +68,8 @@ final class SearchCorpusStore: ObservableObject {
         let entries: [Entry]
         let membership: [UUID: UUID]
     }
+
+    var hasCurrentSnapshot: Bool { lastRefreshAt != nil }
 
     private var cacheKey: String {
         "searchCorpus_\(userId?.uuidString ?? "anonymous")"
@@ -96,6 +98,7 @@ final class SearchCorpusStore: ObservableObject {
         refreshGeneration = UUID()
         isRefreshing = false
         lastRefreshAt = nil
+        revision += 1
         isStale = true
         // The whole-corpus snapshot decodes off-main; adoption hops back to
         // the main actor when it's ready. Launch never blocks on this.
@@ -147,10 +150,13 @@ final class SearchCorpusStore: ObservableObject {
         do {
             // UUID cursors survive inserts and deletes before the current page.
             async let fetchedEntries: [Entry] = fetchAllPages(generation: generation, key: \.id) { cursor in
+                if multiplayerEnabled {
+                    return try await supabase.rpc("multiplayer_search_page_118",
+                        params: CorpusPage(before: cursor, limit: Self.corpusPageSize)).execute().value
+                }
                 let query = supabase.from("entries")
                     .select("id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments")
                     .eq("user_id", value: userId)
-                if multiplayerEnabled { _ = query.is("share_context_id", value: nil) }
                 if let cursor { _ = query.lt("id", value: cursor) }
                 return try await query.order("id", ascending: false).limit(Self.corpusPageSize).execute().value
             }
@@ -180,7 +186,15 @@ final class SearchCorpusStore: ObservableObject {
             isStale = false
             lastRefreshAt = Date()
         } catch {
-            if generation == refreshGeneration { refreshFailed = true }
+            if generation == refreshGeneration {
+                // Access can change while the device is away. Keep committed
+                // private drafts and history available without persisting shared data.
+                if entries.contains(where: { $0.share_context_id != nil }) {
+                    adopt(entries: entries.filter { $0.share_context_id == nil },
+                          membership: membership, persist: false)
+                }
+                refreshFailed = true
+            }
         }
     }
 
@@ -253,9 +267,22 @@ final class SearchCorpusStore: ObservableObject {
     }
 
     func upsert(_ entry: Entry) {
-        if multiplayerEnabled && entry.share_context_id != nil {
-            if entryById[entry.id] != nil { removeEntry(id: entry.id) }
+        if entry.isTombstone {
+            removeEntry(id: entry.id)
+            finishDeletion(id: entry.id)
             return
+        }
+        if let context = entry.share_context_id {
+            // A feed event can turn a private root into a shared context.
+            // Only refresh may establish visibility for a previously unknown context.
+            guard entries.contains(where: { $0.share_context_id == context }) else {
+                if entryById[entry.id] != nil {
+                    _ = invalidateSharedThread(entry.root_id ?? entry.id)
+                } else {
+                    markStale()
+                }
+                return
+            }
         }
         mutationRevision += 1
         if entryById[entry.id] != nil {
@@ -340,12 +367,19 @@ final class SearchCorpusStore: ObservableObject {
     /// The mirror plus pending outbox entries — exactly what the engine
     /// indexes, and what the Explore lenses compute over.
     func indexedEntries() -> [Entry] {
-        var combined = entries
-        if let pending = pendingProvider?() {
-            let known = Set(combined.map(\.id))
-            combined += pending.filter { !known.contains($0.id) }
+        Self.searchableEntries(committed: entries, pending: pendingProvider?() ?? [], owner: userId)
+    }
+
+    nonisolated static func searchableEntries(committed: [Entry], pending: [Entry], owner: UUID?) -> [Entry] {
+        guard let owner else { return [] }
+        let merged = committed.filter { $0.share_context_id != nil || $0.user_id == owner }
+        var ids = Set(merged.map(\.id))
+        let rows = merged + pending.filter { $0.user_id == owner && $0.share_context_id == nil && ids.insert($0.id).inserted }
+        let visibleRoots = Set(rows.filter { $0.parent_id == nil && !$0.isTombstone && !$0.isContentHidden }.map(\.id))
+        return rows.filter { entry in
+            !entry.isContentHidden && !entry.isTombstone
+                && (entry.parent_id == nil || entry.root_id.map { visibleRoots.contains($0) } == true)
         }
-        return combined
     }
 
     func containsRoot(_ id: UUID) -> Bool {
@@ -367,7 +401,7 @@ final class SearchCorpusStore: ObservableObject {
         objectWillChange.send()
         var seen: Set<UUID> = []
         entries = newEntries.filter {
-            $0.user_id == userId && $0.share_context_id == nil && seen.insert($0.id).inserted
+            ($0.share_context_id != nil || $0.user_id == userId) && !$0.isTombstone && seen.insert($0.id).inserted
         }
         membership = newMembership
         entryById = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
@@ -385,7 +419,9 @@ final class SearchCorpusStore: ObservableObject {
     /// not-yet-flushed update — the server remains authoritative.
     private func schedulePersist() {
         persistDebounce?.cancel()
-        let snapshot = DiskSnapshot(entries: entries, membership: membership)
+        let privateEntries = entries.filter { $0.share_context_id == nil }
+        let privateIDs = Set(privateEntries.map(\.id))
+        let snapshot = DiskSnapshot(entries: privateEntries, membership: membership.filter { privateIDs.contains($0.key) })
         let key = cacheKey
         let writeGeneration = LocalStore.writeGeneration
         persistDebounce = Task { [weak self] in
@@ -415,8 +451,20 @@ final class SearchCorpusStore: ObservableObject {
                 membership: self.membership,
                 collectionNames: self.collectionNamesProvider?() ?? [:]
             )
+            let generation = self.refreshGeneration
             await self.engine.update(snapshot: snapshot)
+            guard !Task.isCancelled, self.refreshGeneration == generation else { return }
             self.revision += 1
+        }
+    }
+
+    private nonisolated struct CorpusPage: Encodable, Sendable {
+        let p_before_id: UUID?
+        let p_limit: Int
+
+        init(before: UUID?, limit: Int) {
+            p_before_id = before
+            p_limit = limit
         }
     }
 

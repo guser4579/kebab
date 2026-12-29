@@ -10,6 +10,11 @@ struct EntryRowView: View {
     /// feed list sits flush above the composer with no stray line. Kept true for
     /// a sole entry, which rests at the top of the screen and needs closure.
     var showBottomSeparator: Bool = true
+    struct FeedExpansion {
+        let isExpanded: Bool
+        let expand: () -> Void
+    }
+    var feedExpansion: FeedExpansion?
     var onResultActivated: (() -> Void)?
     var onMoreTapped: (() -> Void)?
     var onResurfaceTapped: (() -> Void)?
@@ -39,7 +44,11 @@ struct EntryRowView: View {
     // reconstruction returns to collapsed. Attachments never count toward
     // the threshold — only the body content collapses.
     private static let collapseLineLimit = 8
-    @State private var isBodyExpanded = false
+    @State private var locallyExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isBodyExpanded: Bool { feedExpansion?.isExpanded ?? locallyExpanded }
+
     /// Measured natural heights of the body at full length and at the
     /// collapse cap — a rendered-size decision, not a character count.
     @State private var fullBodyHeight: CGFloat = 0
@@ -80,7 +89,7 @@ struct EntryRowView: View {
             }
         }
         .background(rowBackground)
-        .animation(.easeOut(duration: 0.45), value: isSettling)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.45), value: isSettling)
         .animation(.easeOut(duration: 0.45), value: isReminderUnread)
     }
 
@@ -249,7 +258,11 @@ struct EntryRowView: View {
     @ViewBuilder
     private var contentText: some View {
         if let markup, !markup.isPlain {
-            PostedRichBody(document: markup, sourceLength: entry.content.count) { blocks in
+            PostedRichBody(
+                document: markup,
+                sourceLength: entry.content.count,
+                feedExpansion: feedExpansion
+            ) { blocks in
                 if markup.hasLists { listContent(blocks) }
                 else { styledText }
             }
@@ -321,18 +334,19 @@ struct EntryRowView: View {
     /// deliberately instant — no height, opacity, or row-movement animation.
     @ViewBuilder
     private var bodyToggle: some View {
-        if bodyOverflowsCollapse || isBodyExpanded {
+        if !isBodyExpanded && bodyOverflowsCollapse || isBodyExpanded && feedExpansion == nil {
             Button {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    isBodyExpanded.toggle()
+                    if let feedExpansion { feedExpansion.expand() }
+                    else { locallyExpanded.toggle() }
                 }
             } label: {
                 Text(isBodyExpanded ? "Show less" : "Show more")
                     .font(Style.Typography.meta())
                     .foregroundColor(Style.Color.secondary)
-                    .frame(height: 24)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

@@ -2,6 +2,7 @@
 // never in the server's console output or command arguments.
 import { execFileSync } from "node:child_process";
 import { createServer, request as proxy } from "node:http";
+import { readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { call, login, createEntry } from "./multiplayer_live_test.mjs";
 import { buildShareEmailHandler } from "../functions/multiplayer-share-email/handler.mjs";
@@ -53,6 +54,40 @@ if (extendedActivity) {
     });
   }
 }
+const client118 = process.argv.includes("--client-118");
+if (client118) {
+  const old = { user_id: author.id, content: "Basalt archival thought", created_at: "2020-01-01T00:00:00Z" };
+  const history = Array.from({ length: 90 }, (_, index) => ({
+    user_id: author.id, content: `Build 118 history thought ${index + 1}`,
+    created_at: new Date(Date.now() - (index + 2) * 60000).toISOString()
+  }));
+  await call("/rest/v1/entries", { jwt: author.jwt, method: "POST", body: [old, ...history] });
+  await createEntry(call, author, "Build 118 checklist\n- [ ] Bring the compass");
+  const image = await readFile(process.env.KEBAB_118_FIXTURE_JPEG);
+  for (const [key, body] of [["photo", "Build 118 shared attachment"], ["pendingPhoto", "Build 118 share a photo"]]) {
+    const entry = await createEntry(call, author, body);
+    const path = `${author.id}/${randomUUID()}-0.jpg`;
+    const upload = await fetch(`http://127.0.0.1:55562/storage/v1/object/entry-files/${path}`, {
+      method: "POST", headers: { Authorization: `Bearer ${author.jwt}`, "Content-Type": "image/jpeg" }, body: image
+    });
+    if (!upload.ok) throw new Error(`Photo fixture upload returned ${upload.status}`);
+    await call(`/rest/v1/entries?id=eq.${entry}`, { jwt: author.jwt, method: "PATCH", body: {
+      attachments: [{ type: "image", url: `editor:${path}` }]
+    }});
+    if (key === "photo") {
+      const token = randomBytes(32).toString("base64url");
+      await call("/rest/v1/rpc/multiplayer_create_invitation_114", {
+        method: "POST", jwt: author.jwt, body: {
+          p_entry_id: entry, p_opaque_token: token, p_mutation_id: randomUUID()
+        }
+      });
+      offers.photo = { entry, token };
+    }
+  }
+  await createEntry(call, author, ["Build 118 long thought", ...Array.from({ length: 18 }, (_, index) =>
+    `This notebook line ${index + 1} has enough text to show why the page needs a longer reading path.`),
+    "Final expansion sentence"].join("\n"));
+}
 execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538", "-U", "postgres", "-d", "postgres",
   "-v", `entry=${offers.expiry.entry}`], {
   input: `update kebab_private.multiplayer_reusable_invitations i set expires_at = now() - interval '1 minute'
@@ -61,6 +96,8 @@ execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p",
 });
 let offline = false;
 let failActivity = false;
+let failInvitation = false;
+let slowFeed = false;
 
 const share = buildShareEmailHandler({
   async prepare(authorization, body, invitation) {
@@ -103,7 +140,22 @@ const server = createServer(async (req, res) => {
       offline = pathname.endsWith("/down");
       return res.end("OK");
     }
+    if (client118 && pathname.startsWith("/__test/invitation-failure/")) {
+      failInvitation = pathname.endsWith("/on");
+      return res.end("OK");
+    }
+    if (client118 && pathname.startsWith("/__test/feed-delay/")) {
+      slowFeed = pathname.endsWith("/on");
+      return res.end("OK");
+    }
     if (offline) return req.socket.destroy();
+    if (failInvitation && pathname === "/rest/v1/rpc/multiplayer_create_invitation_114") {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ code: "PGRST000", message: "Temporary fixture outage" }));
+    }
+    if (slowFeed && pathname === "/rest/v1/rpc/multiplayer_feed_page_102") {
+      await new Promise(resolve => setTimeout(resolve, 900));
+    }
     const activityFixture = /^\/__test\/activity\/(slow-failure|normal)$/.exec(pathname);
     if (extendedActivity && activityFixture) {
       failActivity = activityFixture[1] === "slow-failure";
@@ -142,7 +194,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(response.status, Object.fromEntries(response.headers));
       return res.end(Buffer.from(await response.arrayBuffer()));
     }
-    const target = new URL(req.url, backend);
+    const target = new URL(req.url,
+      client118 && pathname.startsWith("/storage/") ? "http://127.0.0.1:55562" : backend);
     const upstream = proxy(target, { method: req.method, headers: req.headers }, upstreamResponse => {
       res.writeHead(upstreamResponse.statusCode, upstreamResponse.headers);
       upstreamResponse.pipe(res);

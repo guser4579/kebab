@@ -12,8 +12,7 @@ struct ScopeFeedView: View {
     @ObservedObject var feedViewModel: FeedViewModel
     let containerHeight: CGFloat
     let settlingEntryId: UUID?
-    var onUserScroll: (() -> Void)?
-    var onEntryOpened: (() -> Void)?
+    @Binding var expandedEntryID: UUID?
     let onMoreTapped: (Entry) -> Void
     let onResurfaceTapped: (Entry) -> Void
     let onPendingWarningTapped: (Entry) -> Void
@@ -60,9 +59,12 @@ struct ScopeFeedView: View {
                 InvertedFeedScrollView(
                     items: entries,
                     scrollToLiveEdgeSignal: $scrollToLiveEdgeSignal,
+                    expandedEntryID: expandedEntryID,
                     onLiveEdgeChange: { live in
                         if live {
-                            store.didReachLiveEdge()
+                            var transaction = Transaction()
+                            transaction.disablesAnimations = true
+                            withTransaction(transaction) { store.didReachLiveEdge() }
                         } else {
                             store.didLeaveLiveEdge(displayedPendingIDs: entries.filter(\.isPending).map(\.id))
                         }
@@ -71,8 +73,7 @@ struct ScopeFeedView: View {
                     onBeyondOneScreen: { isBeyondOneScreen = $0 },
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
-                    },
-                    onUserScroll: { onUserScroll?() }
+                    }
                 ) { entry in
                     EntryRowView(
                         entry: entry,
@@ -80,7 +81,9 @@ struct ScopeFeedView: View {
                         // The oldest (last) row ends the feed: no trailing
                         // hairline into empty space below it.
                         showBottomSeparator: entry.id != entries.last?.id,
-                        onResultActivated: { onEntryOpened?() },
+                        feedExpansion: .init(isExpanded: expandedEntryID == entry.id) {
+                            expandedEntryID = entry.id
+                        },
                         onMoreTapped: { onMoreTapped(entry) },
                         onResurfaceTapped: { onResurfaceTapped(entry) },
                         onPendingWarningTapped: { onPendingWarningTapped(entry) },
@@ -101,6 +104,9 @@ struct ScopeFeedView: View {
                 Button("Retry older entries") { Task { await store.loadOlderIfNeeded() } }
                     .buttonStyle(.bordered)
             }
+        }
+        .onChange(of: entries.contains(where: { $0.id == expandedEntryID })) { _, isPresent in
+            if !isPresent { expandedEntryID = nil }
         }
         .onChange(of: store.hasLoadedOnce, initial: true) { _, loaded in
             EditorPrewarm.trackKeyboard()

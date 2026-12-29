@@ -125,6 +125,7 @@ private struct SearchHeaderView: View {
                 // Recent Searches (state 2), never ending the session.
                 Button {
                     field.query = ""
+                    isFieldFocused.wrappedValue = true
                 } label: {
                     Icon("close", glyphSize: Style.Icon.glyphSmall)
                         .foregroundColor(Style.Color.secondary)
@@ -194,10 +195,7 @@ private struct SearchContentView: View {
         .navigationDestination(item: $exploreRoute) { route in
             switch route {
             case .thought(let entry):
-                EntryDetailView(
-                    entry: entry,
-                    feedViewModel: feedViewModel
-                )
+                SearchEntryDestination(entry: entry, rootID: entry.id, feedViewModel: feedViewModel)
             case .lens(let tile):
                 SearchLensListView(
                     tile: tile,
@@ -331,9 +329,7 @@ private struct SearchContentView: View {
     private var recentSearchesList: some View {
         Group {
             if recentSearches.items.isEmpty {
-                Spacer()
-                    .contentShape(Rectangle())
-                    .onTapGesture { resignKeyboard() }
+                recentActivityList
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -409,7 +405,8 @@ private struct SearchContentView: View {
         // Reading corpus.revision ties this to index updates.
         _ = corpus.revision
         return recentActivity.items.compactMap { item in
-            guard let root = corpus.entry(id: item.rootId), root.parent_id == nil else { return nil }
+            guard let root = corpus.entry(id: item.rootId), root.parent_id == nil,
+                  !root.isContentHidden, !root.isTombstone else { return nil }
             return (item, root)
         }
     }
@@ -423,7 +420,7 @@ private struct SearchContentView: View {
                 }
 
                 if resolved.isEmpty {
-                    Text("Nothing recent yet")
+                    Text(corpus.hasSnapshot ? "Nothing recent yet" : (corpus.refreshFailed ? "Couldn’t load search" : "Loading entries…"))
                         .font(Style.Typography.body())
                         .foregroundColor(Style.Color.secondary)
                         .frame(maxWidth: .infinity)
@@ -514,7 +511,7 @@ private struct SearchContentView: View {
                     ],
                     spacing: tileSpacing
                 ) {
-                    ForEach(lenses.tiles) { tile in
+                    ForEach(orderedLenses) { tile in
                         SearchTileView(tile: tile, width: tileWidth, height: tileHeight) {
                             open(tile)
                         }
@@ -524,6 +521,12 @@ private struct SearchContentView: View {
             }
             .frame(height: tileHeight * 2 + tileSpacing)
         }
+    }
+
+    private var orderedLenses: [SearchTile] {
+        let shortcuts = ["random", "lists", "resurfaced", "photos", "files"]
+        let leading = shortcuts.compactMap { id in lenses.tiles.first(where: { $0.id == id }) }
+        return leading + lenses.tiles.filter { !shortcuts.contains($0.id) }
     }
 
     private func open(_ tile: SearchTile) {
@@ -537,20 +540,8 @@ private struct SearchContentView: View {
         }
     }
 
-    @ViewBuilder
     private func activityDestination(root: Entry, context: Entry?) -> some View {
-        if let context, context.parent_id != nil {
-            CommentDetailView(
-                comment: context,
-                rootId: root.id,
-                feedViewModel: feedViewModel
-            )
-        } else {
-            EntryDetailView(
-                entry: root,
-                feedViewModel: feedViewModel
-            )
-        }
+        SearchEntryDestination(entry: context ?? root, rootID: root.id, feedViewModel: feedViewModel)
     }
 
     private func resignKeyboard() {

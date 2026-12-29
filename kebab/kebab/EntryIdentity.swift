@@ -255,7 +255,8 @@ struct IdentityMetadata: View {
             .font(Style.Typography.body().weight(.semibold))
             .foregroundStyle(Style.Color.primaryText)
             .opacity(person == nil ? 0 : 1)
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
             .truncationMode(.tail)
             .overlay(alignment: .leading) {
                 if person == nil {
@@ -271,7 +272,8 @@ struct IdentityMetadata: View {
         Text(metadata)
             .font(Style.Typography.meta())
             .foregroundStyle(Style.Color.secondary)
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
     }
 }
 

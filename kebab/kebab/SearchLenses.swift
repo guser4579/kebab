@@ -178,6 +178,11 @@ nonisolated enum SearchLenses {
         let photos = newestFirst.filter { !$0.imageAttachments.isEmpty }
         tiles.append(listTile("photos", "Photos", "image-03", photos.map { member($0, "Created", $0.created_at) }, color: .lemon))
 
+        let files = newestFirst.filter { !$0.visibleFileAttachments.isEmpty }
+        tiles.append(listTile("files", "Files & video", "file-02", files.map {
+            member($0, "Created", $0.created_at)
+        }, color: .azure))
+
         return assignColors(tiles.filter { !$0.members.isEmpty })
     }
 

@@ -52,7 +52,10 @@ enum Style {
         static let selectedForeground = composerSendForeground
         static let disabledBackground = dynamic(light: "E5E2DA", dark: "30302E")
         static let disabledForeground = dynamic(light: "625F58", dark: "ADA9A0")
-        static let sheetScrim = SwiftUI.Color.black.opacity(0.4)
+        static let sheetScrim = SwiftUI.Color.black.opacity(0.26)
+        static let sheetBorder = dynamic(light: "DCD9D3", dark: "41413F")
+        static let errorBackground = dynamic(light: "F8E5E7", dark: "3A2227")
+        static let errorForeground = dynamic(light: "A42039", dark: "FF9DA9")
         static let mediaControlBackground = SwiftUI.Color.black.opacity(0.76)
         static let mediaControlForeground = SwiftUI.Color.white
         /// Destructive actions (e.g. delete)
@@ -315,8 +318,8 @@ enum Style {
         /// and never inset.
         ///
         static let partialSheetGutter: CGFloat = Style.Spacing.x2
-        /// Minimum shared radius on displays with a less rounded edge.
-        static let partialSheetMinimumCornerRadius: CGFloat = 32
+        /// Shared contextual sheet contour, independent of the keyboard.
+        static let partialSheetCornerRadius: CGFloat = 24
         /// Radius of the top corners of a container *fixed* to the bottom of
         /// a screen rather than presented over it — the menu's feedback
         /// invitation. Deliberately far short of the minimum sheet radius:

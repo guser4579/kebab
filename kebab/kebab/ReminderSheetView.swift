@@ -45,6 +45,7 @@ struct ReminderSheetView: View {
     @State private var permissionRefused = false
     @State private var pastTimeWarning = false
     @FocusState private var isNoteFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Same terminal inset the entry action sheet uses below its last
     /// control — the app's one bottom-sheet ending.
@@ -137,7 +138,7 @@ struct ReminderSheetView: View {
     }
 
     private func choiceRow(_ preset: ReminderPreset, now: Date) -> some View {
-        EntryPartialSheetRow(title: preset.label, action: { select(preset) }) {
+        EntryPartialSheetRow(title: preset.label, stackTrailingAtAccessibilitySize: true, action: { select(preset) }) {
             presetIcon(for: preset)
         } trailing: {
             if preset != .random && preset != .pickADate,
@@ -145,7 +146,8 @@ struct ReminderSheetView: View {
                 Text(ReminderDisplay.dayAndTime(for: prefill, now: now))
                     .font(Style.Typography.meta())
                     .foregroundColor(Style.Color.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
             }
         }
     }
@@ -355,7 +357,9 @@ struct ReminderSheetView: View {
                 // Account screen's name field: composer surface, 16pt
                 // corner, 12/16 insets, body type, no border. Multiline
                 // stays — only the container's language is shared.
-                TextField("Add a note for later", text: $note, axis: .vertical)
+                TextField("Add a note for later", text: $note,
+                          prompt: Text("Add a note for later").foregroundStyle(Style.Color.tertiary),
+                          axis: .vertical)
                     .font(Style.Typography.body())
                     .foregroundColor(Style.Color.primaryText)
                     .tint(Style.Color.composerSend)
@@ -558,7 +562,11 @@ struct EntryPartialSheet<SheetContent: View>: View {
                 .padding(.top, 20)
                 .accessibilityAddTraits(.isHeader)
 
-            content()
+            ViewThatFits(in: .vertical) {
+                content().fixedSize(horizontal: false, vertical: true)
+                ScrollView { content() }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .partialSheetSurface(onDismiss: onDismiss)
@@ -569,26 +577,32 @@ struct EntryPartialSheet<SheetContent: View>: View {
 struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
     let title: String
     var role: ButtonRole? = nil
+    var stackTrailingAtAccessibilitySize = false
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let icon: () -> Glyph
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         let foreground = role == .destructive ? Style.Color.destructive : Style.Color.primaryText
         Button(role: role, action: action) {
-            HStack(spacing: Style.Spacing.x3) {
+            HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: Style.Spacing.x3) {
                 icon()
                     .foregroundColor(foreground)
                     .frame(width: Style.Icon.grid, height: Style.Icon.grid)
                     .accessibilityHidden(true)
 
-                Text(title)
-                    .font(Style.Typography.body())
-                    .foregroundColor(foreground)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-                trailing()
+                if typeSize.isAccessibilitySize && stackTrailingAtAccessibilitySize {
+                    VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                        rowTitle(foreground)
+                        trailing()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    rowTitle(foreground)
+                    Spacer(minLength: 0)
+                    trailing()
+                }
             }
             .padding(.horizontal, Style.Layout.entryContentPadding)
             .padding(.vertical, Style.Spacing.x4)
@@ -596,6 +610,14 @@ struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private func rowTitle(_ foreground: SwiftUI.Color) -> some View {
+        Text(title)
+            .font(Style.Typography.body())
+            .foregroundColor(foreground)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
     }
 }
 
