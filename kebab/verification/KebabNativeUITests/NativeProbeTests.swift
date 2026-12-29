@@ -42,8 +42,8 @@ final class NativeProbeTests: XCTestCase {
         let link = safari.links["Open invitation fixture"]
         XCTAssertTrue(link.waitForExistence(timeout: 12))
         link.tap()
-        let open = safari.alerts.buttons["Open"].firstMatch
-        if open.waitForExistence(timeout: 3) { open.tap() }
+        let open = safari.buttons["Open"].firstMatch
+        if open.waitForExistence(timeout: 4) { open.tap() }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
     }
 
@@ -135,10 +135,70 @@ final class NativeProbeTests: XCTestCase {
         let accept = app.buttons["invitation-accept"]
         XCTAssertTrue(accept.waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["invitation-inviter"].exists)
+        let notNow = app.buttons["invitation-not-now"]
+        XCTAssertEqual(accept.label, "Accept")
+        XCTAssertEqual(notNow.label, "Not Now")
+        XCTAssertGreaterThanOrEqual(accept.frame.height, 44)
+        XCTAssertTrue(notNow.isHittable)
+        let readingOrder = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier IN %@", ["invitation-inviter", "invitation-accept", "invitation-not-now"]
+        )).allElementsBoundByIndex.map(\.identifier)
+        XCTAssertEqual(readingOrder, ["invitation-inviter", "invitation-accept", "invitation-not-now"])
         capture("113-invitation-after-signup-large")
         tap(accept)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Invitation 113 welcome conversation"].exists)
+    }
+
+    // Run separately after Apple's CDN has published the production association.
+    func testClient113CanonicalUniversalLink() throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-113", appearance: "dark")
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.open(URL(string: "http://127.0.0.1:55566/open-universal")!)
+        let link = safari.links["Open universal-link fixture"]
+        XCTAssertTrue(link.waitForExistence(timeout: 12))
+        link.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
+        let accept = app.buttons["invitation-accept"]
+        let entry = app.staticTexts["Invitation 113 HTTPS conversation"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 10))
+        XCTAssertFalse(entry.exists)
+        capture("113-canonical-universal-link")
+        tap(accept)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
+        XCTAssertTrue(entry.exists)
+        capture("113-canonical-universal-link-entry")
+    }
+
+    func testClient113InvitationWithReduceMotion() throws {
+        continueAfterFailure = false
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let accessibility = settings.staticTexts["Accessibility"].firstMatch
+        for _ in 0..<4 where !accessibility.isHittable { settings.swipeUp() }
+        XCTAssertTrue(accessibility.waitForExistence(timeout: 5))
+        accessibility.tap()
+        let motion = settings.staticTexts["Motion"].firstMatch
+        XCTAssertTrue(motion.waitForExistence(timeout: 5))
+        motion.tap()
+        let reduceMotion = settings.switches["Reduce Motion"]
+        XCTAssertTrue(reduceMotion.waitForExistence(timeout: 5))
+        let enabled = reduceMotion.value as? String == "1"
+        let toggle = reduceMotion.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+        if !enabled { toggle.tap() }
+        defer {
+            if !enabled {
+                settings.activate()
+                if reduceMotion.value as? String == "1" { toggle.tap() }
+            }
+        }
+        waitFor(reduceMotion, value: "1", timeout: 5)
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-113", appearance: "dark")
+        openInvitationFixture("expiry")
+        XCTAssertTrue(app.staticTexts["This invitation has expired."].waitForExistence(timeout: 10))
+        capture("113-invitation-reduce-motion")
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.staticTexts["This invitation has expired."].waitForNonExistence(timeout: 6))
     }
 
     func testClient113SenderShareAndRevoke() throws {

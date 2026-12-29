@@ -9,6 +9,85 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 113
+
+The sender can email or copy a seven-day invitation from the entry’s Share
+sheet. A signed-in recipient sees a redacted preview with the inviter’s name
+and photo or initials. Accept opens the exact canonical thread and refreshes
+All and Activity Center. Not Now retains the pending offer. Recipient access
+uses the existing collaboration and ownership rules. An invitation can be
+revoked from Share, and a separately granted membership survives revocation.
+Build 112 retains its original sharing contract.
+[Discovery and decision ledger](INVITATION-DISCOVERY.md)
+
+### Hosted release
+
+- Project `bjhyaqjimicxtgulvnrl` on Supabase Free received repository migration
+  `20261231170000_multiplayer_invitation_113.sql`, recorded in the hosted
+  ledger as `20261229142305` / `kebab_multiplayer_invitation_113_e1b4a9488904`.
+  SQL SHA-256 `f342bfd3148a7c0f63d222e9667915b481e690ea88b0ae99834a67f8376c11b7`.
+  Applied bundle SHA-256 `e1b4a9488904b4131536f5c9589c70f38064d9a1f799432ccc3e9c4d27cb3283`.
+  Two local migration replays and the hosted ledger verification passed.
+- `multiplayer-share-email` v2 is active. It supports the versioned invitation
+  and scoped profile-photo routes alongside the existing email flow.
+  Bundle SHA-256 `35daf98ecac48b593c6f8cedad8eb310e36f3d83620567c9c5c261632961474a`.
+- Post-test inventory found 11 active accounts, 98 collections and 68 storage
+  objects, matching the pre-release counts for those resources. The entries
+  count includes synthetic test tombstones. Invitation RLS is enabled.
+  Anonymous and authenticated roles cannot select the private table, and
+  the anonymous role has execute privileges on zero Build 113 invitation RPCs.
+- The generic landing and association file return HTTP 200 at the existing
+  hostname. Apple returned matching association JSON for the signed app on
+  a fresh CDN request. Pages source commits are
+  `48e0ddfd8d4231932ccd5e1b643bc9a86a1c7849` (landing) and
+  `e6439751ed23029d8221ad495e6b191dd9e5dca2` (owner-root association).
+  [Landing page](https://guser4579.github.io/kebab/) ·
+  [Association file](https://guser4579.github.io/.well-known/apple-app-site-association)
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Complete Debug | 299 tests passed across 23 suites. |
+| Complete Release | 298 tests passed across 23 suites. |
+| Web and email contracts | Landing test and all three Edge handler tests passed. |
+| Hosted invitation contract | Four synthetic accounts exercised verified signup recovery, actual email provider delivery to a synthetic sink, redacted previews, scoped avatar bytes, existing and new recipients, simultaneous accepts, canonical thread, replies and activity, Resurface, permissions and revocation. Cleanup verified for all four. |
+| Hosted multiplayer regression | Three accounts passed signed-original and thumbnail handling, attachment-only replies, Realtime isolation, activity, ordering, idempotency, author edits and tombstones. Cleanup verified for all three. |
+| Native sender and recipient | iPhone 17 light and dark passed send/copy/revoke, Not Now, canonical entry arrival, open-thread revocation, expiry and queued acceptance through process termination and reconnect. |
+| Native signup and accessibility | iPhone SE at Accessibility Large passed signed-out save, process restart, email OTP and arrival at the intended invitation and entry. XCTest verified action labels, accessibility traversal order and hittable controls. The expiration sheet rendered and dismissed with system Reduce Motion enabled. |
+| Installed universal link | Safari followed the canonical HTTPS URL from a distinct origin into the installed app. The app showed the redacted preview and Accept opened the exact synthetic entry. The plain endpoint also had a cached 404 on the Mac’s CDN route while a fresh Apple CDN request returned the correct JSON. |
+| Web fallback | The landing showed generic context, the existing beta install link, Open in Kebab and Copy invitation link in a browser without Kebab installed. |
+
+The device test used iOS Simulator. A physical TestFlight installation and a
+spoken VoiceOver pass remain unverified. One simulator run that switched
+invitations while a prior status sheet was still open saved the acceptance on
+the server and stayed on the retry sheet. The isolated rerun opened the exact
+entry. Retest that overlapping-sheet sequence in the next client pass.
+
+### Signed archive and TestFlight
+
+- App source commit `329cdeb69ba884a2225b94e3e2a6a9ff790405da` on
+  `codex/invitation-113`. The following release commit updates the repository
+  documentation and external UI test harness only.
+- Signed Release archive at
+  `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-113-Evidence.ThyVsR/Kebab-1.0-113.xcarchive`.
+  The exported `com.sean.kebab` build is version `1.0 (113)`, team
+  `CPAS7LJ7Q5`, with hosted multiplayer enabled and the signed
+  `applinks:guser4579.github.io` entitlement. IPA SHA-256
+  `432132dd15d35f8fdff0fc3f06fd33457f675165237ebbc5c5235e3e8ce6850d`.
+- App Store Connect accepted the upload at 14:36 UTC on December 29, 2026
+  and marked it **Complete**. Build `1.0 (113)` shows **Testing** in
+  both `kebab-beta` and `kebab-beta-ext`. The external assignment used
+  TestFlight Beta App Review. No App Store release submission was made.
+  [Build 113 in App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/5853e1a6-bafb-4f7b-b66e-08d0b0afc6de)
+- Verification evidence is in
+  `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-113-Evidence.ThyVsR`.
+  `Visual/` includes the author share sheet and confirmation, the recipient
+  preview in light and dark, the canonical entry after acceptance, the
+  expiry and revocation states, and saved offline acceptance.
+  `Invitation-Landing.jpg` shows the live landing. `Build-113-Internal.jpg`
+  and `Build-113-External.jpg` show both build lists.
+
 ## Client 108
 
 The entry and reply composers use the same bottom-anchored capture

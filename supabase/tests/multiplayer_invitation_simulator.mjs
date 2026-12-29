@@ -29,6 +29,7 @@ async function create(name, title, email) {
 const offers = Object.fromEntries(await Promise.all([
   create("recipient", "Invitation 113 conversation", recipient.email),
   create("offline", "Invitation 113 offline conversation", recipient.email),
+  create("universal", "Invitation 113 HTTPS conversation", null),
   create("new-account", "Invitation 113 welcome conversation", `new-invitation-113-${suffix}@kebab.example`),
   create("expiry", "Expired invitation fixture", recipient.email)
 ]));
@@ -58,6 +59,12 @@ const share = buildShareEmailHandler({
 const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, backend).pathname;
+    if (pathname === "/open-universal") {
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      return res.end(`<!doctype html><meta name="viewport" content="width=device-width"><a href="https://guser4579.github.io/kebab/#${offers.universal.token}">Open universal-link fixture</a>`);
+    }
     const match = /^\/open-invitation\/([a-z-]+)$/.exec(pathname);
     if (match && Object.hasOwn(offers, match[1])) {
       const offer = offers[match[1]];

@@ -86,11 +86,11 @@ clipboard access. [Apple universal links](https://developer.apple.com/documentat
 - Generate the 256-bit opaque token once, carry the same canonical HTTPS
   payload through email, copy and native share, and store only its digest on
   the server. Use a seven-day lifetime consistent with the existing contract.
-  Email links bind to a verified recipient. A copied invitation would have an
-  explicit single-redemption audience. Existing private reference links retain
-  their request-access path. New copied invitations are single-redemption links for a verified account.
-  Their audience is visible at copy time, and accepting a link never grants
-  access to other entries referenced by the thread.
+  Email links bind to a verified recipient. A copied invitation is a
+  single-redemption capability for a verified account. Its audience is
+  visible at copy time. Existing private reference links retain their
+  request-access path. Accepting an invitation preserves the privacy of
+  other entries referenced by the thread.
 - Use authenticated, redacted preview and acceptance RPCs. Validate caller,
   recipient, link state, owner, root, and any existing revocations server-side.
   Serialize state changes and bind stable mutations to the authenticated
@@ -150,3 +150,46 @@ clipboard access. [Apple universal links](https://developer.apple.com/documentat
 | Protected pending intent and actor-bound retries | Engineering handoff and existing outbox model. Recovery cannot create a duplicate grant or cross accounts. |
 | Use actual platform handoffs | Apple guidance and the user's friction priority. Email-bound recovery improves fresh-install continuity while reopen or explicit paste covers forwardable links. |
 | Additive release and compatibility | Implementation plan, hosted ledger and release records. Test contract and migration in a disposable environment before the hosted project. |
+
+## Build 113 implementation
+
+- **Sender.** Share by email issues a seven-day invitation without exposing
+  registration status. Copy Link explains the single-recipient audience,
+  copies the HTTPS link, and makes the same payload available to the system
+  share sheet. Confirmation uses the existing toast. Manage invitations
+  appears when there is something to revoke. Existing private reference
+  links retain their request-access flow.
+- **Recipient.** The invitation sheet shows who invited the viewer, a
+  permission-scoped profile photo or initials, and the description of the
+  private entry. Accept uses the canonical thread and refreshes All and
+  Activity Center. Not Now preserves the offer. Expired and revoked
+  invitations have separate states for the intended viewer. Unknown,
+  unauthorized, and other-account claims share the unavailable state.
+- **Recovery.** A device-only Keychain item preserves a pending link and the
+  accepting account and mutation through relaunch. A lost connection
+  displays “Your acceptance is saved. Try again when you’re connected.”
+  The open sheet retries while active. A fresh authenticated install can
+  recover one outstanding email invitation from the server. With multiple
+  email invitations, use the original link to choose the intended one.
+  For a copied link across installation, reopen the original or use the
+  system Paste control in Kebab after installation and sign-in.
+- **Authorization.** The migration reuses canonical membership, immutable
+  activity, receipts, and permissions. Revocation removes invite-only
+  access and reconciles the open thread, feed, activity, search and local
+  media cache. Independent membership survives. Previously issued signed
+  entry-media URLs expire on their existing 60-second lease.
+- **Hosting.** The approved GitHub Pages hostname was retained. A minimal
+  owner-root Pages site serves the Apple association file. The original
+  project site serves the generic landing. The base URL contains no target
+  metadata. The capability remains in the fragment and the page loads no
+  third-party scripts. The install CTA uses the existing TestFlight link
+  during the beta. A public App Store listing will enable a store CTA.
+
+See [Build 113 multiplayer status](MULTIPLAYER-STATUS.md#client-113) for
+the hosted migration, signed archive, test results and distribution status.
+
+The simulator verified the two-tap recipient path from a canonical HTTPS
+link to the redacted sheet and then the exact entry. The web fallback and
+authenticated email recovery were verified independently. There is no public
+App Store listing for this beta. Copied links use original-link reopening or
+explicit paste to recover after installation.
