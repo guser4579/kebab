@@ -49,8 +49,22 @@ def measure(path, scale):
             inner = []
             for offset in range(4 * scale, depth):
                 y = edge + offset * dy
-                outer.append(next(i for i in strip if pixel[side + i * dx, y] in palette))
-                inner.append(next(i for i in strip if pixel[side + i * dx, y] == fill))
+                def sample(i):
+                    return pixel[side + i * dx, y]
+
+                # The dimmed feed can contain isolated pixels identical to
+                # the border or fill color in dark mode. Find the solid panel
+                # first, then trace its adjacent border back toward the edge.
+                fill_start = next(i for i in strip if all(sample(i + j) == fill for j in range(6)))
+                border = next(
+                    (i for i in range(fill_start - 1, max(-1, fill_start - 8 * scale), -1)
+                     if sample(i) == stroke),
+                    fill_start,
+                )
+                while border > 0 and sample(border - 1) == stroke:
+                    border -= 1
+                outer.append(border)
+                inner.append(fill_start)
             outer_profiles.append(outer)
             inner_profiles.append(inner)
 

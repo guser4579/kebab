@@ -471,8 +471,14 @@ final class NativeProbeTests: XCTestCase {
         let actions = app.staticTexts["Entry actions"]
         XCTAssertTrue(app.buttons["Delete entry"].isHittable)
         capture("116-entry-actions-\(appearance)")
+        let restingY = actions.frame.minY
         dragSheet(actions, distance: 28)
         XCTAssertTrue(actions.isHittable)
+        // XCUI can report idleness before the compositor finishes the spring.
+        let settled = expectation(description: "Canceled sheet drag finishes returning to rest")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { settled.fulfill() }
+        wait(for: [settled], timeout: 3)
+        XCTAssertEqual(actions.frame.minY, restingY, accuracy: 0.1)
         capture("116-canceled-drag-\(appearance)")
 
         tap(app.buttons["Remind me"].firstMatch)
