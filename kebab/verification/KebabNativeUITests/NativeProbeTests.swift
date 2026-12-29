@@ -786,11 +786,10 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8))
     }
 
-    func testClient119FeedExpansionAndColdJump() throws {
+    func testClient119ColdJump() throws {
         try setVisual103("feed-delay/on", port: 55566)
         defer { try? setVisual103("feed-delay/off", port: 55566) }
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
-        let newest = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
         let firstAction = app.buttons.matching(identifier: "ellipsis").firstMatch
         XCTAssertTrue(firstAction.waitForExistence(timeout: 15))
         let top = firstAction.frame.minY
@@ -803,60 +802,55 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
         XCTAssertEqual(firstAction.frame.minY, top, accuracy: 1.0 / 3)
         capture("119-cold-after-jump")
-        let collapse = app.buttons["collapse-expanded-entry"]
-        func expand() -> CGFloat {
-            let showMore = app.buttons["Show more"].firstMatch
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.74))
-            for _ in 0..<20 where !showMore.isHittable {
-                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
-                            withVelocity: .slow, thenHoldForDuration: 0.15)
-            }
-            XCTAssertTrue(newest.exists)
-            XCTAssertTrue(showMore.isHittable)
-            let topBeforeExpansion = newest.frame.minY
-            tap(showMore)
-            XCTAssertTrue(collapse.waitForExistence(timeout: 8))
-            XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
-            return topBeforeExpansion
+    }
+
+    func testClient122ScrollingBehindControlsInLightMode() throws {
+        try verifyFeedViewport(appearance: "light", verifyInactivity: true)
+    }
+
+    func testClient122ScrollingBehindControlsInDarkMode() throws {
+        try verifyFeedViewport(appearance: "dark")
+    }
+
+    func testClient122LastEntryClearsBothControls() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let editor = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(editor)
+        let collection = app.buttons["Sheet fixture"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 8))
+        tap(collection)
+        let title = "End of feed clearance fixture"
+        let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        if !body.waitForExistence(timeout: 5) {
+            let lines = (1...20).map { "Line \($0) remains readable here." }
+            tap(editor)
+            editor.typeText(([title] + lines).joined(separator: "\n"))
+            tap(app.buttons["Send entry"].firstMatch)
+            XCTAssertTrue(body.waitForExistence(timeout: 10))
+            app.terminate()
+            app.launch()
+            XCTAssertTrue(collection.waitForExistence(timeout: 8))
+            tap(collection)
         }
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        let toggle = app.buttons["Show more"].firstMatch
+        XCTAssertTrue(toggle.isHittable)
+        tap(toggle)
+        let pill = app.buttons["collapse-expanded-entry"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        let viewport = app.scrollViews["feed-viewport"]
+        viewport.swipeUp(velocity: .fast)
+        viewport.swipeUp(velocity: .fast)
+        let comment = app.buttons.matching(identifier: "entry-comment-action").firstMatch
+        XCTAssertTrue(comment.isHittable)
+        XCTAssertLessThanOrEqual(comment.frame.maxY, pill.frame.minY)
+        capture("122-end-clearance")
 
-        let topBeforeExpansion = expand()
-        let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
-        XCTAssertEqual(composer.frame.minY - collapse.frame.maxY, 12, accuracy: 0.5)
-        capture("120-expanded-feed")
-        tap(collapse)
-        XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
-        XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
-        tap(newest)
-        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
-        XCTAssertFalse(collapse.exists)
-        XCTAssertFalse(app.buttons["Show more"].exists)
-        capture("119-expanded-detail")
-        tap(app.buttons["Back"].firstMatch)
-        XCTAssertTrue(newest.waitForExistence(timeout: 8))
-        app.swipeUp()
-        app.swipeUp()
-        XCTAssertTrue(jump.waitForExistence(timeout: 8))
-        tap(jump)
-        XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
-        XCTAssertEqual(firstAction.frame.minY, top, accuracy: 1.0 / 3)
-
-        let topWithComposer = expand()
-        tap(app.textViews["composer-editor"].firstMatch)
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
-        XCTAssertTrue(collapse.waitForNonExistence(timeout: 3))
-        XCTAssertEqual(newest.frame.minY, topWithComposer, accuracy: 1.0 / 3)
-        XCTAssertFalse(app.buttons["Show more"].exists)
-        capture("120-expanded-feed-keyboard")
-    }
-
-    func testClient121LightPillDurationAndBackground() throws {
-        try verifyPillDuration(appearance: "light")
-    }
-
-    func testClient121DarkPillDurationAndBackground() throws {
-        try verifyPillDuration(appearance: "dark")
+        tap(editor)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(viewport.frame.maxY, app.frame.maxY, accuracy: 1)
+        XCTAssertTrue(pill.exists)
+        capture("122-keyboard-over-viewport")
     }
 
     func testClient121ComposerAtAccessibilityLarge() throws {
@@ -873,7 +867,7 @@ final class NativeProbeTests: XCTestCase {
         capture("121-accessibility-large-keyboard")
     }
 
-    func testClient121PillDurationWithReduceMotion() throws {
+    func testClient122PillVisibilityWithReduceMotion() throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
         let accessibility = settings.descendants(matching: .any)
@@ -910,45 +904,103 @@ final class NativeProbeTests: XCTestCase {
             }
         }
         waitFor(reduceMotion, value: "1", timeout: 6)
-        try verifyPillDuration(appearance: "dark", verifyExpandedRowAndKeyboard: false)
+        try verifyFeedViewport(appearance: "dark")
     }
 
-    private func verifyPillDuration(appearance: String, verifyExpandedRowAndKeyboard: Bool = true) throws {
+    private func verifyFeedViewport(appearance: String, verifyInactivity: Bool = false) throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
-        let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
-        let more = app.buttons["Show more"].firstMatch
+        let title = "A long feed entry " + UUID().uuidString.prefix(6)
+        let text = ([String(title)] + (1...26).map { "Line \($0) keeps moving through the feed." })
+            .joined(separator: "\n")
+        let editor = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(editor)
+        tap(editor)
+        editor.typeText(text)
+        tap(app.buttons["Send entry"].firstMatch)
+        let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", String(title))).firstMatch
+        let jump = app.buttons["Jump to newest entry"]
+        if !body.waitForExistence(timeout: 3), jump.isHittable { tap(jump) }
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+
+        let feed = app.scrollViews["feed-viewport"]
+        let viewport = try XCTUnwrap(feed.exists ? feed : app.scrollViews.allElementsBoundByIndex
+            .max(by: { $0.frame.height < $1.frame.height }))
         let pill = app.buttons["collapse-expanded-entry"]
         let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.74))
-        for _ in 0..<20 where !more.isHittable {
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
+        let screen = app.frame
+        func drag(_ distance: CGFloat, from y: CGFloat) {
+            let start = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: screen.maxX - 8, dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
                         withVelocity: .slow, thenHoldForDuration: 0.15)
         }
 
-        XCTAssertTrue(more.isHittable)
+        let moreButtons = app.buttons.matching(identifier: "Show more")
+        func entryToggle() -> XCUIElement? {
+            guard body.exists else { return nil }
+            let bodyBottom = body.frame.maxY
+            return moreButtons.allElementsBoundByIndex.first {
+                $0.isHittable && (bodyBottom...(bodyBottom + 64)).contains($0.frame.midY)
+            }
+        }
+        for _ in 0..<6 where entryToggle() == nil {
+            let distance: CGFloat = body.frame.maxY < viewport.frame.minY + 64 ? 115 : -115
+            drag(distance, from: viewport.frame.midY)
+        }
+        let more = try XCTUnwrap(entryToggle())
+        let collapsedViewport = viewport.frame
         let collapsedHeight = body.frame.height
-        capture("121-composer-collapsed-\(appearance)")
-        let tapped = ContinuousClock.now
+        let collapsedBodyTop = body.frame.minY
+        capture("122-collapsed-\(appearance)")
         tap(more)
         XCTAssertTrue(pill.waitForExistence(timeout: 4))
         XCTAssertEqual(composer.frame.minY - pill.frame.maxY, 12, accuracy: 0.5)
-        capture("121-composer-expanded-\(appearance)")
-        let untilFourteen = tapped.advanced(by: .seconds(14)) - ContinuousClock.now
-        if untilFourteen > .zero {
-            let components = untilFourteen.components
-            let seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
-            XCTAssertFalse(pill.waitForNonExistence(timeout: seconds))
-        }
-        XCTAssertTrue(pill.exists)
-        XCTAssertTrue(pill.waitForNonExistence(timeout: 7))
-        XCTAssertGreaterThanOrEqual(tapped.duration(to: .now), .seconds(15))
-        capture("121-composer-timed-out-\(appearance)")
-        guard verifyExpandedRowAndKeyboard else { return }
+        let expandedViewport = viewport.frame
+        print("Feed viewport \(collapsedViewport) → \(expandedViewport), screen \(screen), composer \(composer.frame), pill \(pill.frame)")
+        capture("122-expanded-\(appearance)")
+        XCTAssertEqual(expandedViewport.maxY, screen.maxY, accuracy: 1)
+        XCTAssertEqual(expandedViewport, collapsedViewport)
+        XCTAssertEqual(body.frame.minY, collapsedBodyTop, accuracy: 1)
         XCTAssertGreaterThan(body.frame.height, collapsedHeight + 80)
-        tap(app.textViews["composer-editor"].firstMatch)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 7))
+        if verifyInactivity {
+            XCTAssertFalse(pill.waitForNonExistence(timeout: 17))
+        }
+
+        // Begin alongside the glass at composer height. The pan must reach
+        // the feed in this strip and leave the pill up while the row is visible.
+        let bodyTop = body.frame.minY
+        drag(-172, from: composer.frame.midY)
+        XCTAssertLessThan(body.frame.minY, bodyTop - 80)
+        XCTAssertTrue(pill.exists)
+        capture("122-scrolling-with-pill-\(appearance)")
+        for _ in 0..<14 where pill.exists { drag(-200, from: composer.frame.midY - 65) }
         XCTAssertFalse(pill.exists)
-        capture("121-composer-keyboard-\(appearance)")
+        XCTAssertEqual(viewport.frame, expandedViewport)
+        drag(-144, from: composer.frame.midY)
+        capture("122-scrolling-without-pill-\(appearance)")
+
+        for _ in 0..<14 where !pill.exists { drag(195, from: viewport.frame.minY + 64) }
+        XCTAssertTrue(pill.exists)
+        XCTAssertEqual(composer.frame.minY - pill.frame.maxY, 12, accuracy: 0.5)
+        capture("122-returned-to-expanded-entry-\(appearance)")
+
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        XCTAssertFalse(pill.exists)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(pill.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(body.frame.height, collapsedHeight + 80)
+
+        tap(pill)
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 4))
+        if jump.isHittable { tap(jump) }
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+        XCTAssertEqual(body.frame.height, collapsedHeight, accuracy: 1)
+        capture("122-explicit-collapse-\(appearance)")
     }
 
     func testClient121PasteLinksInCaptureAndThreadEditors() throws {
@@ -1258,68 +1310,7 @@ final class NativeProbeTests: XCTestCase {
         if allow.waitForExistence(timeout: 2) { allow.tap() }
     }
 
-    func testClient120FeedPillDismissalKeepsExpansion() throws {
-        let target = XCUIApplication(bundleIdentifier: "com.sean.kebab")
-        let pill = target.buttons["collapse-expanded-entry"]
-        let newest = target.staticTexts
-            .containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
-        func exercise(_ name: String, timeout: TimeInterval = 3, action: () -> Void, then verify: () -> Void = {}) throws {
-            try XCTContext.runActivity(named: name) { _ in
-                try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
-                let more = app.buttons["Show more"].firstMatch
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.74))
-                for _ in 0..<16 where !more.isHittable {
-                    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -155)),
-                                withVelocity: .slow, thenHoldForDuration: 0.1)
-                }
-                XCTAssertTrue(newest.isHittable)
-                XCTAssertTrue(more.isHittable)
-                let collapsedHeight = newest.frame.height
-                tap(more)
-                XCTAssertTrue(pill.waitForExistence(timeout: 4))
-                XCTAssertGreaterThan(newest.frame.height, collapsedHeight + 80)
-                action()
-                XCTAssertTrue(pill.waitForNonExistence(timeout: timeout))
-                verify()
-                XCTAssertTrue(newest.waitForExistence(timeout: 5))
-                XCTAssertGreaterThan(newest.frame.height, collapsedHeight + 80)
-            }
-        }
-
-        try exercise("Meaningful scrolling") {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.60))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -85)),
-                        withVelocity: .slow, thenHoldForDuration: 0.15)
-        }
-        try exercise("Outside tap within the feed") {
-            let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
-            let gapY = (pill.frame.maxY + composer.frame.minY) / 2
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: 64, dy: gapY)).tap()
-            XCTAssertFalse(app.staticTexts["Entry"].exists)
-        }
-        try exercise("Entry tap") {
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: newest.frame.minX + 16, dy: newest.frame.minY + 10)).tap()
-            XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 5))
-        } then: {
-            tap(app.buttons["Back"].firstMatch)
-        }
-        try exercise("Navigation to Activity Center") {
-            tap(app.buttons["notifications-bell"])
-            XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 5))
-        } then: {
-            tap(app.buttons["Back"].firstMatch)
-        }
-        try exercise("Composer options") {
-            tap(app.buttons["composer-options-toggle"])
-        }
-        try exercise("Inactivity", timeout: 16) {
-            XCTAssertFalse(pill.waitForNonExistence(timeout: 3))
-        }
-    }
-
-    func testClient120JumpDismissesPillWithoutCollapsing() throws {
+    func testClient122JumpHidesPillAndReturningRestoresIt() throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
         let historical = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
                                                                "Build 120 long historical thought")).firstMatch
@@ -1363,6 +1354,7 @@ final class NativeProbeTests: XCTestCase {
 
         for _ in 0..<50 where !historical.isHittable { advance() }
         XCTAssertTrue(historical.isHittable)
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(historical.frame.height, collapsedHeight + 80)
     }
 

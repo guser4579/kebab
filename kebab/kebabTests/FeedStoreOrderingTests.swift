@@ -20,6 +20,51 @@ struct FeedStoreOrderingTests {
 
     private static let user = UUID()
 
+    @Test("Expanded feed rows stay expanded when they leave and return to the viewport")
+    func expandedRowVisibility() {
+        var expansion = FeedExpansionState()
+        let entry = UUID()
+        let viewport = CGRect(x: 0, y: 0, width: 375, height: 500)
+        func visibility(at y: CGFloat) -> FeedExpansionState.Visibility {
+            FeedExpansionState.Visibility(row: CGRect(x: 0, y: y, width: 375, height: 1200), viewport: viewport)
+        }
+
+        expansion.expand(entry)
+        #expect(expansion.entryToCollapse == entry)
+        expansion.updateVisibility(of: entry, to: visibility(at: -1199))
+        #expect(expansion.entryToCollapse == entry)
+        expansion.updateVisibility(of: entry, to: visibility(at: -1200))
+        #expect(expansion.entryToCollapse == nil)
+        expansion.updateVisibility(of: entry, to: visibility(at: -1199))
+        #expect(expansion.entryToCollapse == nil)
+        #expect(expansion.expandedIDs == [entry])
+        expansion.updateVisibility(of: entry, to: visibility(at: -1188))
+        #expect(expansion.entryToCollapse == entry)
+        expansion.updateVisibility(of: entry, to: visibility(at: 500))
+        expansion.updateVisibility(of: entry, to: visibility(at: 496))
+        #expect(expansion.entryToCollapse == nil)
+        expansion.updateVisibility(of: entry, to: visibility(at: 480))
+        #expect(expansion.entryToCollapse == entry)
+    }
+
+    @Test("The pill targets the most recently expanded visible entry")
+    func multipleExpandedRows() {
+        var expansion = FeedExpansionState()
+        let earlier = UUID()
+        let later = UUID()
+        expansion.expand(earlier)
+        expansion.expand(later)
+        #expect(expansion.entryToCollapse == later)
+        expansion.updateVisibility(of: later, to: .outside)
+        #expect(expansion.entryToCollapse == earlier)
+        #expect(expansion.expandedIDs == [earlier, later])
+        expansion.updateVisibility(of: later, to: .visible)
+        expansion.remove(later)
+        expansion.updateVisibility(of: later, to: .visible)
+        #expect(expansion.entryToCollapse == earlier)
+        #expect(expansion.expandedIDs == [earlier])
+    }
+
     /// No request is ever issued by the paths under test: every method here
     /// is local bookkeeping over an already-loaded array.
     private static func makeStore() -> FeedStore {

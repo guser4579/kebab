@@ -1,5 +1,50 @@
 import SwiftUI
 
+struct FeedExpansionState {
+    nonisolated enum Visibility: Equatable, Sendable {
+        case outside
+        case atEdge
+        case visible
+
+        init(row: CGRect, viewport: CGRect) {
+            let overlap = row.intersection(viewport)
+            // A row already on screen stays eligible until it fully leaves.
+            // Require 12 points on return to filter out bounce and rounding.
+            if overlap.isEmpty { self = .outside }
+            else if overlap.height < 12 { self = .atEdge }
+            else { self = .visible }
+        }
+    }
+
+    private(set) var expandedIDs: [UUID] = []
+    private var visibleIDs: Set<UUID> = []
+
+    var entryToCollapse: UUID? {
+        expandedIDs.last(where: visibleIDs.contains)
+    }
+
+    mutating func expand(_ id: UUID) {
+        guard !expandedIDs.contains(id) else { return }
+        expandedIDs.append(id)
+        // The user just activated the row's on-screen control.
+        visibleIDs.insert(id)
+    }
+
+    mutating func updateVisibility(of id: UUID, to visibility: Visibility) {
+        guard expandedIDs.contains(id) else { return }
+        switch visibility {
+        case .outside: visibleIDs.remove(id)
+        case .atEdge: break
+        case .visible: visibleIDs.insert(id)
+        }
+    }
+
+    mutating func remove(_ id: UUID) {
+        expandedIDs.removeAll { $0 == id }
+        visibleIDs.remove(id)
+    }
+}
+
 /// One feed scope's surface: the feed scroll container + its FeedStore + the
 /// scope's own three-state jump-to-newest FAB, pinned below the collection
 /// navigation. MainAppView keeps one of these alive per visited scope, so
@@ -11,10 +56,12 @@ struct ScopeFeedView: View {
     let scopeName: String?
     @ObservedObject var feedViewModel: FeedViewModel
     let containerHeight: CGFloat
+    let bottomClearance: CGFloat
+    let tracksExpandedVisibility: Bool
     let settlingEntryId: UUID?
-    let expandedEntryID: UUID?
+    let expandedEntries: [UUID]
     let onExpand: (UUID) -> Void
-    let onFeedInteraction: () -> Void
+    let onExpandedVisibility: (UUID, FeedExpansionState.Visibility) -> Void
     let onMoreTapped: (Entry) -> Void
     let onResurfaceTapped: (Entry) -> Void
     let onPendingWarningTapped: (Entry) -> Void
@@ -61,6 +108,7 @@ struct ScopeFeedView: View {
                 InvertedFeedScrollView(
                     items: entries,
                     scrollToLiveEdgeSignal: $scrollToLiveEdgeSignal,
+                    bottomClearance: bottomClearance,
                     onLiveEdgeChange: { live in
                         if live {
                             var transaction = Transaction()
@@ -74,16 +122,16 @@ struct ScopeFeedView: View {
                     onBeyondOneScreen: { isBeyondOneScreen = $0 },
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
-                    },
-                    onUserScroll: onFeedInteraction
+                    }
                 ) { entry in
+                    let isExpanded = expandedEntries.contains(entry.id)
                     EntryRowView(
                         entry: entry,
                         feedViewModel: feedViewModel,
                         // The oldest (last) row ends the feed: no trailing
                         // hairline into empty space below it.
                         showBottomSeparator: entry.id != entries.last?.id,
-                        feedExpansion: .init(isExpanded: expandedEntryID == entry.id) {
+                        feedExpansion: .init(isExpanded: isExpanded) {
                             onExpand(entry.id)
                         },
                         onMoreTapped: { onMoreTapped(entry) },
@@ -97,6 +145,20 @@ struct ScopeFeedView: View {
                         // collection scopes already are that context.
                         showsCollectionProvenance: store.scope == .all
                     )
+                    .overlay {
+                        if isExpanded && tracksExpandedVisibility {
+                            Color.clear
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                                .onGeometryChange(for: FeedExpansionState.Visibility.self) { geometry in
+                                    let space = NamedCoordinateSpace.scrollView(axis: .vertical)
+                                    let row = geometry.frame(in: space)
+                                    let viewport = CGRect(origin: .zero, size: geometry.bounds(of: space)?.size ?? .zero)
+                                    return FeedExpansionState.Visibility(row: row, viewport: viewport)
+                                } action: { onExpandedVisibility(entry.id, $0) }
+                                .onDisappear { onExpandedVisibility(entry.id, .outside) }
+                        }
+                    }
                 }
             }
         }
@@ -105,6 +167,7 @@ struct ScopeFeedView: View {
             if store.olderLoadFailed {
                 Button("Retry older entries") { Task { await store.loadOlderIfNeeded() } }
                     .buttonStyle(.bordered)
+                    .padding(.bottom, bottomClearance)
             }
         }
         .onChange(of: store.hasLoadedOnce, initial: true) { _, loaded in
@@ -164,7 +227,6 @@ struct ScopeFeedView: View {
         Group {
             if showFAB {
                 Button {
-                    onFeedInteraction()
                     scrollToLiveEdgeSignal += 1
                 } label: {
                     HStack(spacing: 6) {

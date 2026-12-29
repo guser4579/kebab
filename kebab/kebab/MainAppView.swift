@@ -111,16 +111,9 @@ struct MainAppView: View {
     }
     /// Brief acknowledgement on the new row.
     @State private var settlingEntryId: UUID?
-    /// Each warm feed scope owns its expanded row independently.
-    @State private var expandedFeedEntries: [FeedScope: UUID] = [:]
-    @State private var feedCollapsePrompt: FeedCollapsePrompt?
-    @State private var completedFeedExpansion: UUID?
-
-    private struct FeedCollapsePrompt: Equatable {
-        let id = UUID()
-        let scope: FeedScope
-        let entryID: UUID
-    }
+    /// Each warm feed keeps its expansion and scroll position when covered.
+    @State private var feedExpansions: [FeedScope: FeedExpansionState] = [:]
+    @State private var isFeedOnScreen = false
     /// Lightweight transient messages (e.g. "Failed to delete") — a floating
     /// capsule above the composer, never a modal. Shared through the
     /// environment so pushed screens can surface failures after dismissing.
@@ -554,64 +547,40 @@ struct MainAppView: View {
         FeedScope(filter: feedViewModel.activeCollectionFilter)
     }
 
-    private var expandedFeedClearance: CGFloat {
-        max(Style.Layout.feedBottomReserve, composerHeight) + collapsePillHitHeight
-            + collapsePillGap + Style.Spacing.base
+    private func feedEndClearance(in scope: FeedScope, bottomSafeArea: CGFloat) -> CGFloat {
+        let hasExpansion = !(feedExpansions[scope]?.expandedIDs.isEmpty ?? true)
+        let pillSpace = hasExpansion ? collapsePillHitHeight + collapsePillGap : 0
+        return bottomSafeArea + max(Style.Layout.feedBottomReserve, composerHeight) + pillSpace + Style.Spacing.base
     }
 
-    private var hasExpandedFeedEntry: Bool {
-        expandedFeedEntries[currentFeedScope] != nil
-    }
-
-    private var showsCollapsePill: Bool {
-        guard let prompt = feedCollapsePrompt else { return false }
-        return prompt.scope == currentFeedScope && expandedFeedEntries[prompt.scope] == prompt.entryID
-    }
-
-    private func dismissCollapsePill() {
-        feedCollapsePrompt = nil
-        completedFeedExpansion = nil
-    }
-
-    private func expandFeedEntry(_ entryID: UUID, in scope: FeedScope) {
-        let prompt = FeedCollapsePrompt(scope: scope, entryID: entryID)
-        var transaction = Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)
-        transaction.addAnimationCompletion(criteria: .logicallyComplete) {
-            guard feedCollapsePrompt == prompt else { return }
-            completedFeedExpansion = prompt.id
-        }
-        withTransaction(transaction) {
-            expandedFeedEntries[scope] = entryID
-            feedCollapsePrompt = prompt
-        }
-    }
-
-    @ViewBuilder private var collapseEntryPill: some View {
-        if showsCollapsePill, let prompt = feedCollapsePrompt {
-            Button {
-                dismissCollapsePill()
-                withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)) {
-                    expandedFeedEntries[prompt.scope] = nil
+    private var collapseEntryPill: some View {
+        let scope = currentFeedScope
+        let visibleEntry = feedExpansions[scope]?.entryToCollapse
+        let showsPill = visibleEntry != nil && isFeedOnScreen && !isSettingsOpen
+            && !isComposerEditorOpen && fullScreenEditEntry == nil && !isAddToCollectionVisible
+            && !isNewCollectionVisible && !isNewSubVisible && !isRenameVisible
+        return Group {
+            if showsPill, let visibleEntry {
+                Button {
+                    withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)) {
+                        feedExpansions[scope]?.remove(visibleEntry)
+                    }
+                } label: {
+                    Label("Show less", systemImage: "chevron.up")
+                        .font(Style.Typography.meta())
+                        .foregroundStyle(Style.Color.primaryText)
+                        .padding(.horizontal, Style.Spacing.x3)
+                        .padding(.vertical, Style.Spacing.x2)
+                        .kebabGlass(in: Capsule())
+                        .frame(minHeight: collapsePillHitHeight, alignment: .bottom)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Label("Show less", systemImage: "chevron.up")
-                    .font(Style.Typography.meta())
-                    .foregroundStyle(Style.Color.primaryText)
-                    .padding(.horizontal, Style.Spacing.x3)
-                    .padding(.vertical, Style.Spacing.x2)
-                    .kebabGlass(in: Capsule())
-                    .frame(minHeight: collapsePillHitHeight, alignment: .bottom)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("collapse-expanded-entry")
-            .transition(.identity)
-            .task(id: completedFeedExpansion) {
-                guard completedFeedExpansion == prompt.id else { return }
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                if feedCollapsePrompt == prompt { dismissCollapsePill() }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("collapse-expanded-entry")
+                .transition(reduceEditorMotion ? .identity : .opacity)
             }
         }
+        .animation(reduceEditorMotion ? nil : .easeInOut(duration: 0.18), value: showsPill)
     }
 
     private func showTransientNotice(_ message: String) {
@@ -757,13 +726,13 @@ struct MainAppView: View {
                                 scopeName: scopeDisplayName(for: scope),
                                 feedViewModel: feedViewModel,
                                 containerHeight: geometry.size.height,
+                                bottomClearance: feedEndClearance(in: scope, bottomSafeArea: geometry.safeAreaInsets.bottom),
+                                tracksExpandedVisibility: scope == activeScope && isFeedOnScreen,
                                 settlingEntryId: settlingEntryId,
-                                expandedEntryID: expandedFeedEntries[scope],
-                                onExpand: { expandFeedEntry($0, in: scope) },
-                                onFeedInteraction: { [prompt = feedCollapsePrompt] in
-                                    if let prompt, prompt.scope == scope, feedCollapsePrompt == prompt {
-                                        dismissCollapsePill()
-                                    }
+                                expandedEntries: feedExpansions[scope]?.expandedIDs ?? [],
+                                onExpand: { feedExpansions[scope, default: FeedExpansionState()].expand($0) },
+                                onExpandedVisibility: { id, visibility in
+                                    feedExpansions[scope]?.updateVisibility(of: id, to: visibility)
                                 },
                                 onMoreTapped: { entry in
                                     activeEntryMenuEntry = entry
@@ -805,17 +774,6 @@ struct MainAppView: View {
                     .frame(maxWidth: .infinity)
                     .background(Style.Color.background)
                     .foregroundColor(Style.Color.primaryText)
-                    .safeAreaPadding(.bottom, hasExpandedFeedEntry ? 0 : Style.Layout.feedBottomReserve)
-                    .clipped()
-                    // The collapse control sits outside the readable viewport.
-                    // A bottom-only reserve leaves the visible row origin intact.
-                    .padding(.bottom, hasExpandedFeedEntry ? expandedFeedClearance : 0)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(TapGesture().onEnded { [prompt = feedCollapsePrompt] in
-                        // A Show more tap can replace the prompt in this same
-                        // event. This gesture can dismiss only its prior prompt.
-                        if prompt != nil, feedCollapsePrompt == prompt { dismissCollapsePill() }
-                    })
                     .task(id: authViewModel.currentUserId) {
                         composerFiles.configure(owner: authViewModel.currentUserId)
                         composerSelection.configureAttachments(owner: authViewModel.currentUserId)
@@ -941,8 +899,7 @@ struct MainAppView: View {
                         // For the feed's own optimistic path this is a no-op
                         // second removal.
                         feedViewModel.onEntryDeleted = { [weak scopeCoordinator, weak reminderStore, weak searchCorpusStore,
-                                                          expanded = $expandedFeedEntries, prompt = $feedCollapsePrompt,
-                                                          settled = $completedFeedExpansion] id in
+                                                          expansions = $feedExpansions] id in
                             searchCorpusStore?.finishDeletion(id: id)
                             scopeCoordinator?.noteDeletedEverywhere(id: id)
                             // No orphan delivery, no dead deep link: the
@@ -950,12 +907,8 @@ struct MainAppView: View {
                             // the confirmed path — a reminder for an entry
                             // that survived a failed delete is still correct.
                             reminderStore?.handleEntryDeleted(id: id)
-                            if expanded.wrappedValue.values.contains(id) {
-                                expanded.wrappedValue = expanded.wrappedValue.filter { $0.value != id }
-                            }
-                            if prompt.wrappedValue?.entryID == id {
-                                prompt.wrappedValue = nil
-                                settled.wrappedValue = nil
+                            for scope in Array(expansions.wrappedValue.keys) {
+                                expansions.wrappedValue[scope]?.remove(id)
                             }
                         }
                         // The server refused: the corpus dropped rows that
@@ -981,11 +934,9 @@ struct MainAppView: View {
                 .allowsHitTesting(!isSettingsOpen && !isComposerEditorOpen)
                 .accessibilityElement(children: (isSettingsOpen || isComposerEditorOpen) ? .ignore : .contain)
                 .accessibilityHidden(isSettingsOpen || isComposerEditorOpen)
-                // The feed layer is keyboard-independent, always: the keyboard
-                // is an input surface that covers the feed, never one that
-                // resizes it. The composer floats in its own keyboard-avoiding
-                // layer below; full-screen surfaces handle their own keyboards.
-                .ignoresSafeArea(hasExpandedFeedEntry ? [] : .keyboard, edges: .bottom)
+                // Extend the feed viewport under the composer to the display
+                // edge. Keyboard avoidance belongs to the composer alone.
+                .ignoresSafeArea(.all, edges: .bottom)
                 // Left-edge swipe opens settings (same push as the gear tap),
                 // via a window-level UIScreenEdgePanGestureRecognizer so feed
                 // scrolling stays fully native — see EdgeSwipeRecognizer.
@@ -1009,8 +960,7 @@ struct MainAppView: View {
                         }
                     )
                 )
-                // The feed reserves its expanded viewport independently of
-                // the transient pill. Only the composer sets this layer's height.
+                // The composer and its optional overlay float over the feed.
                 FeedDraftEditor(draft: composerDraft) { text in
                     ComposerView(
                         text: text,
@@ -1022,18 +972,12 @@ struct MainAppView: View {
                         photoDraft: composerPhotos,
                         attachedLink: $composerLink,
                         requestFocus: $composerFocusRequest,
-                        onSent: { content in
-                            dismissCollapsePill()
-                            return sendDraft(content)
-                        },
-                        onFocus: dismissCollapsePill,
-                        onInteraction: dismissCollapsePill,
+                        onSent: { sendDraft($0) },
                         fileStager: composerFiles,
                         selection: composerSelection,
                         onOpenRichText: { openComposer(focused: $0) }
                     )
                 }
-                .simultaneousGesture(TapGesture().onEnded { dismissCollapsePill() })
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     var transaction = Transaction()
                     transaction.scrollContentOffsetAdjustmentBehavior = .disabled
@@ -1201,9 +1145,8 @@ struct MainAppView: View {
             .onChange(of: reminderStore.deepLinkEntryId) { _, id in
                 if let id { handleReminderDeepLink(id) }
             }
-            .onDisappear(perform: dismissCollapsePill)
-            .onChange(of: currentFeedScope) { dismissCollapsePill() }
-            .onChange(of: isSettingsOpen) { dismissCollapsePill() }
+            .onAppear { isFeedOnScreen = true }
+            .onDisappear { isFeedOnScreen = false }
             .navigationDestination(isPresented: $isReminderDeepLinkActive) {
                 if let entry = reminderDeepLinkEntry {
                     EntryDetailView(entry: entry, feedViewModel: feedViewModel)

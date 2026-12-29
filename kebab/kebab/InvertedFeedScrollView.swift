@@ -30,12 +30,12 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     /// Screens of remaining history below which the next page is prefetched.
     var prefetchScreens: CGFloat = 2.5
     @Binding var scrollToLiveEdgeSignal: Int
+    var bottomClearance: CGFloat
     @Environment(\.displayScale) private var displayScale
     var onLiveEdgeChange: ((Bool) -> Void)? = nil
     var historyDistance: CGFloat
     var onBeyondOneScreen: ((Bool) -> Void)? = nil
     var onApproachHistoryEnd: (() -> Void)? = nil
-    var onUserScroll: (() -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
 
     @State private var isAtLiveEdge = true
@@ -61,13 +61,13 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
                         }
                     }
                 }
+                // Keep the last row reachable above the floating controls.
+                // This space scrolls with the rows, inside the full viewport.
+                .padding(.bottom, bottomClearance)
             }
+            .accessibilityIdentifier("feed-viewport")
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            .onScrollPhaseChange { _, phase in
-                // Tracking starts on contact; interacting means the scroll pan won.
-                if phase == .interacting { onUserScroll?() }
-            }
             .onScrollGeometryChange(for: Thresholds.self) { geometry in
                 let distance = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
                 let remaining = geometry.contentSize.height - (geometry.contentOffset.y + geometry.containerSize.height)
