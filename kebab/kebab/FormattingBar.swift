@@ -1,13 +1,5 @@
-//
-//  FormattingBar.swift
-//  kebab
-//
-//  Shared formatting controls for capture and editing a posted entry.
-//
-
 import Combine
 import SwiftUI
-import UIKit
 
 enum FormattingAction {
     case list(MarkupEditing.ListAction)
@@ -23,90 +15,62 @@ final class FormattingBarModel: ObservableObject {
 }
 
 struct FormattingBar: View {
-
     @ObservedObject var model: FormattingBarModel
-    var compact = false
-    var integrated = false
-
-    static let capsuleHeight: CGFloat = 52
-    static let keyboardGap: CGFloat = 8
-
-    private let buttonSize: CGFloat = 44
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            buttons(flexible: true)
-            ScrollView(.horizontal, showsIndicators: false) {
-                buttons(flexible: false)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                button("check-list", "Checklist", selected: model.active.checklist, action: .list(.checklist))
+                button("left-to-right-list-bullet", "Bullets", selected: model.active.bullet, action: .list(.bullet))
+                button("left-to-right-list-number", "Numbers", selected: model.active.numbered, action: .list(.numbered))
+                divider
+                button("text-bold", "Bold", selected: model.active.bold, enabled: model.active.hasSelection, action: .inline(.bold))
+                button("text-italic", "Italic", selected: model.active.italic, enabled: model.active.hasSelection, action: .inline(.italic))
+                button("text-strikethrough", "Strikethrough", selected: model.active.strikethrough,
+                       enabled: model.active.hasSelection, action: .inline(.strikethrough))
+                divider
+                button("text-indent-more", "Indent", enabled: model.active.canIndent, action: .indent)
+                button("text-indent-less", "Outdent", enabled: model.active.canIndent, action: .outdent)
             }
+            .padding(.horizontal, Style.Spacing.base)
+            .padding(.vertical, Style.Spacing.base)
         }
-        .frame(height: Self.capsuleHeight)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .clipShape(Capsule())
-        .background {
-            if !compact && !integrated { Color.clear.kebabGlass(in: Capsule()) }
-        }
-    }
-
-    private func buttons(flexible: Bool) -> some View {
-        HStack(spacing: 0) {
-            button("check-list", "Checklist", isActive: model.active.checklist, flexible) { .list(.checklist) }
-            button("left-to-right-list-bullet", "Bullets", isActive: model.active.bullet, flexible) { .list(.bullet) }
-            button("left-to-right-list-number", "Numbers", isActive: model.active.numbered, flexible) { .list(.numbered) }
-            divider
-            button("text-bold", "Bold", isActive: model.active.bold, isEnabled: model.active.hasSelection, flexible) { .inline(.bold) }
-            button("text-italic", "Italic", isActive: model.active.italic, isEnabled: model.active.hasSelection, flexible) { .inline(.italic) }
-            if !compact {
-                Menu {
-                    Button("Indent") { model.perform(.indent) }.disabled(!model.active.canIndent)
-                    Button("Outdent") { model.perform(.outdent) }.disabled(!model.active.canIndent)
-                    Button("Strikethrough") { model.perform(.inline(.strikethrough)) }
-                        .disabled(!model.active.hasSelection)
-                } label: {
-                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundStyle(Style.Color.secondary)
-                        .frame(minWidth: buttonSize, maxWidth: flexible ? .infinity : buttonSize)
-                        .frame(height: buttonSize)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("More formatting")
-            }
-        }
-        .padding(.horizontal, integrated ? 0 : Style.Spacing.x4)
+        .background { Color.clear.kebabGlass(in: Capsule()) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Text formatting")
+        .accessibilityIdentifier("composer-formatting-bar")
     }
 
     private var divider: some View {
         Rectangle()
             .fill(Style.Color.separator)
             .frame(width: 1, height: 20)
+            .padding(.horizontal, Style.Spacing.base)
+            .accessibilityHidden(true)
     }
 
-    private func button(
-        _ icon: String,
-        _ label: String,
-        isActive: Bool = false,
-        isEnabled: Bool = true,
-        _ flexible: Bool,
-        action: @escaping () -> FormattingAction
-    ) -> some View {
+    private func button(_ icon: String, _ label: String, selected: Bool = false, enabled: Bool = true,
+                        action: FormattingAction) -> some View {
         Button {
-            model.perform(action())
+            model.perform(action)
         } label: {
             Icon(icon)
-                .foregroundColor(Style.Color.primaryText)
+                .foregroundStyle(Style.Color.primaryText)
                 .frame(width: 36, height: 36)
                 .background {
-                    if isActive {
-                        Capsule().fill(Style.Color.primaryText.opacity(0.12))
+                    if selected {
+                        Circle().fill(Style.Color.primaryText.opacity(0.12))
                     }
                 }
-                .frame(minWidth: buttonSize, maxWidth: flexible ? .infinity : buttonSize)
-                .frame(height: buttonSize)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.35)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
-        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

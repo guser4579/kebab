@@ -100,7 +100,7 @@ enum EditorPrewarm {
     private static func warmEditorViews() {
         guard let window = keyWindow else { return }
         let host = UIHostingController(rootView: ComposerView(
-            text: .constant("Warm"), maxHeight: 180, allowsAttachments: true, onSent: { _ in false }
+            text: .constant("Warm"), maxHeight: 180, stagesPastedLinks: true, onSent: { _ in false }
         ))
         host.view.frame = window.bounds
         host.view.alpha = 0

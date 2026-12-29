@@ -26,7 +26,6 @@ struct CommentDetailView: View {
     private let composerDraftKey: String?
     @State private var composerFocusRequest = false
     @State private var isReplyEditorOpen = false
-    @State private var replyShowsAttachments = false
     @StateObject private var replyEditor: ReplyEditorDraft
     @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
 
@@ -37,9 +36,8 @@ struct CommentDetailView: View {
         })
     }
 
-    private func openReplyEditor(focused: Bool, attachments: Bool = false) {
+    private func openReplyEditor(focused: Bool) {
         replyEditor.selection.returnsToKeyboard = focused
-        replyShowsAttachments = attachments
         withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isReplyEditorOpen = true }
     }
 
@@ -187,12 +185,12 @@ struct CommentDetailView: View {
                     placeholder: "Add comment", photoDraft: replyEditor.photos,
                     requestFocus: $composerFocusRequest, sendLabel: "Send comment", onSent: sendReply,
                     fileStager: replyEditor.files, selection: replyEditor.selection,
-                    onExpand: { openReplyEditor(focused: $0) },
-                    onOpenAttachments: { openReplyEditor(focused: $0, attachments: true) }
+                    onOpenRichText: { openReplyEditor(focused: $0) }
                 )
                 .disabled(displayedComment.isTombstone)
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil || isReplyEditorOpen)
             }
+            .composerOptionsHost()
             .accessibilityHidden(isReplyEditorOpen || activeEntryMenuEntry != nil || fullScreenEditEntry != nil || reminderSheetEntry != nil)
             .task(id: feedViewModel.currentUserId) {
                 replyEditor.configure(owner: feedViewModel.currentUserId) { noticeCenter.show($0) }
@@ -201,8 +199,7 @@ struct CommentDetailView: View {
                 if isReplyEditorOpen {
                     FullScreenEntryEditor(text: replyText, photos: replyEditor.photos, files: replyEditor.files,
                         retained: .constant([]), stagedLink: .constant(nil), selection: replyEditor.selection,
-                        title: "New comment", actionLabel: "Send comment",
-                        attachmentMenuInitiallyOpen: replyShowsAttachments,
+                        title: "Reply", actionLabel: "Send comment",
                         onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
@@ -310,7 +307,7 @@ struct CommentDetailView: View {
                             }
                         }
                     )
-                    .transition(.move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)

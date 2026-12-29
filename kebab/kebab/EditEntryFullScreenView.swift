@@ -1,7 +1,5 @@
 import Combine
-import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Kebab's full-screen editor keeps the same overlay, header and dismissal
 /// for new thoughts, replies and edits.
@@ -14,7 +12,6 @@ struct FullScreenEntryEditor<Context: View>: View {
     let selection: ComposerSelection
     let title: String
     let actionLabel: String
-    var attachmentMenuInitiallyOpen = false
     var canEdit = true
     var notice: String? = nil
     var onClose: () -> Void
@@ -22,11 +19,7 @@ struct FullScreenEntryEditor<Context: View>: View {
     @ViewBuilder var context: () -> Context
 
     @State private var showsOptions = false
-    @State private var showsPhotos = false
-    @State private var showsFiles = false
-    @State private var showsCamera = false
-    @State private var photoSelection: [PhotosPickerItem] = []
-    @State private var pickerGeneration: UUID?
+    @State private var attachmentRequest: ComposerOption?
     @State private var isSubmitting = false
     @State private var issue: String?
     @StateObject private var formatting = FormattingBarModel()
@@ -43,31 +36,12 @@ struct FullScreenEntryEditor<Context: View>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("full-screen-entry-editor")
             .accessibilityAction(.escape, onClose)
-            .onAppear { showsOptions = attachmentMenuInitiallyOpen }
-            .photosPicker(isPresented: $showsPhotos, selection: $photoSelection,
-                          maxSelectionCount: selectionLimit, selectionBehavior: .ordered,
-                          matching: .any(of: [.images, .videos]))
-            .onChange(of: photoSelection) { _, items in importPhotos(items) }
-            .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.item],
-                          allowsMultipleSelection: true, onCompletion: importFiles)
-            .fullScreenCover(isPresented: $showsCamera) {
-                CameraPicker { image in
-                    guard pickerGeneration == photos.generation else { return }
-                    addImages([image])
-                }
-                .ignoresSafeArea()
-            }
+            .modifier(ComposerAttachmentPicker(request: $attachmentRequest, importer: attachmentImport))
     }
 
-    private var availablePhotos: Int {
-        ComposerPhotoDraft.limit - photos.slots.count - retained.filter { $0.type == "image" }.count
+    private var attachmentImport: ComposerAttachmentImport {
+        ComposerAttachmentImport(photos: photos, files: files, selection: selection, retained: retained) { issue = $0 }
     }
-
-    private var availableFiles: Int {
-        FileLimits.maxFiles - files.files.count - retained.filter { $0.type == "file" }.count
-    }
-
-    private var selectionLimit: Int { max(1, max(0, availablePhotos) + max(0, availableFiles)) }
 
     private var editorSurface: some View {
         VStack(spacing: 0) {
@@ -80,9 +54,9 @@ struct FullScreenEntryEditor<Context: View>: View {
                     .padding(.horizontal, Style.Layout.entryContentPadding)
                     .padding(.top, 12)
             }
-            FullScreenTextEditor(text: $text, selection: selection, onPasteImages: addImages,
+            FullScreenTextEditor(text: $text, selection: selection, onPasteImages: attachmentImport.addImages,
                                  onPasteLink: title == "New entry" ? { stagedLink = $0 } : nil,
-                                 focusOnOpen: canEdit && (!attachmentMenuInitiallyOpen || selection.returnsToKeyboard),
+                                 focusOnOpen: canEdit,
                                  formatting: formatting)
                 .disabled(!canEdit)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
@@ -112,58 +86,21 @@ struct FullScreenEntryEditor<Context: View>: View {
             .accessibilityLabel("Attachments")
             .accessibilityIdentifier("full-screen-attachments-toggle")
 
-            FormattingBar(model: formatting, integrated: true)
+            FormattingBar(model: formatting)
                 .disabled(!canEdit)
         }
         .foregroundStyle(Style.Color.secondary)
-        .padding(.horizontal, Style.Layout.entryContentPadding)
         .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
             guard showsOptions else { return nil }
             return ComposerOptionsPresentation(anchor: anchor, offersRichText: false,
-                select: openPicker, dismiss: { showsOptions = false })
+                select: { option in
+                    showsOptions = false
+                    issue = nil
+                    attachmentRequest = option
+                }, dismiss: { showsOptions = false })
         }
+        .padding(.horizontal, Style.Layout.entryContentPadding)
         .padding(.bottom, 16)
-    }
-
-    private func importPhotos(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
-        photoSelection = []
-        guard pickerGeneration == photos.generation else { return }
-        for item in items {
-            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                guard canAddFile() else { continue }
-                let count = files.files.count
-                files.add(pickedVideo: item)
-                if files.files.count > count { selection.recordAttachment(files.files.last?.id) }
-            } else {
-                addPhoto {
-                    guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
-                    return await PendingImage.staged(fromData: data)
-                }
-            }
-        }
-    }
-
-    private func importFiles(_ result: Result<[URL], Error>) {
-        guard pickerGeneration == photos.generation, case .success(let urls) = result else { return }
-        for url in urls {
-            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
-                addPhoto {
-                    let data = await Task.detached(priority: .userInitiated) {
-                        let scoped = url.startAccessingSecurityScopedResource()
-                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                        return try? Data(contentsOf: url, options: .mappedIfSafe)
-                    }.value
-                    guard let data else { return nil }
-                    return await PendingImage.staged(fromData: data)
-                }
-            } else {
-                guard canAddFile() else { continue }
-                let count = files.files.count
-                files.add(importedFile: url)
-                if files.files.count > count { selection.recordAttachment(files.files.last?.id) }
-            }
-        }
     }
 
     private var header: some View {
@@ -173,6 +110,9 @@ struct FullScreenEntryEditor<Context: View>: View {
                 Text(title)
                     .font(Style.Typography.face(16, .medium))
                     .foregroundStyle(Style.Color.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .padding(.horizontal, 56)
                 HStack {
                     Button(action: onClose) {
                         Icon("close").foregroundStyle(Style.Color.secondary)
@@ -288,37 +228,6 @@ struct FullScreenEntryEditor<Context: View>: View {
                 .disabled(!canEdit)
                 .opacity(canEdit ? 1 : 0)
             }
-    }
-
-    private func canAddFile() -> Bool {
-        guard availableFiles > 0 else { issue = "You can attach up to four files."; return false }
-        issue = nil
-        return true
-    }
-
-    private func addPhoto(_ prepare: @escaping @MainActor () async -> PendingImage?) {
-        guard availablePhotos > 0 else { issue = "You can attach up to four photos."; return }
-        issue = nil
-        let count = photos.slots.count
-        photos.add(prepare)
-        if photos.slots.count > count { selection.recordAttachment(photos.slots.last?.id) }
-    }
-
-    private func addImages(_ images: [UIImage]) {
-        for image in images { addPhoto { await PendingImage.staged(fromImage: image) } }
-    }
-
-    private func openPicker(_ option: ComposerOption) {
-        showsOptions = false
-        pickerGeneration = photos.generation
-        switch option {
-        case .photos: showsPhotos = true
-        case .files: showsFiles = true
-        case .camera:
-            if UIImagePickerController.isSourceTypeAvailable(.camera) { showsCamera = true }
-            else { issue = "Camera is unavailable on this device." }
-        case .richText: break
-        }
     }
 
     private func submit() {
@@ -458,61 +367,6 @@ struct EditEntryFullScreenView: View {
         let base = entry.withContent(entry.content, revision: draftRevision)
         return feedViewModel.queueAttachmentEdit(entry: base, content: content, retained: retained,
                                                  photos: photos, files: files, order: selection.attachmentOrder)
-    }
-}
-
-struct EditorCollectionPicker: View {
-    let collections: [Collection]
-    let selection: UUID?
-    let onSelect: (UUID?) -> Void
-
-    private var parent: Collection? {
-        guard let picked = collections.first(where: { $0.id == selection }) else { return nil }
-        if let parentID = picked.parentId { return collections.first { $0.id == parentID } }
-        return picked
-    }
-
-    var body: some View {
-        HStack(spacing: Style.Spacing.x2) {
-            Menu {
-                Button { onSelect(nil) } label: {
-                    if parent == nil { Label("All entries", systemImage: "checkmark") } else { Text("All entries") }
-                }
-                ForEach(collections.filter { $0.parentId == nil }) { item in
-                    Button { onSelect(item.id) } label: {
-                        if item.id == parent?.id { Label(item.name, systemImage: "checkmark") } else { Text(item.name) }
-                    }
-                }
-            } label: { label(parent?.name ?? "All entries") }
-            .accessibilityLabel("Collection")
-            .accessibilityValue(parent?.name ?? "All entries")
-            if let parent {
-                let children = collections.filter { $0.parentId == parent.id }
-                if !children.isEmpty {
-                    Menu {
-                        Button("No sub-collection") { onSelect(parent.id) }
-                        ForEach(children) { item in
-                            Button { onSelect(item.id) } label: {
-                                if item.id == selection { Label(item.name, systemImage: "checkmark") } else { Text(item.name) }
-                            }
-                        }
-                    } label: { label(children.first { $0.id == selection }?.name ?? "Sub-collection") }
-                    .accessibilityLabel("Sub-collection")
-                    .accessibilityValue(children.first { $0.id == selection }?.name ?? "None")
-                }
-            }
-        }
-    }
-
-    private func label(_ name: String) -> some View {
-        Label(name, systemImage: "chevron.up.chevron.down")
-            .labelStyle(.titleOnly)
-            .font(Style.Typography.meta())
-            .foregroundStyle(Style.Color.secondary)
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .background(Style.Color.composerBackground, in: Capsule())
     }
 }
 

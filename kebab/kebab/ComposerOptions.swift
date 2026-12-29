@@ -120,7 +120,15 @@ private struct ComposerOptionsHost: ViewModifier {
 
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
-                            presentation.panel.fixedSize(horizontal: false, vertical: true)
+                            ViewThatFits(in: .vertical) {
+                                presentation.panel.fixedSize(horizontal: false, vertical: true)
+                                ScrollView {
+                                    presentation.panel
+                                }
+                                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                                .clipShape(RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
+                            }
+                            .frame(maxHeight: max(0, composer.minY - ComposerOption.gap))
                             Color.clear.frame(height: ComposerOption.gap).allowsHitTesting(false)
                         }
                         .frame(width: composer.width, height: max(0, composer.minY), alignment: .bottom)

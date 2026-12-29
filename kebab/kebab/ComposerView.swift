@@ -10,12 +10,11 @@ struct GrowingTextView: UIViewRepresentable {
     /// External focus request (returning from full-screen) — consumed once honored.
     @Binding var requestFocus: Bool
     let maxHeight: CGFloat
-    /// One truncated line: a draft resting collapsed.
-    var isSingleLine = false
     var isRoomy = false
     var formatting: FormattingBarModel? = nil
     var showsDocumentFormatting = true
     var accessibilityID = "composer-editor"
+    var accessibilityLabel = "Draft"
     var selection: ComposerSelection? = nil
     /// Horizontal text insets vary by composer layout: tighter next to the
     /// inline + button, roomier when text owns the full row.
@@ -28,13 +27,9 @@ struct GrowingTextView: UIViewRepresentable {
     /// Routes a pasted bare URL into the staged-link attachment.
     var onPasteLink: ((URL) -> Void)?
 
-    // Asymmetric by one point: Inter's ascent/descent split rides ~1pt
-    // higher in its line box than the faces these insets were tuned for,
-    // so the extra top point re-centers glyphs against the trailing
-    // controls without changing the composer's overall height.
-    private let textInsetTop: CGFloat    = 14
-    private let textInsetBottom: CGFloat = 12
-    private let minHeight = Style.Layout.composerSingleLineHeight
+    private var textInsetTop: CGFloat { isRoomy ? 14 : 12 }
+    private var textInsetBottom: CGFloat { isRoomy ? 12 : 10 }
+    private var minHeight: CGFloat { isRoomy ? Style.Layout.composerSingleLineHeight : 44 }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -54,11 +49,14 @@ struct GrowingTextView: UIViewRepresentable {
         textView.font      = Style.Typography.faceUIFont(16)
         textView.textColor = Style.Color.primaryTextUIColor
         textView.delegate  = context.coordinator
+        textView.onWindowAttached = { [weak textView, weak coordinator = context.coordinator] in
+            if let textView { coordinator?.requestFocus(for: textView) }
+        }
         textView.onPasteImages = onPasteImages
         textView.onPasteLink = onPasteLink
-        textView.accessibilityLabel = "Draft"
+        textView.accessibilityLabel = accessibilityLabel
         textView.accessibilityIdentifier = accessibilityID
-        textView.keyboardDismissMode = .interactive
+        textView.keyboardDismissMode = isRoomy ? .interactive : .none
         context.coordinator.editor.showsFormatting = showsDocumentFormatting
         context.coordinator.editor.connect(to: textView)
         return textView
@@ -77,24 +75,7 @@ struct GrowingTextView: UIViewRepresentable {
             textView.textContainerInset = inset
             textView.setNeedsLayout()
         }
-        let maximumLines = isSingleLine ? 1 : 0
-        if textView.textContainer.maximumNumberOfLines != maximumLines {
-            textView.textContainer.maximumNumberOfLines = maximumLines
-            textView.textContainer.lineBreakMode = isSingleLine ? .byTruncatingTail : .byWordWrapping
-        }
-        if requestFocus {
-            DispatchQueue.main.async {
-                guard textView.window != nil else { return }
-                let saved = self.selection?.range
-                if !textView.isFirstResponder { textView.becomeFirstResponder() }
-                if let saved, saved.location != NSNotFound {
-                    let count = (textView.text as NSString).length
-                    let start = min(saved.location, count)
-                    textView.selectedRange = NSRange(location: start, length: min(saved.length, count - start))
-                }
-                self.requestFocus = false
-            }
-        }
+        context.coordinator.requestFocus(for: textView)
     }
 
     // MARK: sizeThatFits — one-way sizing
@@ -131,14 +112,19 @@ struct GrowingTextView: UIViewRepresentable {
         let heightLimit = isRoomy
             ? min(maxHeight, available ?? max(minHeight, fittedHeight))
             : maxHeight
-        let shouldScroll = !isSingleLine && fittedHeight > heightLimit
+        let shouldScroll = fittedHeight > heightLimit
         if uiView.isScrollEnabled != shouldScroll {
-            if !shouldScroll {
-                // Clear any accumulated scroll position before disabling scroll
-                // so content is anchored at the top in non-scrolling mode.
-                uiView.contentOffset = .zero
-            }
             uiView.isScrollEnabled = shouldScroll
+            if !shouldScroll {
+                uiView.contentOffset = .zero
+            } else if uiView.isFirstResponder {
+                // The first line that reaches the cap was typed while the view
+                // was still growing. Reveal its caret after the new frame lands.
+                DispatchQueue.main.async { [weak uiView] in
+                    guard let uiView, uiView.isScrollEnabled, uiView.isFirstResponder else { return }
+                    uiView.scrollRangeToVisible(uiView.selectedRange)
+                }
+            }
         }
 
         let height = isRoomy ? heightLimit : min(heightLimit, max(minHeight, fittedHeight))
@@ -150,6 +136,7 @@ struct GrowingTextView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: GrowingTextView
         let editor: ComposerDocumentEditor
+        private var focusTask: Task<Void, Never>?
 
         init(_ parent: GrowingTextView) {
             self.parent = parent
@@ -163,6 +150,30 @@ struct GrowingTextView: UIViewRepresentable {
                 }
             }
             parent.formatting?.perform = { [weak editor] action in editor?.perform(action) }
+        }
+
+        func requestFocus(for textView: ComposerDocumentTextView) {
+            guard parent.requestFocus, textView.window != nil, focusTask == nil else { return }
+            let saved = parent.selection?.range
+            focusTask = Task { @MainActor [weak self, weak textView] in
+                defer { self?.focusTask = nil }
+                // A bottom-up overlay can enter the window before UIKit finishes
+                // dismissing the action menu or attachment picker beneath it.
+                for attempt in 0..<6 {
+                    if attempt > 0 { try? await Task.sleep(for: .milliseconds(60)) }
+                    guard let self, let textView, !Task.isCancelled,
+                          self.parent.requestFocus, textView.window != nil else { return }
+                    guard textView.isFirstResponder || textView.becomeFirstResponder() else { continue }
+                    if let saved, saved.location != NSNotFound {
+                        let count = (textView.text as NSString).length
+                        let start = min(saved.location, count)
+                        textView.selectedRange = NSRange(location: start, length: min(saved.length, count - start))
+                        if textView.isScrollEnabled { textView.scrollRangeToVisible(textView.selectedRange) }
+                    }
+                    self.parent.requestFocus = false
+                    return
+                }
+            }
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange,
@@ -242,120 +253,116 @@ final class ComposerSelection {
     }
 }
 
+nonisolated struct ComposerSendState {
+    let hasText: Bool
+    let hasAttachment: Bool
+    let isPreparing: Bool
+
+    var isVisible: Bool { hasText || (hasAttachment && !isPreparing) }
+    var isEnabled: Bool { isVisible && !isPreparing }
+}
+
 struct ComposerView: View {
     @Binding var text: String
     let maxHeight: CGFloat
     var placeholder = "Make an entry"
-    var allowsAttachments = false
+    var stagesPastedLinks = false
     var showsControls = true
     @ObservedObject var photoDraft: ComposerPhotoDraft
-    @ObservedObject private var observedFiles: ComposerFileStager
+    @ObservedObject private var files: ComposerFileStager
     @Binding var attachedLink: URL?
     @Binding var requestFocus: Bool
     var sendLabel = "Send entry"
     let onSent: (String) -> Bool
     var onFocus: (() -> Void)?
-    var selection: ComposerSelection? = nil
-    var onExpand: ((Bool) -> Void)? = nil
-    var onOpenAttachments: ((Bool) -> Void)? = nil
+    var selection: ComposerSelection?
+    var onOpenRichText: ((Bool) -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var terminalHeight: CGFloat = 132
     @State private var focused = false
+    @State private var showsOptions = false
+    @State private var attachmentRequest: ComposerOption?
+    @State private var returnsFromPickerToKeyboard = false
+    @State private var attachmentNotice: String?
     @StateObject private var voice = VoiceTranscriber()
 
     init(text: Binding<String>, maxHeight: CGFloat, placeholder: String = "Make an entry",
-         allowsAttachments: Bool = false, showsControls: Bool = true, photoDraft: ComposerPhotoDraft? = nil,
+         stagesPastedLinks: Bool = false, showsControls: Bool = true, photoDraft: ComposerPhotoDraft? = nil,
          attachedLink: Binding<URL?> = .constant(nil), requestFocus: Binding<Bool> = .constant(false),
          sendLabel: String = "Send entry",
          onSent: @escaping (String) -> Bool, onFocus: (() -> Void)? = nil,
          fileStager: ComposerFileStager? = nil, selection: ComposerSelection? = nil,
-         onExpand: ((Bool) -> Void)? = nil, onOpenAttachments: ((Bool) -> Void)? = nil) {
+         onOpenRichText: ((Bool) -> Void)? = nil) {
         _text = text
         self.maxHeight = maxHeight
         self.placeholder = placeholder
-        self.allowsAttachments = allowsAttachments
+        self.stagesPastedLinks = stagesPastedLinks
         self.showsControls = showsControls
         self.photoDraft = photoDraft ?? .idle
-        self.observedFiles = fileStager ?? .idle
+        self.files = fileStager ?? .idle
         _attachedLink = attachedLink
         _requestFocus = requestFocus
         self.sendLabel = sendLabel
         self.onSent = onSent
         self.onFocus = onFocus
         self.selection = selection
-        self.onExpand = onExpand
-        self.onOpenAttachments = onOpenAttachments
+        self.onOpenRichText = onOpenRichText
     }
 
-    private var hasText: Bool { ComposerDocument(text).hasText }
-    private var canSend: Bool {
-        guard !photoDraft.blocksSend, !observedFiles.isStaging else { return false }
-        return hasText || !photoDraft.slots.isEmpty || attachedLink != nil || !observedFiles.files.isEmpty
+    private var sendState: ComposerSendState {
+        ComposerSendState(
+            hasText: ComposerDocument(text).hasText,
+            hasAttachment: !photoDraft.slots.isEmpty || attachedLink != nil || !files.files.isEmpty,
+            isPreparing: photoDraft.blocksSend || files.isStaging
+        )
+    }
+
+    private var attachmentImport: ComposerAttachmentImport {
+        ComposerAttachmentImport(photos: photoDraft, files: files, selection: selection) { attachmentNotice = $0 }
     }
 
     var body: some View {
         if showsControls {
-            HStack(alignment: .center, spacing: 0) {
-                if onOpenAttachments != nil {
-                    Button {
-                        voice.stop()
-                        onOpenAttachments?(focused)
-                    } label: {
-                        Image(systemName: "plus").font(.system(size: 17, weight: .medium))
-                            .frame(width: 44, height: 52)
-                            .contentShape(Rectangle())
+            let state = sendState
+            HStack(alignment: .bottom, spacing: 0) {
+                if onOpenRichText != nil { plusButton }
+                draftField
+                HStack(spacing: 0) {
+                    micButton
+                    if state.isVisible {
+                        sendButton(enabled: state.isEnabled)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Style.Color.secondary)
-                    .accessibilityLabel("Attachments")
-                    .accessibilityIdentifier("composer-options-toggle")
                 }
-                ZStack(alignment: .leading) {
-                    if text.isEmpty && !focused {
-                        Text(placeholder)
-                            .font(Style.Typography.composerPlaceholder())
-                            .foregroundStyle(Style.Color.secondary)
-                            .lineLimit(1)
-                            .padding(.leading, onOpenAttachments == nil ? 16 : 4)
-                            .allowsHitTesting(false)
-                    }
-                    GrowingTextView(text: $text, isFocused: $focused, requestFocus: $requestFocus,
-                                    maxHeight: max(52, min(maxHeight, 104)), isSingleLine: !focused,
-                                    showsDocumentFormatting: false, selection: selection,
-                                    leadingInset: onOpenAttachments == nil ? 16 : 4, trailingInset: 0,
-                                    onFocus: onFocus, onUserEdit: voice.stop,
-                                    onPasteLink: allowsAttachments ? { attachedLink = $0 } : nil)
-                }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .trailing, spacing: 0) {
-                    if hasText && onExpand != nil {
-                        Button {
-                            voice.stop()
-                            onExpand?(focused)
-                        } label: {
-                            Icon("composer-corner-expand", glyphSize: Style.Icon.glyphSmall)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Style.Color.secondary)
-                        .accessibilityLabel("Expand composer")
-                    }
-                    HStack(spacing: 0) {
-                        micButton
-                        sendButton
-                    }
-                    .frame(height: hasText ? 44 : 52)
-                }
+                .animation(reduceMotion ? nil : Style.Animation.composerState, value: state.isVisible)
             }
-            .padding(.trailing, 4)
+            .padding(2)
             .background {
                 Color.clear.kebabGlass(in: RoundedRectangle(cornerRadius: Style.Layout.composerCapsuleRadius))
+            }
+            .anchorPreference(key: ComposerOptionsPreference.self, value: .bounds) { anchor in
+                guard showsOptions else { return nil }
+                return ComposerOptionsPresentation(anchor: anchor, offersRichText: true,
+                    select: selectOption, dismiss: { showsOptions = false })
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composer-capsule")
             .padding(.horizontal, Style.Spacing.x4)
             .padding(.bottom, focused ? Style.Spacing.x2 : 0)
-            .onDisappear { voice.stop() }
+            .modifier(ComposerAttachmentPicker(request: $attachmentRequest, importer: attachmentImport, onDismiss: resumeAfterPicker))
+            .onDisappear {
+                showsOptions = false
+                voice.stop()
+            }
+            .alert("Attachments", isPresented: Binding(
+                get: { attachmentNotice != nil },
+                set: { if !$0 { attachmentNotice = nil } }
+            )) {
+                Button("OK", role: .cancel) { resumeAfterPicker() }
+            } message: {
+                Text(attachmentNotice ?? "")
+            }
             .alert("Allow microphone access", isPresented: $voice.permissionDenied) {
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -366,8 +373,65 @@ struct ComposerView: View {
             }
             .alert("Dictation unavailable", isPresented: $voice.startFailed) {
                 Button("OK", role: .cancel) {}
+            } message: {
+                Text("Speech recognition isn’t available right now. Try again in a moment.")
             }
         }
+    }
+
+    private var plusButton: some View {
+        Button {
+            voice.stop()
+            showsOptions.toggle()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Style.Color.secondary)
+        .accessibilityLabel("Composer options")
+        .accessibilityValue(showsOptions ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("composer-options-toggle")
+    }
+
+    private var draftField: some View {
+        let leading: CGFloat = onOpenRichText == nil ? Style.Spacing.x4 : Style.Spacing.base
+        return ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder)
+                    .font(Style.Typography.composerPlaceholder())
+                    .foregroundStyle(Style.Color.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, leading)
+                    .padding(.top, 11)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            GrowingTextView(text: $text, isFocused: $focused, requestFocus: $requestFocus,
+                            maxHeight: max(44, min(maxHeight, terminalHeight)),
+                            showsDocumentFormatting: false, accessibilityLabel: placeholder, selection: selection,
+                            leadingInset: leading, trailingInset: Style.Spacing.base,
+                            onFocus: onFocus, onUserEdit: voice.stop,
+                            onPasteLink: stagesPastedLinks ? { attachedLink = $0 } : nil)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func selectOption(_ option: ComposerOption) {
+        showsOptions = false
+        if option == .richText {
+            onOpenRichText?(focused)
+        } else {
+            returnsFromPickerToKeyboard = focused
+            attachmentRequest = option
+        }
+    }
+
+    private func resumeAfterPicker() {
+        if returnsFromPickerToKeyboard { requestFocus = true }
+        returnsFromPickerToKeyboard = false
     }
 
     private var micButton: some View {
@@ -388,25 +452,25 @@ struct ComposerView: View {
         .accessibilityLabel(voice.isActive ? "Stop dictation" : "Start dictation")
     }
 
-    private var sendButton: some View {
+    private func sendButton(enabled: Bool) -> some View {
         Button(action: sendIfNeeded) {
             Circle()
-                .fill(canSend ? Style.Color.composerSend : Style.Color.secondary.opacity(0.2))
+                .fill(enabled ? Style.Color.composerSend : Style.Color.secondary.opacity(0.2))
                 .frame(width: Style.Layout.actionButtonSize, height: Style.Layout.actionButtonSize)
                 .overlay {
-                    Icon("arrow-up").foregroundStyle(canSend ? Style.Color.composerSendForeground : Style.Color.secondary)
+                    Icon("arrow-up").foregroundStyle(enabled ? Style.Color.composerSendForeground : Style.Color.secondary)
                 }
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(sendLabel)
-        .disabled(!canSend)
+        .disabled(!enabled)
     }
 
     func sendIfNeeded() {
         voice.stop()
-        guard canSend, onSent(text) else { return }
+        guard sendState.isEnabled, onSent(text) else { return }
         selection?.reset()
         text = ""
     }

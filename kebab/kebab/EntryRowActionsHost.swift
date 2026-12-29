@@ -86,6 +86,7 @@ private struct EntryActionsHost: ViewModifier {
     let openReminderSheet: (Entry) -> Void
     let onEntryMoved: (() -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
     @EnvironmentObject private var scopeCoordinator: FeedScopeCoordinator
     @EnvironmentObject private var noticeCenter: TransientNoticeCenter
     @EnvironmentObject private var recentActivityStore: RecentActivityStore
@@ -206,7 +207,7 @@ private struct EntryActionsHost: ViewModifier {
                             }
                         }
                     )
-                    .transition(.move(edge: .bottom))
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             .overlay {

@@ -6,6 +6,19 @@ import UIKit
 @Suite("Composer presentation")
 @MainActor
 struct ComposerPresentationTests {
+    @Test("The compact Send action follows draft readiness", arguments: [
+        (false, false, false, false, false),
+        (true, false, false, true, true),
+        (false, true, false, true, true),
+        (false, true, true, false, false),
+        (true, true, true, true, false)
+    ])
+    func sendVisibility(_ hasText: Bool, _ hasAttachment: Bool, _ isPreparing: Bool, _ visible: Bool, _ enabled: Bool) {
+        let state = ComposerSendState(hasText: hasText, hasAttachment: hasAttachment, isPreparing: isPreparing)
+        #expect(state.isVisible == visible)
+        #expect(state.isEnabled == enabled)
+    }
+
     @Test("Reflow preserves the selected text and interactive checklist state")
     func editorReflow() {
         let view = ComposerDocumentTextView()

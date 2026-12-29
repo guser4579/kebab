@@ -3,8 +3,145 @@
 //  kebab
 //
 
+import PhotosUI
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
+
+/// The compact and full-screen composers import into the same durable draft.
+@MainActor
+struct ComposerAttachmentImport {
+    let photos: ComposerPhotoDraft
+    let files: ComposerFileStager
+    let selection: ComposerSelection?
+    var retained: [EntryAttachment] = []
+    let onNotice: (String) -> Void
+
+    private var availablePhotos: Int {
+        ComposerPhotoDraft.limit - photos.slots.count - retained.filter { $0.attachmentType == .image }.count
+    }
+
+    private var availableFiles: Int {
+        FileLimits.maxFiles - files.files.count - retained.filter { $0.attachmentType == .file }.count
+    }
+
+    var selectionLimit: Int { max(1, max(0, availablePhotos) + max(0, availableFiles)) }
+
+    func addImages(_ images: [UIImage]) {
+        for image in images { addPhoto { await PendingImage.staged(fromImage: image) } }
+    }
+
+    func importPhotos(_ items: [PhotosPickerItem]) {
+        for item in items {
+            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                addFile { files.add(pickedVideo: item) }
+            } else {
+                addPhoto {
+                    guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
+                    return await PendingImage.staged(fromData: data)
+                }
+            }
+        }
+    }
+
+    func importFiles(_ urls: [URL]) {
+        for url in urls {
+            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+                addPhoto {
+                    let data = await Task.detached(priority: .userInitiated) {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        return try? Data(contentsOf: url, options: .mappedIfSafe)
+                    }.value
+                    guard let data else { return nil }
+                    return await PendingImage.staged(fromData: data)
+                }
+            } else {
+                addFile { files.add(importedFile: url) }
+            }
+        }
+    }
+
+    private func addPhoto(_ prepare: @escaping @MainActor () async -> PendingImage?) {
+        guard availablePhotos > 0 else { onNotice("You can attach up to four photos."); return }
+        let count = photos.slots.count
+        photos.add(prepare)
+        if photos.slots.count > count { selection?.recordAttachment(photos.slots.last?.id) }
+    }
+
+    private func addFile(_ stage: () -> Void) {
+        guard availableFiles > 0 else { onNotice("You can attach up to four files."); return }
+        let count = files.files.count
+        stage()
+        if files.files.count > count { selection?.recordAttachment(files.files.last?.id) }
+    }
+}
+
+/// Owns only the system picker presentations. The host keeps its editor,
+/// keyboard handoff and attachments independent of those presentations.
+struct ComposerAttachmentPicker: ViewModifier {
+    @Binding var request: ComposerOption?
+    let importer: ComposerAttachmentImport
+    var onDismiss: () -> Void = {}
+
+    @State private var showsPhotos = false
+    @State private var showsFiles = false
+    @State private var showsCamera = false
+    @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var pickerGeneration: UUID?
+
+    private var isPresenting: Bool { showsPhotos || showsFiles || showsCamera }
+    private var isCurrentDraft: Bool { pickerGeneration == importer.photos.generation }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: request) { _, option in
+                guard let option else { return }
+                request = nil
+                open(option)
+            }
+            .onChange(of: isPresenting) { wasPresenting, isPresenting in
+                if wasPresenting && !isPresenting && isCurrentDraft { onDismiss() }
+            }
+            .photosPicker(isPresented: $showsPhotos, selection: $photoSelection,
+                          maxSelectionCount: importer.selectionLimit, selectionBehavior: .ordered,
+                          matching: .any(of: [.images, .videos]))
+            .onChange(of: photoSelection) { _, items in
+                guard !items.isEmpty else { return }
+                photoSelection = []
+                if isCurrentDraft { importer.importPhotos(items) }
+            }
+            .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                guard isCurrentDraft else { return }
+                switch result {
+                case .success(let urls): importer.importFiles(urls)
+                case .failure(let error):
+                    if (error as? CocoaError)?.code != .userCancelled {
+                        importer.onNotice("Couldn’t open the selected files.")
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $showsCamera) {
+                CameraPicker { image in
+                    if isCurrentDraft { importer.addImages([image]) }
+                }
+                .ignoresSafeArea()
+            }
+    }
+
+    private func open(_ option: ComposerOption) {
+        guard !isPresenting else { return }
+        pickerGeneration = importer.photos.generation
+        switch option {
+        case .photos: showsPhotos = true
+        case .files: showsFiles = true
+        case .camera:
+            if UIImagePickerController.isSourceTypeAvailable(.camera) { showsCamera = true }
+            else { importer.onNotice("Camera is unavailable on this device.") }
+        case .richText: break
+        }
+    }
+}
 
 /// An image staged in the composer, not yet uploaded. Uploads happen on send.
 ///

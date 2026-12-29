@@ -1,3 +1,42 @@
+# Composer and rich text in build 108
+
+Branch `codex/composer-108` starts at `caa865f17182dad54a8fa16133b58a89d6c7da76`.
+
+## Compact capture
+
+The entry and reply composers use the same bottom-aligned Plus, dictation,
+and Send layout. Send enters when there is text or a ready attachment and
+goes away when the draft is empty. The text view grows upward and then
+scrolls internally at its viewport limit. Keyboard focus and text selection
+do not change Send availability.
+
+Plus opens the existing over-composer menu in Rich text, Files, Photos,
+Camera order. The attachment choices open system pickers directly and stage
+the results in the same draft. Rich text opens Kebab’s existing full-screen
+editor. The compact view has a text-only editing surface.
+
+## Full-screen editing
+
+The formatting controls live in a horizontal Liquid Glass capsule. Lists,
+checklists, bold, and italic have direct controls. Strikethrough, indent,
+and outdent are available by scrolling. The full-screen Plus menu has
+Files, Photos, and Camera. New entries file to the active collection
+scope, and the editor has no collection picker.
+
+New entries, comments, nested replies, and three-dot edits use the same
+structured editor. Keyboard handoff waits for the editor’s native text
+view to attach. The composer preserves draft state and selection across
+presentations. Existing checklists and media continue to use the durable
+outbox and the build 107 hosted contract. No database migration was
+needed for build 108.
+
+## Verification and release
+
+Evidence is in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-108-Evidence.yQIRdO`.
+
+---
+
 # Composer and rich text in build 107
 
 Branch `codex/composer-107` starts at `7ee0d4564cc87c932e02d90eebb4887a71e01ad3`.

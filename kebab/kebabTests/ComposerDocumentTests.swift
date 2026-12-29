@@ -103,13 +103,5 @@ struct ComposerDocumentTests {
         #expect(ComposerReplyDraft.read(key: key, defaults: defaults).isEmpty)
     }
 
-    @Test("An override can file a draft or explicitly leave it unfiled")
-    func collectionChoice() {
-        let scope = UUID()
-        let sub = UUID()
-        #expect(ComposerCollectionChoice.currentScope.target(current: scope) == scope)
-        #expect(ComposerCollectionChoice.unfiled.target(current: scope) == nil)
-        #expect(ComposerCollectionChoice(stored: ComposerCollectionChoice.collection(sub).stored)
-            .target(current: scope) == sub)
-    }
+
 }

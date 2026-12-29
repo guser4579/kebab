@@ -8,6 +8,7 @@ final class ComposerDocumentTextView: UITextView {
     var onPasteLink: ((URL) -> Void)?
     var onToggleCheckbox: ((Int) -> Void)?
     var onMetricsChange: (() -> Void)?
+    var onWindowAttached: (() -> Void)?
     private var gutterViews: [Int: UIView] = [:]
     private var listLines: [Int: (offset: Int, level: Int, kind: Markup.ListKind, text: String)] = [:]
     private var layingOutGutter = false
@@ -26,6 +27,11 @@ final class ComposerDocumentTextView: UITextView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { onWindowAttached?() }
     }
 
     static let listMarkerWidth: CGFloat = 32

@@ -9,6 +9,13 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 108
+
+The entry and reply composers use the same bottom-anchored capture
+layout, four-option menu, and full-screen formatting capsule. The
+existing hosted attachment and checklist contracts passed the
+three-account regression. [Composer release evidence](COMPOSER-STATUS.md).
+
 ## Client 107
 
 The shared full-screen composer adds attachment-capable replies and
