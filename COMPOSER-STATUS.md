@@ -32,7 +32,36 @@ needed for build 108.
 
 ## Verification and release
 
-Evidence is in
+The archive source passed all 294 Debug and 293 Release tests. The iPhone 17
+and iPhone SE simulator runs covered empty and focused-empty capture,
+selection, Send appearance and removal, wrapped and pasted text, scrolling
+at the height limit, bottom action alignment, and the options menu at the
+height limit. Native checks also covered keyboard handoff, the horizontal
+formatting capsule, checklist state and continuation, attachment-only
+recovery, native Files, Photos and Camera presentation, comment photo
+staging, canceling and saving an edit, and offline relaunch. The focused
+thread regression and Reduce Motion smoke test passed. Visual QA covered
+light and dark appearances and Accessibility Extra Large.
+
+The hosted three-account regression passed for signed reply media,
+authorization, Activity Center, Realtime, duplicate receipts, revision
+conflicts, removal and tombstones. The three synthetic accounts were
+cleaned up. Simulator accessibility checks covered labels, control order
+and focus handoff. Spoken VoiceOver, physical camera capture, and a
+physical TestFlight installation remain outside the verified coverage.
+
+Xcode signed Release source `a9bb2ade5518f62c6591ce4846c5d617c6e493fc`
+for `com.sean.kebab` version `1.0 (108)` using Apple Distribution team
+`CPAS7LJ7Q5`. The local signed export SHA-256 is
+`74432e3de6aa3240bbae5ed3d8dc7c26aec34036e1bbf5564cb3d474a470c573`.
+Apple accepted the upload at 02:24:29 UTC on December 29, 2026.
+[Build 1.0 (108)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/3f905e3a-0ccd-468b-a57b-a30eeba9fe9d)
+shows **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received it automatically. The external group received it through
+TestFlight Beta App Review with What to Test notes saved.
+
+The archive, signed export, simulator screenshots, hosted results, and
+App Store Connect proof are in
 `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-108-Evidence.yQIRdO`.
 
 ---

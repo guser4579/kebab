@@ -14,7 +14,8 @@ threaded collaboration, per-user hide and leave, and deletion tombstones.
 The entry and reply composers use the same bottom-anchored capture
 layout, four-option menu, and full-screen formatting capsule. The
 existing hosted attachment and checklist contracts passed the
-three-account regression. [Composer release evidence](COMPOSER-STATUS.md).
+three-account regression. TestFlight marks `1.0 (108)` as **Testing** in
+both beta groups. [Composer release evidence](COMPOSER-STATUS.md).
 
 ## Client 107
 

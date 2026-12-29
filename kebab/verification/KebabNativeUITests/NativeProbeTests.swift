@@ -1157,13 +1157,22 @@ final class NativeProbeTests: XCTestCase {
         let camera = app.buttons["composer-option-camera"]
         XCTAssertTrue(camera.waitForExistence(timeout: 6))
         tap(camera)
-        // The simulator has no physical camera. A device presents the native
-        // camera here, while this fixture checks the unavailable-source path.
         let notice = app.alerts["Attachments"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 6))
-        XCTAssertTrue(notice.staticTexts["Camera is unavailable on this device."].exists)
-        XCTAssertFalse(app.textViews["full-screen-text-editor"].exists)
-        tap(notice.buttons["OK"])
+        let dismiss = app.buttons["DismissImagePickerButton"].firstMatch
+        // Simulator runtimes can expose Apple's camera picker without a
+        // physical source. Exercise dismissal, or the fallback if unavailable.
+        if dismiss.waitForExistence(timeout: 6) {
+            XCTAssertTrue(app.buttons["Take Picture"].exists)
+            XCTAssertFalse(app.textViews["full-screen-text-editor"].exists)
+            capture("108-native-camera")
+            tap(dismiss)
+            XCTAssertTrue(dismiss.waitForNonExistence(timeout: 6))
+        } else {
+            XCTAssertTrue(notice.exists, app.debugDescription)
+            XCTAssertTrue(notice.staticTexts["Camera is unavailable on this device."].exists)
+            tap(notice.buttons["OK"])
+        }
+        XCTAssertTrue(app.textViews["composer-editor"].firstMatch.exists)
     }
 
     func testClient108CompactGrowthAndSendVisibility() throws {
@@ -1224,6 +1233,7 @@ final class NativeProbeTests: XCTestCase {
         draft.swipeDown()
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("108-compact-scrolled-at-cap")
+        checkMenu("108-options-at-terminal-height")
 
         draft.typeKey("a", modifierFlags: .command)
         XCTAssertTrue(send.exists)
