@@ -31,7 +31,7 @@ struct ReminderSheetView: View {
         case time
     }
 
-    @State private var step: ReminderFlowStep = .choosing
+    @State private var step: ReminderFlowStep
     @State private var mode: ReminderMode
     @State private var fireAt: Date
     /// A Random reminder's instant, carried untouched through the flow.
@@ -57,6 +57,7 @@ struct ReminderSheetView: View {
     init(
         entry: Entry,
         existing: EntryReminder?,
+        start: ReminderSheetStart = .choices,
         authorization: ReminderAuthorization,
         onSet: @escaping (ReminderMode, Date, String?) async -> ReminderSaveOutcome,
         onRemove: @escaping () -> Void,
@@ -68,6 +69,7 @@ struct ReminderSheetView: View {
         self.onSet = onSet
         self.onRemove = onRemove
         self.onDismiss = onDismiss
+        _step = State(initialValue: start.initialStep(existingMode: existing?.mode))
         _mode = State(initialValue: existing?.mode ?? .scheduled)
         _fireAt = State(initialValue: existing?.fireAt ?? ReminderSchedule.tomorrowMorning(from: Date()))
         _randomFireAt = State(initialValue: existing?.mode == .random ? existing?.fireAt : nil)

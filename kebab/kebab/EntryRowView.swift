@@ -112,7 +112,7 @@ struct EntryRowView: View {
                 .simultaneousGesture(TapGesture().onEnded { onResultActivated?() })
             }
 
-            EntryProfileRail(entry: entry) { bodyLeadingInset in
+            EntryProfileRail(entry: entry) { insets in
                 headerRow
                     // zIndex(1) ensures the header's extended tap area sits above the card
                     // in hit-testing order when a link-only entry has no text buffer below it.
@@ -139,7 +139,7 @@ struct EntryRowView: View {
                     }
                 }
 
-                EntryMediaStack(entry: entry, bodyLeadingInset: bodyLeadingInset)
+                EntryMediaStack(entry: entry, insets: insets)
 
                 if let link = entry.linkAttachment, !entry.isContentHidden {
                     SourceCardView(attachment: link, footerOnlyOpensLink: true)
@@ -220,8 +220,7 @@ struct EntryRowView: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 onMoreTapped?()
             } label: {
-                Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                    .foregroundColor(Style.Color.secondary)
+                EntryMoreGlyph()
             }
             // Expand the hit-test region by 10 pt in each direction without touching layout:
             // .padding(10) enlarges the frame that contentShape registers against, then

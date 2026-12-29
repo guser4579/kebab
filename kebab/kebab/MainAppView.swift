@@ -140,7 +140,7 @@ struct MainAppView: View {
     @StateObject private var reminderStore: ReminderStore
     /// Entry whose reminder sheet is open (two-phase, same as the entry
     /// action sheet: `entry` mounts the overlay, `visible` animates it).
-    @State private var reminderSheetEntry: Entry?
+    @State private var reminderSheetRequest: EntryReminderRequest?
     @State private var isReminderSheetVisible = false
     /// Reminder notification tap: the entry to push, resolved locally when
     /// possible and fetched only as a last resort.
@@ -415,15 +415,12 @@ struct MainAppView: View {
 
     // MARK: - Reminders
 
-    /// One entry point for every reminder surface (quick action, three-dot
-    /// menu, the affordance on a row): an existing reminder opens as itself,
-    /// anything else starts the shortcut list.
-    private func openReminderSheet(for entry: Entry) {
+    private func openReminderSheet(for entry: Entry, start: ReminderSheetStart = .choices) {
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
-        reminderSheetEntry = entry
+        reminderSheetRequest = EntryReminderRequest(entry: entry, start: start)
         withAnimation(.easeOut(duration: 0.25)) {
             isReminderSheetVisible = true
         }
@@ -753,7 +750,7 @@ struct MainAppView: View {
                                 },
                                 onReminderTapped: { entry in
                                     dismissPostCapture()
-                                    openReminderSheet(for: entry)
+                                    openReminderSheet(for: entry, start: .editCurrent)
                                 },
                                 reminderStore: reminderStore
                             )
@@ -1238,7 +1235,7 @@ struct MainAppView: View {
                     .transition(.move(edge: .bottom))
                 }
             }
-            .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)
+            .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
             .entryShareHost(feedViewModel: feedViewModel)
             // A reminder that came due while the user was elsewhere in Kebab:
             // its own quiet banner, never the system one over the app.

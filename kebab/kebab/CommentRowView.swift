@@ -47,7 +47,7 @@ struct CommentRowView: View {
                     }
                 }
 
-                EntryProfileRail(entry: comment, inThread: inHistory) { bodyLeadingInset in
+                EntryProfileRail(entry: comment, inThread: inHistory) { insets in
                     headerRow
 
                     Color.clear
@@ -55,7 +55,7 @@ struct CommentRowView: View {
 
                     contentText
                     if !comment.isContentHidden && !comment.isTombstone {
-                        EntryMediaStack(entry: comment, bodyLeadingInset: bodyLeadingInset,
+                        EntryMediaStack(entry: comment, insets: insets,
                                         spacing: Style.Spacing.x2, bodyToFilesSpacing: 0)
                         if let link = comment.linkAttachment {
                             SourceCardView(attachment: link)
@@ -90,8 +90,7 @@ struct CommentRowView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     onMoreTapped?()
                 } label: {
-                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.secondary)
+                    EntryMoreGlyph()
                 }
                 .accessibilityLabel("More comment actions")
                 .padding(10)

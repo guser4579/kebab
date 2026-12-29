@@ -524,6 +524,15 @@ struct ReminderTests {
         #expect(ReminderFlowStep.confirmation(for: .random) == .randomConfirmation)
     }
 
+    @Test("Active metadata opens the saved mode directly and other launchers keep their choices")
+    func reminderSheetStartMatchesSource() {
+        #expect(ReminderSheetStart.editCurrent.initialStep(existingMode: .scheduled) == .timing)
+        #expect(ReminderSheetStart.editCurrent.initialStep(existingMode: .random) == .randomConfirmation)
+        #expect(ReminderSheetStart.editCurrent.initialStep(existingMode: nil) == .choosing)
+        #expect(ReminderSheetStart.choices.initialStep(existingMode: .scheduled) == .choosing)
+        #expect(ReminderSheetStart.choices.initialStep(existingMode: .random) == .choosing)
+    }
+
     // MARK: - Creating
 
     @Test

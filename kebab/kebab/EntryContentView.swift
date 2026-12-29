@@ -48,7 +48,7 @@ struct EntryContentView: View {
     }
 
     var body: some View {
-        EntryProfileRail(entry: entry, inThread: inHistory) { bodyLeadingInset in
+        EntryProfileRail(entry: entry, inThread: inHistory) { insets in
             headerRow
 
             Color.clear
@@ -70,7 +70,7 @@ struct EntryContentView: View {
                 }
             }
 
-            EntryMediaStack(entry: entry, bodyLeadingInset: bodyLeadingInset)
+            EntryMediaStack(entry: entry, insets: insets)
 
             if let link = entry.linkAttachment, !entry.isContentHidden {
                 SourceCardView(attachment: link)
@@ -110,8 +110,7 @@ struct EntryContentView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     onMoreTapped?()
                 } label: {
-                    Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundColor(Style.Color.secondary)
+                    EntryMoreGlyph()
                 }
             }
         }

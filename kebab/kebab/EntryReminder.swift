@@ -341,7 +341,16 @@ nonisolated enum ReminderSchedule {
     }
 }
 
-/// Both creation and editing start with the choices in the reminder sheet.
+nonisolated enum ReminderSheetStart {
+    case choices
+    case editCurrent
+
+    func initialStep(existingMode: ReminderMode?) -> ReminderFlowStep {
+        guard self == .editCurrent, let existingMode else { return .choosing }
+        return .confirmation(for: existingMode)
+    }
+}
+
 nonisolated enum ReminderFlowStep: Equatable, Sendable {
     case choosing
     case timing

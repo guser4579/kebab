@@ -43,8 +43,8 @@ extension View {
     /// The reminder sheet: same contextual-sheet chrome as the entry actions.
     /// Deliberately NOT ignoring the keyboard region — the optional note field
     /// needs the sheet to lift.
-    func entryReminderHost(entry: Binding<Entry?>, isVisible: Binding<Bool>) -> some View {
-        modifier(EntryReminderHost(entry: entry, isVisible: isVisible))
+    func entryReminderHost(request: Binding<EntryReminderRequest?>, isVisible: Binding<Bool>) -> some View {
+        modifier(EntryReminderHost(request: request, isVisible: isVisible))
     }
 
     /// Retry / Discard for a pending entry the server permanently rejected.
@@ -278,9 +278,15 @@ private struct EntryActionsHost: ViewModifier {
 
 // MARK: - Reminder sheet
 
+struct EntryReminderRequest {
+    let id = UUID()
+    let entry: Entry
+    let start: ReminderSheetStart
+}
+
 private struct EntryReminderHost: ViewModifier {
 
-    @Binding var entry: Entry?
+    @Binding var request: EntryReminderRequest?
     @Binding var isVisible: Bool
 
     @EnvironmentObject private var reminderStore: ReminderStore
@@ -288,11 +294,13 @@ private struct EntryReminderHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                EntryPartialSheetOverlay(presented: entry != nil, visible: isVisible, dismiss: dismiss) {
-                    if let entry {
+                EntryPartialSheetOverlay(presented: request != nil, visible: isVisible, dismiss: dismiss) {
+                    if let request {
+                        let entry = request.entry
                         ReminderSheetView(
                             entry: entry,
                             existing: reminderStore.activeReminder(for: entry.id),
+                            start: request.start,
                             authorization: reminderStore.authorization,
                             onSet: { mode, fireAt, note in
                                 await reminderStore.save(entry: entry, mode: mode, fireAt: fireAt, note: note)
@@ -300,17 +308,21 @@ private struct EntryReminderHost: ViewModifier {
                             onRemove: { Task { await reminderStore.removeReminder(entryId: entry.id) } },
                             onDismiss: dismiss
                         )
+                        .id(request.id)
                     }
                 }
             }
     }
 
     private func dismiss() {
+        let dismissedID = request?.id
         withAnimation(.easeOut(duration: 0.25)) {
             isVisible = false
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            entry = nil
+            if request?.id == dismissedID {
+                request = nil
+            }
         }
     }
 }

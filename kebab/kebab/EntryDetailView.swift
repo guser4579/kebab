@@ -79,7 +79,7 @@ struct EntryDetailView: View {
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
     @State private var isReminderSheetVisible = false
-    @State private var isReminderSheetPresented = false
+    @State private var reminderSheetRequest: EntryReminderRequest?
 
     init(
         entry: Entry,
@@ -355,21 +355,7 @@ struct EntryDetailView: View {
                     .transition(.move(edge: .bottom))
                 }
             }
-            .overlay(alignment: .bottom) {
-                EntryPartialSheetOverlay(presented: isReminderSheetPresented, visible: isReminderSheetVisible,
-                                         dismiss: dismissReminderSheet) {
-                    ReminderSheetView(
-                        entry: displayedRootEntry,
-                        existing: reminderStore.activeReminder(for: displayedRootEntry.id),
-                        authorization: reminderStore.authorization,
-                        onSet: { mode, fireAt, note in
-                            await reminderStore.save(entry: displayedRootEntry, mode: mode, fireAt: fireAt, note: note)
-                        },
-                        onRemove: { Task { await reminderStore.removeReminder(entryId: displayedRootEntry.id) } },
-                        onDismiss: dismissReminderSheet
-                    )
-                }
-            }
+            .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
             .entryShareHost(feedViewModel: feedViewModel)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
@@ -476,23 +462,14 @@ struct EntryDetailView: View {
         }
     }
 
-    private func openReminderSheet() {
+    private func openReminderSheet(start: ReminderSheetStart = .choices) {
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
-        isReminderSheetPresented = true
+        reminderSheetRequest = EntryReminderRequest(entry: displayedRootEntry, start: start)
         withAnimation(.easeOut(duration: 0.25)) {
             isReminderSheetVisible = true
-        }
-    }
-
-    private func dismissReminderSheet() {
-        withAnimation(.easeOut(duration: 0.25)) {
-            isReminderSheetVisible = false
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            isReminderSheetPresented = false
         }
     }
 
@@ -620,7 +597,7 @@ struct EntryDetailView: View {
             showResurface: onRemoveFromCollection == nil,
             reminder: reminderStore.reminder(for: displayedRootEntry.id),
             remindersCanDeliver: reminderStore.authorization.canDeliver,
-            onReminderTapped: { openReminderSheet() },
+            onReminderTapped: { openReminderSheet(start: .editCurrent) },
             onMoreTapped: {
                 activeEntryMenuEntry = displayedRootEntry
                 withAnimation(.easeOut(duration: 0.25)) {

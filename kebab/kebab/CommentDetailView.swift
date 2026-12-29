@@ -62,7 +62,7 @@ struct CommentDetailView: View {
     @State private var threadEntries: [Entry] = []
     @State private var threadData: ThreadData?
     @State private var contextRoot: Entry?
-    @State private var reminderSheetEntry: Entry?
+    @State private var reminderSheetRequest: EntryReminderRequest?
     @State private var isReminderSheetVisible = false
     @State private var resolvedMissingRoot = false
     @State private var focusTop: CGFloat?
@@ -191,7 +191,7 @@ struct CommentDetailView: View {
                 .hiddenBehindFullScreen(fullScreenEditEntry != nil || isReplyEditorOpen)
             }
             .composerOptionsHost()
-            .accessibilityHidden(isReplyEditorOpen || activeEntryMenuEntry != nil || fullScreenEditEntry != nil || reminderSheetEntry != nil)
+            .accessibilityHidden(isReplyEditorOpen || activeEntryMenuEntry != nil || fullScreenEditEntry != nil || reminderSheetRequest != nil)
             .task(id: feedViewModel.currentUserId) {
                 replyEditor.configure(owner: feedViewModel.currentUserId) { noticeCenter.show($0) }
             }
@@ -310,7 +310,7 @@ struct CommentDetailView: View {
                     .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
-            .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)
+            .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
             .background(Style.Color.background)
             .ignoresSafeArea(edges: .top)
         }
@@ -511,7 +511,7 @@ struct CommentDetailView: View {
                 remindersCanDeliver: reminderStore.authorization.canDeliver,
                 onReminderTapped: {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    reminderSheetEntry = root
+                    reminderSheetRequest = EntryReminderRequest(entry: root, start: .editCurrent)
                     withAnimation(.easeOut(duration: 0.25)) { isReminderSheetVisible = true }
                 },
                 sharingViewModel: feedViewModel,

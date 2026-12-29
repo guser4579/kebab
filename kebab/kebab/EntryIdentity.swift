@@ -94,9 +94,9 @@ struct EntryProfileRail<Content: View>: View {
     private let identity: ResolvedEntryIdentity
     private let threadNode: UUID?
     private var dimensions = ProfileRailDimensions()
-    @ViewBuilder let content: (CGFloat) -> Content
+    @ViewBuilder let content: (EntryCardInsets) -> Content
 
-    init(entry: Entry, inThread: Bool = false, @ViewBuilder content: @escaping (CGFloat) -> Content) {
+    init(entry: Entry, inThread: Bool = false, @ViewBuilder content: @escaping (EntryCardInsets) -> Content) {
         identity = ResolvedEntryIdentity(entry: entry)
         threadNode = inThread ? entry.id : nil
         self.content = content
@@ -104,6 +104,7 @@ struct EntryProfileRail<Content: View>: View {
 
     var body: some View {
         let people = identity.value
+        let insets = EntryCardInsets(bodyLeading: dimensions.bodyLeadingInset)
         VStack(alignment: .leading, spacing: Style.Spacing.x2) {
             if let sharer = people?.sharer {
                 ProfileRail(person: sharer, alignment: .center) {
@@ -116,13 +117,13 @@ struct EntryProfileRail<Content: View>: View {
                 .accessibilityHidden(true)
             }
 
-            EntryBodyLayout(bodyLeadingInset: dimensions.bodyLeadingInset) {
+            EntryBodyLayout(insets: insets) {
                 IdentityAvatar(person: people?.author, diameter: dimensions.avatarDiameter)
                     .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
                         guard let threadNode else { return [:] }
                         return [threadNode: anchor]
                     }
-                content(dimensions.bodyLeadingInset)
+                content(insets)
             }
         }
     }
@@ -137,6 +138,29 @@ private struct ProfileRailDimensions: DynamicProperty {
     }
 }
 
+struct EntryCardInsets {
+    let bodyLeading: CGFloat
+    let bodyTrailing = Style.Layout.entryContentPadding
+
+    // Use the same optical column in ancestor rows where the action is hidden.
+    var galleryTrailing: CGFloat { bodyTrailing + EntryMoreGlyph.opticalTrailingInset }
+}
+
+struct EntryMoreGlyph: View {
+    private static let glyphSize = Style.Icon.glyphSmall
+    private static let gridSize = Style.Icon.grid
+
+    static var opticalTrailingInset: CGFloat {
+        // ellipsis.svg paints through x=21 in a 24-unit viewBox.
+        (gridSize - glyphSize) / 2 + glyphSize * (3.0 / 24.0)
+    }
+
+    var body: some View {
+        Icon("ellipsis", glyphSize: Self.glyphSize, gridSize: Self.gridSize)
+            .foregroundColor(Style.Color.secondary)
+    }
+}
+
 /// Measures the avatar and column once per row. Photos are given the row's
 /// width directly, including the width occupied by the avatar and side insets.
 struct EntryFullWidthMedia: LayoutValueKey {
@@ -144,13 +168,12 @@ struct EntryFullWidthMedia: LayoutValueKey {
 }
 
 private struct EntryBodyLayout: Layout {
-    let bodyLeadingInset: CGFloat
-    private let inset = Style.Layout.entryContentPadding
+    let insets: EntryCardInsets
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let avatar = subviews[0].sizeThatFits(.unspecified)
         let rows = subviews.dropFirst()
-        let width = proposal.width ?? (bodyLeadingInset + inset + (rows.map {
+        let width = proposal.width ?? (insets.bodyLeading + insets.bodyTrailing + (rows.map {
             $0.sizeThatFits(.unspecified).width
         }.max() ?? 0))
         let height = rows.reduce(CGFloat.zero) { height, row in
@@ -161,19 +184,19 @@ private struct EntryBodyLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let avatar = subviews[0].sizeThatFits(.unspecified)
-        subviews[0].place(at: CGPoint(x: bounds.minX + inset, y: bounds.minY),
+        subviews[0].place(at: CGPoint(x: bounds.minX + insets.bodyTrailing, y: bounds.minY),
                           anchor: .topLeading, proposal: ProposedViewSize(avatar))
         var y = bounds.minY
         for row in subviews.dropFirst() {
             let proposed = rowProposal(row, width: bounds.width)
-            let x = row[EntryFullWidthMedia.self] ? bounds.minX : bounds.minX + bodyLeadingInset
+            let x = row[EntryFullWidthMedia.self] ? bounds.minX : bounds.minX + insets.bodyLeading
             row.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: proposed)
             y += row.sizeThatFits(proposed).height
         }
     }
 
     private func rowProposal(_ row: LayoutSubview, width: CGFloat) -> ProposedViewSize {
-        ProposedViewSize(width: row[EntryFullWidthMedia.self] ? width : max(0, width - bodyLeadingInset - inset),
+        ProposedViewSize(width: row[EntryFullWidthMedia.self] ? width : max(0, width - insets.bodyLeading - insets.bodyTrailing),
                          height: nil)
     }
 }

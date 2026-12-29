@@ -612,10 +612,9 @@ final class NativeProbeTests: XCTestCase {
         if reminder.label.contains("Reminders off") {
             tap(reminder)
             let edit = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Edit current reminder")).firstMatch
-            XCTAssertTrue(edit.waitForExistence(timeout: 5))
-            tap(edit)
             let next = app.buttons["Next"]
             XCTAssertTrue(next.waitForExistence(timeout: 5))
+            XCTAssertFalse(edit.exists)
             tap(next)
             let set = app.buttons["Set reminder"]
             XCTAssertTrue(set.waitForExistence(timeout: 5))
@@ -669,15 +668,15 @@ final class NativeProbeTests: XCTestCase {
         }
         tap(reminder)
         let edit = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Edit current reminder")).firstMatch
-        XCTAssertTrue(edit.waitForExistence(timeout: 8))
+        let next = app.buttons["Next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        XCTAssertFalse(edit.exists)
         assertNoSheetBack()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
-        XCTAssertTrue(edit.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(next.waitForNonExistence(timeout: 8))
         tap(reminder)
-        XCTAssertTrue(edit.waitForExistence(timeout: 8))
-        tap(edit)
-        let next = app.buttons["Next"]
         XCTAssertTrue(next.waitForExistence(timeout: 6))
+        XCTAssertFalse(edit.exists)
         assertNoSheetBack()
         tap(next)
         let set = app.buttons["Set reminder"]
@@ -1563,6 +1562,13 @@ final class NativeProbeTests: XCTestCase {
         return tile
     }
 
+    private func moreAction(above body: XCUIElement) -> XCUIElement? {
+        let bodyTop = body.frame.minY
+        return app.buttons.matching(NSPredicate(format: "label IN %@", ["ellipsis", "More comment actions"]))
+            .allElementsBoundByIndex.filter { !$0.frame.isEmpty && $0.frame.midY < bodyTop }
+            .max { $0.frame.midY < $1.frame.midY }
+    }
+
     private func assertScrollingGallery(alignedTo body: XCUIElement, below lastLine: XCUIElement? = nil,
                                         count: Int, screenshot: String) throws -> XCUIElement {
         let galleries = app.scrollViews.matching(identifier: "posted-image-gallery")
@@ -1594,8 +1600,15 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertLessThanOrEqual(first.frame.minX, app.frame.minX + 2)
         XCTAssertGreaterThan(first.frame.maxX, app.frame.minX + 44)
         capture(screenshot + "-leading")
-        for _ in 0..<3 where last.frame.maxX > app.frame.maxX + 2 { gallery.swipeLeft() }
-        XCTAssertEqual(last.frame.maxX, app.frame.maxX, accuracy: 2)
+        // The outer dot's ink ends 6 pt past the glyph center, inside the
+        // expanded hit region. Measure the owning row's actual action frame.
+        let action = try XCTUnwrap(moreAction(above: body))
+        let opticalEdge = action.frame.midX + 6
+        XCTAssertEqual(app.frame.maxX - opticalEdge, 22, accuracy: 2)
+        gallery.swipeLeft()
+        for _ in 0..<2 where last.frame.maxX > opticalEdge + 2 { gallery.swipeLeft() }
+        XCTAssertEqual(last.frame.maxX, opticalEdge, accuracy: 2)
+        XCTAssertGreaterThan(app.frame.maxX - last.frame.maxX, 0)
         capture(screenshot + "-trailing")
         return gallery
     }
@@ -1678,14 +1691,14 @@ final class NativeProbeTests: XCTestCase {
         tap(send)
         let titleRow = app.staticTexts[String(title)]
         XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
-        _ = try assertScrollingGallery(alignedTo: titleRow, count: 3, screenshot: "111-feed-gallery")
+        _ = try assertScrollingGallery(alignedTo: titleRow, count: 3, screenshot: "112-feed-gallery")
         try setVisual103("network/up", port: 55564)
         app.terminate()
         app.launch()
         XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
         tap(titleRow)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
-        let gallery = try assertScrollingGallery(alignedTo: titleRow, count: 3, screenshot: "111-entry-detail-gallery")
+        let gallery = try assertScrollingGallery(alignedTo: titleRow, count: 3, screenshot: "112-entry-detail-gallery")
         tap(gallery.buttons["posted-image-2"])
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.pageIndicators.firstMatch.exists)
@@ -1700,7 +1713,7 @@ final class NativeProbeTests: XCTestCase {
         scrollToBody(checklist)
         XCTAssertGreaterThan(title.frame.minX, app.frame.minX + 16)
         let gallery = try assertScrollingGallery(alignedTo: title, below: checklist, count: 3,
-                                                 screenshot: "111-shared-large-text-gallery")
+                                                 screenshot: "112-shared-large-text-gallery")
         tap(gallery.buttons["posted-image-2"])
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
         capture("111-shared-large-text-pager")
@@ -1768,61 +1781,184 @@ final class NativeProbeTests: XCTestCase {
         tap(draft)
         draft.typeText(String(comment))
         tap(compactPlus)
-        selectComposerPhoto()
-        assertPhotoPreviews(1)
-        capture("110-comment-draft")
+        selectComposerPhoto(count: 2)
+        assertPhotoPreviews(2)
+        capture("112-comment-draft")
         tap(app.buttons["Send comment"])
         let commentText = app.staticTexts[String(comment)]
         XCTAssertTrue(commentText.waitForExistence(timeout: 12))
         XCTAssertTrue(commentAction("Open comment").waitForExistence(timeout: 15))
-        _ = try assertSinglePhoto(alignedTo: commentText, screenshot: "111-comment-single-photo")
+        _ = try assertScrollingGallery(alignedTo: commentText, count: 2, screenshot: "112-comment-gallery")
         tap(commentText)
         XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 6))
-        _ = try assertSinglePhoto(alignedTo: commentText, screenshot: "111-focused-single-photo")
+        _ = try assertScrollingGallery(alignedTo: commentText, count: 2, screenshot: "112-focused-comment-gallery")
 
         openRichText()
         XCTAssertTrue(app.staticTexts["Reply"].exists)
         let reply = "Photo reply " + UUID().uuidString.prefix(6)
         editor.typeText(String(reply))
         tap(editorPlus)
-        selectComposerPhoto()
-        assertPhotoPreviews(1)
+        selectComposerPhoto(count: 2)
+        assertPhotoPreviews(2)
         XCTAssertLessThan(attachmentPreviews.frame.maxY, editor.frame.minY)
-        capture("110-reply-draft")
+        capture("112-reply-draft")
         tap(app.buttons["full-screen-editor-submit"])
         let replyText = app.staticTexts[String(reply)]
         XCTAssertTrue(replyText.waitForExistence(timeout: 12))
         scrollToBody(replyText)
-        _ = try assertSinglePhoto(alignedTo: replyText, screenshot: "111-reply-single-photo")
+        _ = try assertScrollingGallery(alignedTo: replyText, count: 2, screenshot: "112-reply-gallery")
         tap(replyText)
         XCTAssertTrue(app.staticTexts[String(reply)].exists)
-        let more = app.buttons.matching(identifier: "More comment actions").allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in
-            abs(lhs.frame.minY - replyText.frame.minY) < abs(rhs.frame.minY - replyText.frame.minY)
-        }
-        tap(try XCTUnwrap(more))
+        scrollToBody(replyText)
+        _ = try assertScrollingGallery(alignedTo: replyText, count: 2, screenshot: "112-focused-reply-gallery")
+        let more = try XCTUnwrap(moreAction(above: replyText))
+        tap(more)
         let edit = app.buttons["Edit comment"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 6))
         tap(edit)
-        assertPhotoPreviews(1)
+        assertPhotoPreviews(2)
         editor.typeText(" revised")
         tap(editorPlus)
         selectComposerPhoto()
-        assertPhotoPreviews(2)
+        assertPhotoPreviews(3)
         tap(close)
         XCTAssertTrue(close.waitForNonExistence(timeout: 6))
         XCTAssertTrue(replyText.exists)
-        tap(try XCTUnwrap(more))
+        tap(more)
         XCTAssertTrue(edit.waitForExistence(timeout: 6))
         tap(edit)
-        assertPhotoPreviews(2)
+        assertPhotoPreviews(3)
         XCTAssertEqual(editor.value as? String, String(reply) + " revised")
-        capture("110-reopened-photo-edit")
+        capture("112-reopened-photo-edit")
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
         tap(attachmentPreviews.buttons["composer-remove-photo-1"])
         assertPhotoPreviews(1)
         tap(app.buttons["full-screen-editor-submit"])
         let editedReply = app.staticTexts[String(reply) + " revised"]
         XCTAssertTrue(editedReply.waitForExistence(timeout: 15))
         _ = try assertSinglePhoto(alignedTo: editedReply, screenshot: "111-edited-reply-single-photo")
+    }
+
+    func testClient112ActiveReminderEditing() throws {
+        try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Reminder editing " + UUID().uuidString.prefix(6)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let body = app.staticTexts[String(title)]
+        scrollToBody(body)
+        tap(try XCTUnwrap(moreAction(above: body)))
+        let remind = app.buttons["Remind me"].firstMatch
+        XCTAssertTrue(remind.waitForExistence(timeout: 6))
+        tap(remind)
+        let tomorrow = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 6))
+        tap(tomorrow)
+
+        let next = app.buttons["Next"]
+        let set = app.buttons["Set reminder"]
+        let note = app.textFields["Add a note for later"]
+        let time = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Time")).firstMatch
+        let date = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Date")).firstMatch
+        let editChoice = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Edit current reminder")).firstMatch
+        let remove = app.buttons["Remove reminder"]
+        let backdrop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
+        XCTAssertTrue(next.waitForExistence(timeout: 6))
+        let originalDate = date.label
+        let originalTime = time.label
+        tap(next)
+        XCTAssertTrue(note.waitForExistence(timeout: 6))
+        tap(note)
+        note.typeText("Keep this note")
+        tap(set)
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        XCTAssertTrue(set.waitForNonExistence(timeout: 10))
+
+        let reminder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reminder, Tomorrow")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 6))
+        let originalLabel = reminder.label
+
+        func assertDirectEdit(date expectedDate: String, time expectedTime: String) {
+            XCTAssertTrue(next.waitForExistence(timeout: 6))
+            XCTAssertFalse(editChoice.exists)
+            XCTAssertTrue(remove.exists)
+            XCTAssertEqual(date.label, expectedDate)
+            XCTAssertEqual(time.label, expectedTime)
+        }
+
+        func changeTime() {
+            tap(time)
+            let minutes = app.pickerWheels.element(boundBy: 1)
+            XCTAssertTrue(minutes.waitForExistence(timeout: 6))
+            minutes.swipeUp(velocity: .slow)
+            tap(time)
+            XCTAssertNotEqual(time.label, originalTime)
+        }
+
+        tap(reminder)
+        assertDirectEdit(date: originalDate, time: originalTime)
+        capture("112-reminder-direct-edit-feed")
+        changeTime()
+        backdrop.tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(reminder.label, originalLabel)
+
+        tap(reminder)
+        assertDirectEdit(date: originalDate, time: originalTime)
+        tap(next)
+        XCTAssertTrue(note.waitForExistence(timeout: 6))
+        XCTAssertEqual(note.value as? String, "Keep this note")
+        let sheetTitle = app.staticTexts["Reminder"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        sheetTitle.press(forDuration: 0.05, thenDragTo: sheetTitle.withOffset(CGVector(dx: 0, dy: 150)),
+                         withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(set.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(reminder.label, originalLabel)
+
+        tap(body)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        tap(reminder)
+        assertDirectEdit(date: originalDate, time: originalTime)
+        changeTime()
+        let updatedTime = time.label
+        tap(next)
+        XCTAssertTrue(note.waitForExistence(timeout: 6))
+        XCTAssertEqual(note.value as? String, "Keep this note")
+        tap(set)
+        XCTAssertTrue(set.waitForNonExistence(timeout: 8))
+        XCTAssertNotEqual(reminder.label, originalLabel)
+        let updatedLabel = reminder.label
+        capture("112-reminder-updated-detail")
+
+        try setVisual103("network/down", port: 55560)
+        defer { try? setVisual103("network/up", port: 55560) }
+        app.terminate()
+        app.launch()
+        scrollToBody(body)
+        XCTAssertEqual(reminder.label, updatedLabel)
+        tap(reminder)
+        assertDirectEdit(date: originalDate, time: updatedTime)
+        backdrop.tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 6))
+        try setVisual103("network/up", port: 55560)
+
+        tap(body)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        tap(draft)
+        draft.typeText("Check this reminder in thread context")
+        tap(app.buttons["Send comment"])
+        let comment = app.staticTexts["Check this reminder in thread context"]
+        scrollToBody(comment)
+        tap(comment)
+        XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 8))
+        tap(reminder)
+        assertDirectEdit(date: originalDate, time: updatedTime)
+        capture("112-reminder-direct-edit-thread")
+        tap(remove)
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(comment.exists)
     }
 
     func testClient104FocusedPathAndBack() throws {

@@ -6,11 +6,11 @@
 import SwiftUI
 
 /// A single photo is an inline tile. A run of photos uses the same tile
-/// in a full-width viewport with a scrollable leading inset.
+/// in a full-width viewport with scrollable insets aligned to the card.
 struct EntryImageStripView: View {
 
     let attachments: [EntryAttachment]
-    let bodyLeadingInset: CGFloat
+    let insets: EntryCardInsets
 
     private struct ViewerState: Identifiable {
         let id: Int
@@ -34,7 +34,8 @@ struct EntryImageStripView: View {
                             cell(index)
                         }
                     }
-                    .padding(.leading, bodyLeadingInset)
+                    .padding(.leading, insets.bodyLeading)
+                    .padding(.trailing, insets.galleryTrailing)
                 }
                 .defaultScrollAnchor(.leading, for: .initialOffset)
                 .scrollBounceBehavior(.basedOnSize, axes: [.horizontal])
@@ -161,7 +162,7 @@ private struct ImageViewerView: View {
 /// photos, videos, and documents retain their draft order in every thread.
 struct EntryMediaStack: View {
     let entry: Entry
-    let bodyLeadingInset: CGFloat
+    let insets: EntryCardInsets
     var spacing: CGFloat = 12
     var bodyToFilesSpacing: CGFloat = Style.Spacing.x2
 
@@ -193,7 +194,7 @@ struct EntryMediaStack: View {
         ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
             let followsBody = index == 0 && !entry.content.isEmpty
             if run.kind == .photos {
-                EntryImageStripView(attachments: run.attachments, bodyLeadingInset: bodyLeadingInset)
+                EntryImageStripView(attachments: run.attachments, insets: insets)
                     .padding(.top, followsBody ? Style.Spacing.bodyToPhotoGallery : 0)
                     .padding(.bottom, spacing)
                     .layoutValue(key: EntryFullWidthMedia.self, value: run.attachments.count > 1)

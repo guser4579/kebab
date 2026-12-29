@@ -30,7 +30,7 @@ struct SearchLensListView: View {
     @State private var addToCollectionEntry: Entry?
     @State private var isAddToCollectionVisible = false
     @State private var addToCollectionAppearsInPlace = false
-    @State private var reminderSheetEntry: Entry?
+    @State private var reminderSheetRequest: EntryReminderRequest?
     @State private var isReminderSheetVisible = false
     @State private var pendingWarningId: UUID?
 
@@ -80,7 +80,7 @@ struct SearchLensListView: View {
             // A cold row's new home comes back with the corpus refetch.
             onEntryMoved: { Task { await corpus.refreshIfNeeded() } }
         )
-        .entryReminderHost(entry: $reminderSheetEntry, isVisible: $isReminderSheetVisible)
+        .entryReminderHost(request: $reminderSheetRequest, isVisible: $isReminderSheetVisible)
         .entryShareHost(feedViewModel: feedViewModel)
         .entryPendingWarningAlert(id: $pendingWarningId, feedViewModel: feedViewModel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,18 +130,18 @@ struct SearchLensListView: View {
             onPendingWarningTapped: { pendingWarningId = entry.id },
             reminder: reminderStore.reminder(for: entry.id),
             remindersCanDeliver: reminderStore.authorization.canDeliver,
-            onReminderTapped: { openReminderSheet(for: entry) },
+            onReminderTapped: { openReminderSheet(for: entry, start: .editCurrent) },
             // A lens spans collections, the way All does.
             showsCollectionProvenance: true
         )
     }
 
-    private func openReminderSheet(for entry: Entry) {
+    private func openReminderSheet(for entry: Entry, start: ReminderSheetStart = .choices) {
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
-        reminderSheetEntry = entry
+        reminderSheetRequest = EntryReminderRequest(entry: entry, start: start)
         withAnimation(.easeOut(duration: 0.25)) {
             isReminderSheetVisible = true
         }
