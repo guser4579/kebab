@@ -316,11 +316,11 @@ enum Style {
         /// and never inset.
         ///
         static let partialSheetGutter: CGFloat = Style.Spacing.x2
-        /// A uniform radius across all four corners of a floating sheet.
-        static let partialSheetCornerRadius: CGFloat = 32
+        /// Minimum shared radius on displays with a less rounded edge.
+        static let partialSheetMinimumCornerRadius: CGFloat = 32
         /// Radius of the top corners of a container *fixed* to the bottom of
         /// a screen rather than presented over it — the menu's feedback
-        /// invitation. Deliberately far short of `partialSheetCornerRadius`:
+        /// invitation. Deliberately far short of the minimum sheet radius:
         /// a sheet's top edge announces a modal arriving, while a fixed
         /// container is only ever furniture, and at a sheet's radius a 72pt
         /// strip reads as a sheet that failed to open. One step up from the

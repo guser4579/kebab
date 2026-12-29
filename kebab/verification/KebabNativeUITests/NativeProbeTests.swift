@@ -443,6 +443,82 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.buttons["Close editor"].exists)
     }
 
+    func testClient116SheetPerimeterLight() throws {
+        try exerciseSheetPerimeter(appearance: "light")
+    }
+
+    func testClient116SheetPerimeterDark() throws {
+        try exerciseSheetPerimeter(appearance: "dark")
+    }
+
+    private func exerciseSheetPerimeter(appearance: String) throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Sheet geometry fixture " + UUID().uuidString.prefix(5)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let body = app.staticTexts[String(title)]
+        scrollToBody(body)
+
+        func openActions() throws {
+            tap(try XCTUnwrap(moreAction(above: body)))
+            XCTAssertTrue(app.staticTexts["Entry actions"].waitForExistence(timeout: 8))
+        }
+
+        try openActions()
+        let actions = app.staticTexts["Entry actions"]
+        XCTAssertTrue(app.buttons["Delete entry"].isHittable)
+        capture("116-entry-actions-\(appearance)")
+        dragSheet(actions, distance: 28)
+        XCTAssertTrue(actions.isHittable)
+        capture("116-canceled-drag-\(appearance)")
+
+        tap(app.buttons["Remind me"].firstMatch)
+        let reminder = app.staticTexts["Remind me"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertFalse(actions.exists)
+        let tomorrow = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
+        tap(tomorrow)
+        tap(app.buttons["Next"])
+        let note = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "Add a note for later")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        let keyboard = app.keyboards.firstMatch
+        capture("116-reminder-before-keyboard-\(appearance)")
+        tap(note)
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        capture("116-reminder-keyboard-\(appearance)")
+        dragSheet(reminder, distance: 145)
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        capture("116-after-dismissal-\(appearance)")
+
+        tap(app.buttons["Share entry"].firstMatch)
+        let share = app.staticTexts["Share entry"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        capture("116-share-\(appearance)")
+        tap(app.buttons["Share by email"])
+        tap(app.textFields["Recipient’s email"])
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        capture("116-share-keyboard-\(appearance)")
+        let shareBack = try XCTUnwrap(app.buttons.matching(identifier: "Back").allElementsBoundByIndex.first {
+            $0.isEnabled && $0.frame.width > app.frame.width / 2
+        })
+        tap(shareBack)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(share.exists)
+        capture("116-share-after-keyboard-\(appearance)")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        XCTAssertTrue(share.waitForNonExistence(timeout: 8))
+
+        try openActions()
+        tap(app.buttons["Delete entry"])
+        XCTAssertTrue(actions.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(body.waitForNonExistence(timeout: 8))
+    }
+
     private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
         let x = title.frame.midX
         let y = title.frame.midY
@@ -2344,10 +2420,14 @@ final class NativeProbeTests: XCTestCase {
         tap(next)
         XCTAssertTrue(note.waitForExistence(timeout: 6))
         XCTAssertEqual(note.value as? String, "Keep this note")
+        tap(note)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        capture("116-edit-reminder-keyboard-light")
         let sheetTitle = app.staticTexts["Reminder"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         sheetTitle.press(forDuration: 0.05, thenDragTo: sheetTitle.withOffset(CGVector(dx: 0, dy: 150)),
                          withVelocity: .slow, thenHoldForDuration: 0)
         XCTAssertTrue(set.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
         XCTAssertEqual(reminder.label, originalLabel)
 
         tap(body)

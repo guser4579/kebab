@@ -4,12 +4,6 @@ import UIKit
 enum BottomEdgeSurface {
     static var gutter: CGFloat { Style.Layout.partialSheetGutter }
 
-    static var sheetShape: ConcentricRectangle {
-        let corner = Edge.Corner.Style.fixed(Style.Layout.partialSheetCornerRadius)
-        return ConcentricRectangle(uniformTopCorners: corner,
-                                   uniformBottomCorners: .concentric(minimum: corner))
-    }
-
     static var fixedContainerShape: ConcentricRectangle {
         let corner = Edge.Corner.Style.fixed(Style.Layout.bottomContainerCornerRadius)
         return ConcentricRectangle(topLeadingCorner: corner, topTrailingCorner: corner,
@@ -118,6 +112,7 @@ struct PartialSheetActions {
 private struct PartialSheetHost: ViewModifier {
     let presenter: PartialSheetPresenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cornerRadius = Style.Layout.partialSheetMinimumCornerRadius
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
@@ -136,12 +131,20 @@ private struct PartialSheetHost: ViewModifier {
                         .accessibilityHidden(true)
                         .transition(reduceMotion ? .identity : .opacity)
                     presenter.content()
+                        .environment(\.partialSheetCornerRadius, cornerRadius)
                         .accessibilityAction(.escape) { presenter.dismissCurrent() }
                         .transition(reduceMotion ? .identity : .move(edge: .bottom))
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
             .allowsHitTesting(presenter.isVisible)
+        }
+        .background {
+            SheetCornerRadiusProbe { cornerRadius = $0 }
+                .padding(BottomEdgeSurface.gutter)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .environment(\.partialSheets, presenter)
         .onChange(of: reduceMotion, initial: true) { _, enabled in
@@ -150,27 +153,82 @@ private struct PartialSheetHost: ViewModifier {
     }
 }
 
-/// Fill and border are drawn from the same resolved corner styles at the
-/// same size. The single final mask leaves the inner half of the stroke.
-private struct BottomEdgeSurfaceStyle: ViewModifier {
-    let shape: ConcentricRectangle
-    let fill: SwiftUI.Color
-    let stroke: SwiftUI.Color?
+/// Measures the resting bottom corners at the physical display edge. The
+/// probe stays there while the keyboard or a drag moves the visible sheet.
+private struct SheetCornerRadiusProbe: UIViewRepresentable {
+    let onResolve: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        let radius = UICornerRadius.containerConcentric(minimum: Style.Layout.partialSheetMinimumCornerRadius)
+        view.cornerConfiguration = .uniformCorners(radius: radius)
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.onResolve = onResolve
+    }
+
+    final class Probe: UIView {
+        var onResolve: ((CGFloat) -> Void)?
+        private var resolvedRadius: CGFloat?
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard window != nil, !bounds.isEmpty else { return }
+            let radius = effectiveRadius(corner: [.bottomLeft, .bottomRight])
+            guard radius != resolvedRadius else { return }
+            resolvedRadius = radius
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.resolvedRadius == radius else { return }
+                self.onResolve?(radius)
+            }
+        }
+    }
+}
+
+private struct PartialSheetChrome: ViewModifier {
+    let onDismiss: () -> Void
+    @Environment(\.partialSheetCornerRadius) private var cornerRadius
+    @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
-        content
-            .background { shape.fill(fill) }
+        let contour = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        PixelAlignedSheetLayout(scale: displayScale) { content }
+            .background { Style.Color.background }
             .overlay {
-                if let stroke {
-                    shape.stroke(stroke, lineWidth: 2).allowsHitTesting(false)
-                }
+                contour.stroke(Style.Color.separator, lineWidth: 2)
+                    .allowsHitTesting(false)
             }
-            .mask { shape.fill(SwiftUI.Color.black) }
+            // The opaque fill and stroke meet at one clip. The outer half
+            // of the centered stroke is cut away, leaving one point inside.
+            .clipShape(contour)
+            .draggableSheet(onDismiss: onDismiss)
+            .padding(.horizontal, BottomEdgeSurface.gutter)
+            .padding(.bottom, BottomEdgeSurface.gutter)
+    }
+}
+
+private struct PixelAlignedSheetLayout: Layout {
+    let scale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var size = subviews[0].sizeThatFits(proposal)
+        // With the bottom edge anchored, whole-pixel height also aligns the
+        // opposite edge when scaled text has fractional line heights.
+        size.height = (size.height * scale).rounded(.up) / scale
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
     }
 }
 
 extension EnvironmentValues {
     @Entry var partialSheets: PartialSheetPresenter?
+    @Entry fileprivate var partialSheetCornerRadius = Style.Layout.partialSheetMinimumCornerRadius
 }
 
 extension View {
@@ -179,18 +237,14 @@ extension View {
     }
 
     func partialSheetSurface(onDismiss: @escaping () -> Void) -> some View {
-        bottomEdgeSurface(shape: BottomEdgeSurface.sheetShape, fill: Style.Color.background,
-                          stroke: Style.Color.separator)
-            .draggableSheet(onDismiss: onDismiss)
-            .padding(.horizontal, BottomEdgeSurface.gutter)
-            .padding(.bottom, BottomEdgeSurface.gutter)
+        modifier(PartialSheetChrome(onDismiss: onDismiss))
     }
 
     func bottomEdgeSurface(
         shape: ConcentricRectangle,
-        fill: SwiftUI.Color,
-        stroke: SwiftUI.Color? = nil
+        fill: SwiftUI.Color
     ) -> some View {
-        modifier(BottomEdgeSurfaceStyle(shape: shape, fill: fill, stroke: stroke))
+        background { shape.fill(fill) }
+            .mask { shape.fill(SwiftUI.Color.black) }
     }
 }
