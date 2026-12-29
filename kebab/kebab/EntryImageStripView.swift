@@ -139,3 +139,44 @@ private struct ImageViewerView: View {
         }
     }
 }
+
+/// Coalesces adjacent attachments of the same presentation type. Interleaved
+/// photos, videos, and documents retain their draft order in every thread.
+struct EntryMediaStack: View {
+    let entry: Entry
+    var spacing: CGFloat = 12
+
+    private enum Kind { case photos, videos, documents }
+    private struct Run: Identifiable {
+        let kind: Kind
+        var attachments: [EntryAttachment]
+        var id: String { attachments[0].url }
+    }
+
+    private var runs: [Run] {
+        guard !entry.isContentHidden, !entry.isTombstone else { return [] }
+        var result: [Run] = []
+        for attachment in entry.attachments ?? [] {
+            let kind: Kind
+            if attachment.attachmentType == .image { kind = .photos }
+            else if let file = attachment.file { kind = file.fileKind == .video ? .videos : .documents }
+            else { continue }
+            if result.last?.kind == kind {
+                result[result.count - 1].attachments.append(attachment)
+            } else {
+                result.append(Run(kind: kind, attachments: [attachment]))
+            }
+        }
+        return result
+    }
+
+    var body: some View {
+        ForEach(runs) { run in
+            Group {
+                if run.kind == .photos { EntryImageStripView(attachments: run.attachments) }
+                else { EntryFilesView(attachments: run.attachments) }
+            }
+            .padding(.bottom, spacing)
+        }
+    }
+}

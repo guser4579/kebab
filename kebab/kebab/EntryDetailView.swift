@@ -3,6 +3,7 @@
 //  kebab
 //
 
+import Combine
 import SwiftUI
 import Supabase
 
@@ -38,6 +39,35 @@ struct EntryDetailView: View {
     @State private var composerText: String
     private let composerDraftKey: String?
     @State private var composerFocusRequest = false
+    @State private var isReplyEditorOpen = false
+    @State private var replyShowsAttachments = false
+    @StateObject private var replyEditor: ReplyEditorDraft
+    @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
+
+    private var replyText: Binding<String> {
+        Binding(get: { composerText }, set: { content in
+            composerText = content
+            ComposerReplyDraft.save(content, key: composerDraftKey)
+        })
+    }
+
+    private func openReplyEditor(focused: Bool, attachments: Bool = false) {
+        replyEditor.selection.returnsToKeyboard = focused
+        replyShowsAttachments = attachments
+        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isReplyEditorOpen = true }
+    }
+
+    private func closeReplyEditor() {
+        if replyEditor.selection.returnsToKeyboard { composerFocusRequest = true }
+        else { dismissEditorKeyboard() }
+        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { isReplyEditorOpen = false }
+    }
+
+    private func sendReply(_ content: String) -> Bool {
+        let saved = replyEditor.send(content, parent: displayedRootEntry, feed: feedViewModel)
+        replySaveFailed = !saved
+        return saved
+    }
     @State private var activeEntryMenuEntry: Entry?
     @State private var isEntryActionSheetVisible = false
     @State private var fullScreenEditEntry: Entry?
@@ -65,6 +95,7 @@ struct EntryDetailView: View {
         self.autoFocusComposer = autoFocusComposer
         let draftKey = feedViewModel.currentUserId.map { ComposerReplyDraft.key(owner: $0, parent: entry.id) }
         composerDraftKey = draftKey
+        _replyEditor = StateObject(wrappedValue: ReplyEditorDraft(parent: entry.id))
         _composerText = State(initialValue: ComposerReplyDraft.read(key: draftKey))
         _displayedRootEntry = State(initialValue: entry)
         // Thread geometry is decided before the first frame, not after the
@@ -125,32 +156,36 @@ struct EntryDetailView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 ComposerView(
-                    text: Binding(get: { composerText }, set: { content in
-                        composerText = content
-                        ComposerReplyDraft.save(content, key: composerDraftKey)
-                    }),
+                    text: replyText,
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
-                    placeholder: "Add comment",
-                    requestFocus: $composerFocusRequest,
-                    sendLabel: "Send comment",
-                    onSent: { content in
-                        let saved = feedViewModel.queueReply(content: content, parentId: displayedRootEntry.id,
-                                                            rootId: displayedRootEntry.id, depth: 1,
-                                                            shareContextID: displayedRootEntry.share_context_id)
-                        replySaveFailed = !saved
-                        return saved
-                    },
-                    onFocus: { }
+                    placeholder: "Add comment", photoDraft: replyEditor.photos,
+                    requestFocus: $composerFocusRequest, sendLabel: "Send comment", onSent: sendReply,
+                    fileStager: replyEditor.files, selection: replyEditor.selection,
+                    onExpand: { openReplyEditor(focused: $0) },
+                    onOpenAttachments: { openReplyEditor(focused: $0, attachments: true) }
                 )
                 .disabled(displayedRootEntry.isTombstone)
-                .hiddenBehindFullScreen(fullScreenEditEntry != nil)
+                .hiddenBehindFullScreen(fullScreenEditEntry != nil || isReplyEditorOpen)
             }
-            .accessibilityHidden(activeEntryMenuEntry != nil || fullScreenEditEntry != nil || isAddToCollectionVisible)
+            .accessibilityHidden(isReplyEditorOpen || activeEntryMenuEntry != nil || fullScreenEditEntry != nil || isAddToCollectionVisible)
             .task {
                 if autoFocusComposer {
                     do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
                     guard !Task.isCancelled, fullScreenEditEntry == nil, activeEntryMenuEntry == nil else { return }
                     composerFocusRequest = true
+                }
+            }
+            .task(id: feedViewModel.currentUserId) {
+                replyEditor.configure(owner: feedViewModel.currentUserId) { noticeCenter.show($0) }
+            }
+            .overlay {
+                if isReplyEditorOpen {
+                    FullScreenEntryEditor(text: replyText, photos: replyEditor.photos, files: replyEditor.files,
+                        retained: .constant([]), stagedLink: .constant(nil), selection: replyEditor.selection,
+                        title: "New comment", actionLabel: "Send comment",
+                        attachmentMenuInitiallyOpen: replyShowsAttachments,
+                        onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
                 }
             }
             .overlay(alignment: .bottom) {
@@ -288,16 +323,6 @@ struct EntryDetailView: View {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                                 fullScreenEditEntry = nil
                             }
-                        },
-                        onPersistSuccess: {
-                            recentActivityStore.record(
-                                rootId: editEntry.parent_id == nil ? editEntry.id : displayedRootEntry.id,
-                                contextEntryId: editEntry.id,
-                                kind: .edited
-                            )
-                        },
-                        onPersistFailure: {
-                            noticeCenter.show("Couldn’t save edit")
                         }
                     )
                     .transition(.move(edge: .bottom))
@@ -416,7 +441,7 @@ struct EntryDetailView: View {
         .onReceive(feedViewModel.replyConfirmed) { reply in
             applyReply(reply)
         }
-        .onReceive(feedViewModel.sharedEntryChanged) { row in
+        .onReceive(feedViewModel.sharedEntryChanged.merge(with: feedViewModel.attachmentEditConfirmed)) { row in
             if row.id == displayedRootEntry.id {
                 displayedRootEntry = row.withCommentCount(displayedRootEntry.comment_count)
             } else {

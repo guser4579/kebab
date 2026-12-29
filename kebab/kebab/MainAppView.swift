@@ -109,6 +109,23 @@ struct MainAppView: View {
     /// Pending entry whose sync permanently failed; drives the Retry/Discard alert.
     @State private var pendingWarningId: UUID?
     @State private var composerExpanded = false
+    @State private var composerSelection = ComposerSelection()
+    @State private var composerFocusRequest = false
+    @State private var composerShowsAttachments = false
+    @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
+
+    private func openComposer(focused: Bool, attachments: Bool = false) {
+        dismissPostCapture()
+        composerSelection.returnsToKeyboard = focused
+        composerShowsAttachments = attachments
+        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { composerExpanded = true }
+    }
+
+    private func closeComposer() {
+        if composerSelection.returnsToKeyboard { composerFocusRequest = true }
+        else { dismissEditorKeyboard() }
+        withAnimation(reduceEditorMotion ? nil : .easeOut(duration: 0.25)) { composerExpanded = false }
+    }
     private var draftCollectionID: UUID? {
         composerDraft.collectionChoice.target(current: feedViewModel.activeCollectionFilter?.targetCollectionId)
     }
@@ -289,7 +306,8 @@ struct MainAppView: View {
             files: composerFiles.readyFiles,
             linkURL: composerLink,
             collectionId: targetId,
-            photoDraft: composerPhotos.readyRecord
+            photoDraft: composerPhotos.readyRecord,
+            attachmentOrder: composerSelection.attachmentOrder
         ) else {
             showTransientNotice("Couldn’t save this entry. Your draft is here to try again.")
             return false
@@ -764,6 +782,10 @@ struct MainAppView: View {
                     // state, the quick-action strip, or the keyboard, so the
                     // feed's scroll geometry is a stable physical surface.
                     .safeAreaPadding(.bottom, Style.Layout.feedBottomReserve)
+                    .task(id: authViewModel.currentUserId) {
+                        composerFiles.configure(owner: authViewModel.currentUserId)
+                        composerSelection.configureAttachments(owner: authViewModel.currentUserId)
+                    }
                     .task {
                         composerPhotos.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         composerFiles.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
@@ -863,6 +885,10 @@ struct MainAppView: View {
                             searchCorpusStore?.markStale()
                             if alreadyStored { scopeCoordinator?.revalidateAllWarm() }
                         }
+                        feedViewModel.onAttachmentEditSuccess = { [weak recentActivityStore] row in
+                            recentActivityStore?.record(rootId: row.root_id ?? row.id, contextEntryId: row.id, kind: .edited)
+                        }
+                        feedViewModel.onAttachmentEditFailure = { [weak noticeCenter] in noticeCenter?.show($0) }
                         feedViewModel.onCommentContentChanged = { [weak searchCorpusStore] in
                             // Comments aren't in warm stores; the corpus
                             // refetches on Search's next look.
@@ -964,19 +990,17 @@ struct MainAppView: View {
                             showsControls: !isSettingsOpen,
                             photoDraft: composerPhotos,
                             attachedLink: $composerLink,
-                            expanded: $composerExpanded,
+                            requestFocus: $composerFocusRequest,
                             onSent: { content in
                                 sendDraft(content)
                             },
                             onFocus: {
                                 dismissPostCapture()
                             },
-                            collections: collectionsViewModel.collections,
-                            collectionID: draftCollectionID,
-                            onCollectionChange: { id in
-                                composerDraft.collectionChoice = id.map(ComposerCollectionChoice.collection) ?? .unfiled
-                            },
-                            fileStager: composerFiles
+                            fileStager: composerFiles,
+                            selection: composerSelection,
+                            onExpand: { openComposer(focused: $0) },
+                            onOpenAttachments: { openComposer(focused: $0, attachments: true) }
                         )
                     }
                 }
@@ -997,7 +1021,7 @@ struct MainAppView: View {
                 .frame(maxWidth: .infinity)
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .allowsHitTesting(!isSettingsOpen)
-                .hiddenBehindFullScreen(fullScreenEditEntry != nil, accessibilityCovered: isSettingsOpen)
+                .hiddenBehindFullScreen(fullScreenEditEntry != nil || composerExpanded, accessibilityCovered: isSettingsOpen)
 
                 // Settings layer: lives conceptually on the left side of the
                 // app. An always-mounted panel (stable node identity) that
@@ -1050,7 +1074,23 @@ struct MainAppView: View {
                         }
                 )
             }
-            .composerOptionsHost()
+            .overlay {
+                if composerExpanded {
+                    FeedDraftEditor(draft: composerDraft, onStartTyping: {}) { text in
+                        FullScreenEntryEditor(text: text, photos: composerPhotos, files: composerFiles,
+                            retained: .constant([]), stagedLink: $composerLink, selection: composerSelection,
+                            title: "New entry", actionLabel: "Send entry",
+                            attachmentMenuInitiallyOpen: composerShowsAttachments,
+                            onClose: closeComposer, onSubmit: { sendDraft($0) }) {
+                            EditorCollectionPicker(collections: collectionsViewModel.collections,
+                                selection: draftCollectionID) { id in
+                                composerDraft.collectionChoice = id.map(ComposerCollectionChoice.collection) ?? .unfiled
+                            }
+                        }
+                    }
+                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                }
+            }
             .entryActionsHost(
                 menuEntry: $activeEntryMenuEntry,
                 isMenuVisible: $isEntryActionSheetVisible,

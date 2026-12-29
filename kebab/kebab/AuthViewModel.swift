@@ -145,6 +145,10 @@ final class AuthViewModel: ObservableObject {
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner)
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner + ".collection")
             ComposerReplyDraft.clear(owner: owner)
+            for key in UserDefaults.standard.dictionaryRepresentation().keys
+            where key.hasPrefix("composer.attachment-order.\(owner).") || key.hasPrefix("composer.edit.\(owner).") {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed.link." + owner)
         }
         UserDefaults.standard.removeObject(forKey: "composer.draft.feed")

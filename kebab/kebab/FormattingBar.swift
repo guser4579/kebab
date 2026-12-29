@@ -26,6 +26,7 @@ struct FormattingBar: View {
 
     @ObservedObject var model: FormattingBarModel
     var compact = false
+    var integrated = false
 
     static let capsuleHeight: CGFloat = 52
     static let keyboardGap: CGFloat = 8
@@ -42,7 +43,7 @@ struct FormattingBar: View {
         .frame(height: Self.capsuleHeight)
         .clipShape(Capsule())
         .background {
-            if !compact { Color.clear.kebabGlass(in: Capsule()) }
+            if !compact && !integrated { Color.clear.kebabGlass(in: Capsule()) }
         }
     }
 
@@ -70,7 +71,7 @@ struct FormattingBar: View {
                 .accessibilityLabel("More formatting")
             }
         }
-        .padding(.horizontal, Style.Spacing.x4)
+        .padding(.horizontal, integrated ? 0 : Style.Spacing.x4)
     }
 
     private var divider: some View {

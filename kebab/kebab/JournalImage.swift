@@ -1,13 +1,23 @@
-// Journal photos, generated thumbnails and avatars share the entry-images bucket.
+// Legacy images and avatars use entry-images. Editor discussion images use private Storage.
 import Supabase
 import SwiftUI
 
 struct JournalImageObject: Equatable {
     let path: String
     let cacheURL: URL
-    private let legacyURL: URL
+    private let legacyURL: URL?
+    private let bucket: String
+    private let reference: String
 
-    init?(reference: String, storageURL: URL, owner: String) {
+    init?(reference: String, storageURL: URL, owner: String, allowsPrivateEditorImages: Bool = false) {
+        if allowsPrivateEditorImages, let privatePath = AttachmentStorage.editorPath(reference) {
+            self.reference = reference
+            path = privatePath
+            legacyURL = nil
+            bucket = AttachmentStorage.filesBucket
+            cacheURL = storageURL.appendingPathComponent("object/authenticated/\(bucket)/\(privatePath)")
+            return
+        }
         let publicBase = storageURL.appendingPathComponent("object/public/\(AttachmentStorage.imagesBucket)")
         let prefix = publicBase.absoluteString + "/"
         let key: String
@@ -24,6 +34,8 @@ struct JournalImageObject: Equatable {
               parts[1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) })
         else { return nil }
         path = key
+        self.reference = key
+        bucket = AttachmentStorage.imagesBucket
         legacyURL = publicBase.appendingPathComponent(key)
         cacheURL = storageURL.appendingPathComponent("object/authenticated/\(AttachmentStorage.imagesBucket)/\(key)")
     }
@@ -48,7 +60,7 @@ struct JournalImageObject: Equatable {
 
     func evict() {
         Self.loads.removeValue(forKey: cacheURL)?.cancel()
-        for url in [cacheURL, legacyURL] {
+        for url in [cacheURL, legacyURL].compactMap({ $0 }) {
             ImageCache.shared.removeObject(forKey: url as NSURL)
             ImageDiskCache.remove(for: url)
             URLCache.shared.removeCachedResponse(for: URLRequest(url: url))
@@ -93,7 +105,7 @@ struct JournalImageObject: Equatable {
     private func canLoad(using client: SupabaseClient, viewer: UUID, profileAvatar: Bool) -> Bool {
         guard client.auth.currentSession?.user.id == viewer else { return false }
         let storage = AttachmentStorage(supabase: client)
-        return (profileAvatar ? storage.profileAvatarObject(path) : storage.imageObject(path)) == self
+        return (profileAvatar ? storage.profileAvatarObject(reference) : storage.imageObject(reference)) == self
     }
 
     private func read(using client: SupabaseClient, viewer: UUID, profileAvatar: Bool) async -> LoadResult {
@@ -101,7 +113,7 @@ struct JournalImageObject: Equatable {
             !Task.isCancelled && canLoad(using: client, viewer: viewer, profileAvatar: profileAvatar)
         }
         let disk = await Task.detached(priority: .userInitiated) {
-            (ImageDiskCache.read(for: cacheURL) ?? ImageDiskCache.read(for: legacyURL)).flatMap {
+            (ImageDiskCache.read(for: cacheURL) ?? legacyURL.flatMap(ImageDiskCache.read(for:))).flatMap {
                 ImageDecode.downsampled($0)
             }
         }.value
@@ -112,7 +124,7 @@ struct JournalImageObject: Equatable {
         }
         do {
             for attempt in 0..<2 {
-                let signed = try await client.storage.from(AttachmentStorage.imagesBucket)
+                let signed = try await client.storage.from(bucket)
                     .createSignedURL(path: path, expiresIn: AttachmentStorage.signedURLLifetime)
                 guard current() else { return .retryable }
                 let (bytes, response) = try await Self.transport.data(from: signed)

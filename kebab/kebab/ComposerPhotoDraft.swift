@@ -1,7 +1,7 @@
 import Combine
 import UIKit
 
-/// Root composer only. Slots reserve selection order before any provider or
+/// Slots reserve selection order before any provider or
 /// encoder can suspend. The two editor presentations observe this same draft.
 @MainActor
 final class ComposerPhotoDraft: ObservableObject {
@@ -20,9 +20,19 @@ final class ComposerPhotoDraft: ObservableObject {
     private(set) var owner: UUID?
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private let store: OutboxStore
+    let scope: String?
+    @Published private(set) var notice: String?
     var onNotice: (String) -> Void = { _ in }
 
-    init(store: OutboxStore = OutboxStore()) { self.store = store }
+    private func notify(_ message: String) {
+        notice = message
+        onNotice(message)
+    }
+
+    init(store: OutboxStore = OutboxStore(), scope: String? = nil) {
+        self.store = store
+        self.scope = scope
+    }
 
     var blocksSend: Bool { restoreFailed || slots.contains { $0.image == nil } }
 
@@ -47,8 +57,9 @@ final class ComposerPhotoDraft: ObservableObject {
     func restore() {
         guard let owner else { return }
         restoreFailed = false
+        notice = nil
         do {
-            guard let draft = try store.loadPhotoDraft(owner: owner) else { return }
+            guard let draft = try store.loadPhotoDraft(owner: owner, scope: scope) else { return }
             generation = draft.id
             slots = try draft.imageFilenames.map { name in
                 guard let id = UUID(uuidString: String(name.dropLast(4))),
@@ -63,13 +74,14 @@ final class ComposerPhotoDraft: ObservableObject {
             }
         } catch {
             restoreFailed = true
-            onNotice("Couldn’t open the saved photos in this draft.")
+            notify("Couldn’t open the saved photos in this draft.")
         }
     }
 
     func add(_ prepare: @escaping @MainActor () async -> PendingImage?) {
+        notice = nil
         guard owner != nil, !restoreFailed else { return }
-        guard slots.count < Self.limit else { onNotice("You can attach up to four photos."); return }
+        guard slots.count < Self.limit else { notify("You can attach up to four photos."); return }
         let slot = Slot(id: UUID())
         let draft = generation
         slots.append(slot)
@@ -80,7 +92,7 @@ final class ComposerPhotoDraft: ObservableObject {
             self.tasks[slot.id] = nil
             guard let image else {
                 self.slots.remove(at: index)
-                self.onNotice("Couldn’t import that photo.")
+                self.notify("Couldn’t import that photo.")
                 return
             }
             let url = self.store.imageURL(for: slot.filename)
@@ -88,12 +100,12 @@ final class ComposerPhotoDraft: ObservableObject {
                 try image.jpegData.write(to: url, options: .atomic)
                 var updated = self.slots
                 updated[index].image = image
-                try self.store.writePhotoDraft(self.record(for: updated, owner: owner), owner: owner)
+                try self.store.writePhotoDraft(self.record(for: updated, owner: owner), owner: owner, scope: self.scope)
                 self.slots = updated
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 self.slots.remove(at: index)
-                self.onNotice("Couldn’t save that photo to the draft. Please add it again.")
+                self.notify("Couldn’t save that photo to the draft. Please add it again.")
             }
         }
     }
@@ -106,8 +118,8 @@ final class ComposerPhotoDraft: ObservableObject {
         guard let owner, let slot = slots.first(where: { $0.id == id }) else { return }
         let remaining = slots.filter { $0.id != id }
         if slot.image != nil || slot.unavailable {
-            do { try store.writePhotoDraft(record(for: remaining, owner: owner), owner: owner) }
-            catch { onNotice("Couldn’t remove that photo from the draft."); return }
+            do { try store.writePhotoDraft(record(for: remaining, owner: owner), owner: owner, scope: scope) }
+            catch { notify("Couldn’t remove that photo from the draft."); return }
             try? FileManager.default.removeItem(at: store.imageURL(for: slot.filename))
         }
         tasks.removeValue(forKey: id)?.cancel()
@@ -115,7 +127,7 @@ final class ComposerPhotoDraft: ObservableObject {
     }
 
     /// The outbox owns the JPEGs once enqueue has renamed the draft record.
-    func didEnqueue() { reset() }
+    func didEnqueue() { reset(); notice = nil }
 
     private func reset() {
         for task in tasks.values { task.cancel() }

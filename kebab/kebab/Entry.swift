@@ -231,6 +231,8 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
 }
 
 nonisolated extension Entry: Codable {
+    private enum EditorMediaKey: String, CodingKey { case editor_media }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -246,7 +248,10 @@ nonisolated extension Entry: Codable {
         resurface_count = try c.decodeIfPresent(Int.self, forKey: .resurface_count) ?? 0
         viewer_resurface_count = try c.decodeIfPresent(Int.self, forKey: .viewer_resurface_count)
         fire_count = try c.decodeIfPresent(Int.self, forKey: .fire_count) ?? 0
-        attachments = try c.decodeIfPresent([EntryAttachment].self, forKey: .attachments)
+        let normalized = try decoder.container(keyedBy: EditorMediaKey.self)
+            .decodeIfPresent([EntryAttachment].self, forKey: .editor_media)
+        let legacy = try c.decodeIfPresent([EntryAttachment].self, forKey: .attachments)
+        attachments = normalized.flatMap { $0.isEmpty ? nil : $0 } ?? legacy
         collection_id = try c.decodeIfPresent(UUID.self, forKey: .collection_id)
         collection_name = try c.decodeIfPresent(String.self, forKey: .collection_name)
         collection_parent_id = try c.decodeIfPresent(UUID.self, forKey: .collection_parent_id)

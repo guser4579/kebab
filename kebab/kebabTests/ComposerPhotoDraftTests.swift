@@ -94,3 +94,76 @@ struct ComposerPhotoDraftTests {
         #expect(!FileManager.default.fileExists(atPath: store.imageURL(for: last.filename).path))
     }
 }
+
+extension ComposerPhotoDraftTests {
+    @Test("A reply's photos and files restore in their own draft and move into one outbox write")
+    func scopedAttachmentHandoff() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = OutboxStore(directory: directory)
+        let owner = UUID()
+        let parentID = UUID()
+        let scope = parentID.uuidString
+        let photos = ComposerPhotoDraft(store: store, scope: scope)
+        photos.configure(owner: owner)
+        let image = try photo(.blue)
+        photos.add { image }
+        try await waitUntil { !photos.blocksSend }
+
+        let source = directory.appendingPathComponent("notes.txt")
+        try Data("Fixture attachment".utf8).write(to: source)
+        let files = ComposerFileStager(store: store, scope: scope)
+        files.configure(owner: owner)
+        files.add(importedFile: source)
+        try await waitUntil { !files.isStaging && files.readyFiles.count == 1 }
+
+        let restoredFiles = ComposerFileStager(store: store, scope: scope)
+        restoredFiles.configure(owner: owner)
+        let restoredPhotos = ComposerPhotoDraft(store: store, scope: scope)
+        restoredPhotos.configure(owner: owner)
+        let parent = Entry(id: parentID, user_id: UUID(), parent_id: nil, root_id: parentID,
+                           depth: 0, content: "Parent", created_at: Date(), pinned_at: nil, isContentHidden: false,
+                           comment_count: nil, resurface_count: 0, fire_count: 0, attachments: nil, collection_id: nil,
+                           collection_name: nil, collection_parent_id: nil, collection_parent_name: nil,
+                           share_context_id: UUID())
+        let file = try #require(restoredFiles.readyFiles.first)
+        let slot = try #require(restoredPhotos.slots.first)
+        #expect(try store.loadPhotoDraft(owner: owner) == nil)
+        #expect(store.draftFiles(owner: UUID(), scope: scope).isEmpty)
+        #expect(store.draftFiles(owner: owner, scope: "edit-" + scope).isEmpty)
+
+        let order = [file.id, slot.id]
+        let queued = try store.enqueue(content: "- [x] Notes", images: [], files: [file], linkURL: nil,
+                                       collectionId: nil, authorUserId: owner, photoDraft: restoredPhotos.readyRecord,
+                                       photoScope: scope, discussion: .init(kind: .reply, entry: parent),
+                                       attachmentOrder: order)
+        #expect(try store.loadPhotoDraft(owner: owner, scope: scope) == nil)
+        #expect(store.draftFiles(owner: owner, scope: scope).isEmpty)
+        let reopenedStore = OutboxStore(directory: directory)
+        let restored = try #require(reopenedStore.loadAll().first)
+        #expect(restored.id == queued.id)
+        #expect(restored.discussion?.kind == .reply)
+        #expect(restored.discussion?.entry.id == parentID)
+        #expect(restored.attachmentOrder == order)
+        reopenedStore.sweepOrphanedFiles(keeping: [restored])
+        #expect(try reopenedStore.loadImageDatas(for: restored) == [image.jpegData])
+        #expect(FileManager.default.fileExists(atPath: reopenedStore.fileURL(for: file.localFilename).path))
+    }
+
+    @Test("Editor images use the private file bucket without changing legacy image references")
+    func privateEditorObjectRouting() throws {
+        let viewer = UUID().uuidString.lowercased()
+        let uploader = UUID().uuidString.lowercased()
+        let endpoint = try #require(URL(string: "https://fixture.invalid/storage/v1"))
+        let path = uploader + "/" + UUID().uuidString.lowercased() + "-0.jpg"
+        let photo = "editor:" + path
+        let object = try #require(JournalImageObject(reference: photo, storageURL: endpoint, owner: viewer,
+                                                     allowsPrivateEditorImages: true))
+        #expect(object.path == path)
+        #expect(object.cacheURL.absoluteString.contains("/entry-files/"))
+        #expect(JournalImageObject(reference: photo, storageURL: endpoint, owner: viewer) == nil)
+        #expect(AttachmentStorage.editorPath(photo, owner: viewer) == nil)
+        #expect(AttachmentStorage.editorPath(photo, owner: uploader) == path)
+        #expect(AttachmentStorage.editorPath("editor:" + uploader + "/../public.jpg") == nil)
+    }
+}

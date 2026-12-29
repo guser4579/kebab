@@ -42,10 +42,36 @@ final class ComposerFileStager: ObservableObject {
     /// name doesn't count as taken.
     private var unnamedVideos: Set<UUID> = []
     private let store: OutboxStore
+    private var owner: UUID?
+    private let scope: String?
+    @Published private(set) var notice: String?
     var onNotice: (String) -> Void = { _ in }
 
-    init(store: OutboxStore = OutboxStore()) {
+    private func notify(_ message: String) {
+        notice = message
+        onNotice(message)
+    }
+
+    init(store: OutboxStore = OutboxStore(), scope: String? = nil) {
         self.store = store
+        self.scope = scope
+    }
+
+    func configure(owner: UUID?) {
+        guard self.owner != owner else { return }
+        for task in tasks.values { task.cancel() }
+        tasks.removeAll()
+        unnamedVideos.removeAll()
+        notice = nil
+        self.owner = owner
+        files = owner.map { store.draftFiles(owner: $0, scope: scope) }?.map { file in
+            ComposerFile(id: file.id, name: file.name, kind: file.kind, pending: file,
+                         thumbnail: file.thumbnailFilename.flatMap { UIImage(contentsOfFile: store.fileURL(for: $0).path) })
+        } ?? []
+    }
+
+    private func saveDraft(_ files: [PendingFile]) throws {
+        if let owner { try store.writeDraftFiles(files, owner: owner, scope: scope) }
     }
 
     var isStaging: Bool {
@@ -54,18 +80,19 @@ final class ComposerFileStager: ObservableObject {
 
     /// A file from the Files app. `url` is security-scoped and only opens here.
     func add(importedFile url: URL) {
+        notice = nil
         let scoped = url.startAccessingSecurityScopedResource()
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
         if values?.isDirectory == true {
             if scoped { url.stopAccessingSecurityScopedResource() }
-            onNotice("Folders can\u{2019}t be attached. Try zipping it first.")
+            notify("Folders can\u{2019}t be attached. Try zipping it first.")
             return
         }
         let size = values?.fileSize.map(Int64.init)
         let name = url.lastPathComponent
         if let refusal = FileLimits.refusal(existingCount: files.count, size: size) {
             if scoped { url.stopAccessingSecurityScopedResource() }
-            onNotice(refusal.message)
+            notify(refusal.message)
             return
         }
         let id = UUID()
@@ -81,8 +108,9 @@ final class ComposerFileStager: ObservableObject {
 
     /// A video from the Photos picker: compress, then stage.
     func add(pickedVideo item: PhotosPickerItem) {
+        notice = nil
         if let refusal = FileLimits.refusal(existingCount: files.count, size: nil) {
-            onNotice(refusal.message)
+            notify(refusal.message)
             return
         }
         let id = UUID()
@@ -112,6 +140,8 @@ final class ComposerFileStager: ObservableObject {
         tasks[id] = nil
         unnamedVideos.remove(id)
         if let pending = files.first(where: { $0.id == id })?.pending {
+            do { try saveDraft(readyFiles.filter { $0.id != id }) }
+            catch { notify("Couldn’t remove that file from the draft."); return }
             store.removeStaged(pending)
         } else {
             store.removeStaged(id: id)
@@ -125,6 +155,8 @@ final class ComposerFileStager: ObservableObject {
 
     /// The outbox now owns the staged bytes.
     func didEnqueue() {
+        notice = nil
+        try? saveDraft([])
         files.removeAll()
         tasks.removeAll()
     }
@@ -184,6 +216,10 @@ final class ComposerFileStager: ObservableObject {
             store.removeStaged(file)
             return
         }
+        var updated = files
+        updated[index].pending = file
+        do { try saveDraft(updated.compactMap(\.pending)) }
+        catch { fail(id: id, error: error); return }
         files[index].pending = file
         files[index].thumbnail = thumbnail
         files[index].progress = nil
@@ -197,7 +233,7 @@ final class ComposerFileStager: ObservableObject {
         files.removeAll { $0.id == id }
         tasks[id] = nil
         guard !(error is CancellationError) else { return }
-        onNotice((error as? VideoCompressor.Failure) == .tooLong
+        notify((error as? VideoCompressor.Failure) == .tooLong
             ? "That video\u{2019}s too long for kebab. Try trimming it."
             : "Couldn\u{2019}t attach that file.")
     }

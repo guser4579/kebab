@@ -99,6 +99,11 @@ final class FeedViewModel: ObservableObject {
     private(set) var currentUserId: UUID?
 
     @Published private(set) var pendingReplies: [Entry] = []
+    @Published private var discussionWrites: [PendingEntry] = []
+    private var sendingEdits: Set<UUID> = []
+    var onAttachmentEditFailure: ((String) -> Void)?
+    var onAttachmentEditSuccess: ((Entry) -> Void)?
+    let attachmentEditConfirmed = PassthroughSubject<Entry, Never>()
     @Published private(set) var sendingReplyIDs: Set<UUID> = []
     let replyConfirmed = PassthroughSubject<Entry, Never>()
     let sharedEntryChanged = PassthroughSubject<Entry, Never>()
@@ -124,12 +129,13 @@ final class FeedViewModel: ObservableObject {
         scheduleDeferredEnrichments(for: userId)
         let restored = outbox.loadAll()
         outbox.sweepOrphanedFiles(keeping: restored)
-        pendingEntries = restored.filter { $0.authorUserId == userId }
+        pendingEntries = restored.filter { $0.authorUserId == userId && $0.discussion == nil }
+        discussionWrites = restored.filter { $0.authorUserId == userId && $0.discussion != nil }
+        sendingReplyIDs.removeAll()
+        sendingEdits.removeAll()
+        pendingReplies = outbox.loadReplies(owner: userId) + discussionWrites.compactMap(pendingAttachmentReply)
         if firstSession { startConnectivityMonitor() }
         kickFlush()
-        sendingReplyIDs.removeAll()
-        pendingReplies = outbox.loadReplies(owner: userId)
-        drainSharedReplies()
     }
 
     /// Fans a patch out to wherever the row actually lives. For patches that
@@ -206,7 +212,7 @@ final class FeedViewModel: ObservableObject {
             comment_count: nil,
             resurface_count: 0,
             fire_count: 0,
-            attachments: imageAttachments.isEmpty ? nil : imageAttachments,
+            attachments: imageAttachments.isEmpty ? nil : orderedAttachments(imageAttachments, for: pending),
             collection_id: pending.collectionId,
             collection_name: info?.name,
             collection_parent_id: info?.parentId,
@@ -260,7 +266,8 @@ final class FeedViewModel: ObservableObject {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
             Task { @MainActor [weak self] in
-                self?.drainSharedReplies()
+                self?.drainReplies()
+                self?.drainAttachmentEdits()
                 self?.sharedChecklist?.drain()
                 self?.resurfaces?.drain()
                 await self?.flushOutbox()
@@ -288,7 +295,8 @@ final class FeedViewModel: ObservableObject {
         files: [PendingFile] = [],
         linkURL: URL? = nil,
         collectionId: UUID? = nil,
-        photoDraft: PendingEntry? = nil
+        photoDraft: PendingEntry? = nil,
+        attachmentOrder: [UUID]? = nil
     ) -> UUID? {
         guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id else { return nil }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -302,7 +310,8 @@ final class FeedViewModel: ObservableObject {
                 linkURL: linkURL?.absoluteString,
                 collectionId: collectionId,
                 authorUserId: owner,
-                photoDraft: photoDraft
+                photoDraft: photoDraft,
+                attachmentOrder: attachmentOrder
             )
             pendingEntries.append(pending)
             kickFlush()
@@ -314,15 +323,16 @@ final class FeedViewModel: ObservableObject {
     }
 
     func kickFlush() {
-        drainSharedReplies()
+        drainReplies()
+        drainAttachmentEdits()
         sharedChecklist?.drain()
         resurfaces?.drain()
         Task { await flushOutbox() }
     }
 
-    private func drainSharedReplies() {
-        guard multiplayer != nil else { return }
-        for reply in pendingReplies where reply.share_context_id != nil {
+    private func drainReplies() {
+        let failed = Set(discussionWrites.filter(\.failed).map(\.id))
+        for reply in pendingReplies where !failed.contains(reply.id) {
             deliverReply(reply, initialSend: false)
         }
     }
@@ -332,7 +342,8 @@ final class FeedViewModel: ObservableObject {
         sharedReplyRetry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
             self?.sharedReplyRetry = nil
-            self?.drainSharedReplies()
+            self?.drainReplies()
+            self?.drainAttachmentEdits()
         }
     }
 
@@ -436,14 +447,30 @@ final class FeedViewModel: ObservableObject {
         return (cleanedContent, link)
     }
 
-    private func saveRoot(_ pending: PendingEntry, owner: UUID) async throws -> [EntryAttachment] {
-        let (content, link) = Self.rootContent(pending)
+    private func orderedAttachments(_ attachments: [EntryAttachment], for pending: PendingEntry) -> [EntryAttachment] {
+        guard let order = pending.attachmentOrder, !order.isEmpty else { return attachments }
+        let photoIDs = pending.imageFilenames.map { UUID(uuidString: String($0.dropLast(4))) }
+        let ids = photoIDs + (pending.files ?? []).map { Optional($0.id) }
+        let byID = Dictionary(uniqueKeysWithValues: zip(ids, attachments).compactMap { id, attachment in
+            id.map { ($0, attachment) }
+        })
+        let assigned = Set(order)
+        let ordered = order.compactMap { byID[$0] }
+        let unassigned = attachments.enumerated().filter { index, _ in
+            index >= ids.count || ids[index].map { !assigned.contains($0) } != false
+        }.map(\.element)
+        return ordered + unassigned
+    }
+
+    private func uploadAttachments(_ pending: PendingEntry, owner: UUID) async throws -> [EntryAttachment] {
         var attachments: [EntryAttachment] = []
         let imagePayloads = try outbox.loadImageDatas(for: pending)
         if !imagePayloads.isEmpty {
             // Staged bytes ARE the upload payload — no second
             // decode/encode generation at flush time.
-            let uploaded = try await attachmentStorage.uploadImageData(imagePayloads, entryId: pending.id, userId: owner)
+            let uploaded = try await attachmentStorage.uploadImageData(
+                imagePayloads, entryId: pending.id, userId: owner, privateMedia: pending.discussion != nil
+            )
             // Seed the shared image cache so the promoted row renders
             // the uploaded object keys straight from memory.
             // Decode happens off-main; the swap waits for it.
@@ -473,10 +500,16 @@ final class FeedViewModel: ObservableObject {
                 file,
                 fileURL: fileURL,
                 thumbnailURL: file.thumbnailFilename.map { outbox.fileURL(for: $0) },
-                userId: owner
+                userId: owner, privateMedia: pending.discussion != nil
             ))
         }
         attachments += fileAttachments
+        return orderedAttachments(attachments, for: pending)
+    }
+
+    private func saveRoot(_ pending: PendingEntry, owner: UUID) async throws -> [EntryAttachment] {
+        let (content, link) = Self.rootContent(pending)
+        var attachments = try await uploadAttachments(pending, owner: owner)
         if let link {
             attachments.append(link)
         }
@@ -604,8 +637,10 @@ final class FeedViewModel: ObservableObject {
     /// offline: originals move into the file cache, and thumbnails seed the image
     /// cache under their stable object keys.
     private func adoptUploadedFiles(of pending: PendingEntry, attachments: [EntryAttachment]) {
-        for (file, attachment) in zip(pending.files ?? [], attachments) {
-            guard let metadata = attachment.file else { continue }
+        for file in pending.files ?? [] {
+            guard let owner = pending.authorUserId else { continue }
+            let path = AttachmentStorage.filePath(fileId: file.id, name: file.name, userId: owner)
+            guard let metadata = attachments.first(where: { $0.file?.path == path })?.file else { continue }
             try? FileCache.shared.adopt(
                 outbox.fileURL(for: file.localFilename),
                 path: metadata.path,
@@ -1135,6 +1170,7 @@ final class FeedViewModel: ObservableObject {
         do {
             _ = try await retrySharedMutation { try await multiplayer.delete(entry, mutationID: mutationID) }
             await refreshSharedEntry(entry.id)
+            await attachmentStorage.removeObjects(for: entry.attachments ?? [])
             return true
         } catch {
             await refreshSharedEntry(entry.id)
@@ -1239,7 +1275,164 @@ final class FeedViewModel: ObservableObject {
         return true
     }
 
+    func queueAttachmentReply(content: String, parent: Entry, photos: ComposerPhotoDraft,
+                              files: ComposerFileStager, order: [UUID]) -> Bool {
+        guard !parent.isTombstone else { return false }
+        guard let queued = queueDiscussionWrite(.init(kind: .reply, entry: parent),
+                                                content: content, photos: photos, files: files, order: order),
+              let reply = pendingAttachmentReply(queued) else { return false }
+        pendingReplies.append(reply)
+        deliverReply(reply, initialSend: true)
+        return true
+    }
+
+    func queueAttachmentEdit(entry: Entry, content: String, retained: [EntryAttachment],
+                             photos: ComposerPhotoDraft, files: ComposerFileStager, order: [UUID]) -> Bool {
+        guard entry.user_id == currentUserId, !entry.isTombstone, pendingEditorUpdate(entry.id) == nil
+        else { return false }
+        guard queueDiscussionWrite(.init(kind: .edit, entry: entry, retained: retained),
+                                   content: content, photos: photos, files: files, order: order) != nil else { return false }
+        drainAttachmentEdits()
+        return true
+    }
+
+    func pendingEditorUpdate(_ entryID: UUID) -> PendingEntry? {
+        discussionWrites.first { $0.discussion?.kind == .edit && $0.discussion?.entry.id == entryID }
+    }
+
+    func stagedEditorAttachments(_ pending: PendingEntry) -> [EntryAttachment] {
+        (pending.discussion?.retained ?? []) + (displayEntry(for: pending).attachments ?? [])
+    }
+
+    /// Preserve the exact payload across an uncertain delivery. A confirmed
+    /// revision conflict can be retried against the version the author reviewed.
+    func retryEditorUpdate(_ pending: PendingEntry, reviewed entry: Entry) -> Bool {
+        guard var update = pendingEditorUpdate(entry.id), update.id == pending.id, update.failed,
+              update.authorUserId == currentUserId, let write = update.discussion else { return false }
+        if update.attempts == 409 {
+            guard entry.revision > write.entry.revision, entry.attachments == write.entry.attachments else {
+                onAttachmentEditFailure?("The posted attachments changed. Discard the saved edit and start from the latest entry.")
+                return false
+            }
+            update.discussion?.entry = entry
+        }
+        update.failed = false
+        update.attempts = 0
+        guard (try? outbox.persist(update)) != nil else { return false }
+        discussionWrites = discussionWrites.map { $0.id == update.id ? update : $0 }
+        drainAttachmentEdits()
+        return true
+    }
+
+    func discardEditorUpdate(_ pending: PendingEntry) {
+        guard let id = pending.discussion?.entry.id, pendingEditorUpdate(id)?.id == pending.id,
+              pending.failed, pending.authorUserId == currentUserId else { return }
+        outbox.remove(pending)
+        discussionWrites.removeAll { $0.id == pending.id }
+    }
+
+    private func queueDiscussionWrite(_ write: PendingDiscussionWrite, content: String, photos: ComposerPhotoDraft,
+                                      files: ComposerFileStager, order: [UUID]) -> PendingEntry? {
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id, owner == photos.owner,
+              !photos.blocksSend, !files.isStaging else { return nil }
+        do {
+            let pending = try outbox.enqueue(content: content, images: [], files: files.readyFiles, linkURL: nil,
+                collectionId: nil, authorUserId: owner, photoDraft: photos.readyRecord,
+                photoScope: photos.scope, discussion: write, attachmentOrder: order)
+            discussionWrites.append(pending)
+            photos.didEnqueue()
+            files.didEnqueue()
+            return pending
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func pendingAttachmentReply(_ pending: PendingEntry) -> Entry? {
+        guard let write = pending.discussion, write.kind == .reply, let owner = pending.authorUserId else { return nil }
+        let parent = write.entry
+        return Entry(id: pending.id, user_id: owner, parent_id: parent.id, root_id: parent.root_id ?? parent.id,
+                     depth: parent.depth + 1, content: pending.content, created_at: pending.createdAt, pinned_at: nil,
+                     isContentHidden: false, comment_count: nil, resurface_count: 0, fire_count: 0,
+                     attachments: displayEntry(for: pending).attachments, collection_id: nil, collection_name: nil,
+                     collection_parent_id: nil, collection_parent_name: nil, share_context_id: parent.share_context_id,
+                     last_mutation_id: pending.id)
+    }
+
+    private func completeDiscussionWrite(_ pending: PendingEntry, attachments: [EntryAttachment]) throws {
+        try outbox.removeRecord(pending)
+        adoptUploadedFiles(of: pending, attachments: attachments)
+        discussionWrites.removeAll { $0.id == pending.id }
+        outbox.removePayloads(pending)
+    }
+
+    private func handleDiscussionFailure(_ pending: PendingEntry, error: Error) {
+        guard currentUserId == pending.authorUserId, supabase.auth.currentSession?.user.id == pending.authorUserId,
+              !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
+        if Self.isTransientOutboxError(error) || (error as? URLError)?.code == .resourceUnavailable {
+            scheduleSharedReplyRetry()
+            return
+        }
+        var failed = pending
+        failed.failed = true
+        if let postgrest = error as? PostgrestError, ["PT409", "40001"].contains(postgrest.code ?? "") {
+            failed.attempts = 409
+        }
+        do {
+            try outbox.persist(failed)
+            discussionWrites = discussionWrites.map { $0.id == failed.id ? failed : $0 }
+        } catch {
+            scheduleSharedReplyRetry()
+        }
+        if pending.discussion?.kind == .edit {
+            onAttachmentEditFailure?("Couldn’t sync the edit. Your changes are saved on this device.")
+        }
+    }
+
+    private func drainAttachmentEdits() {
+        for pending in discussionWrites where pending.discussion?.kind == .edit && !pending.failed {
+            guard let write = pending.discussion, let owner = pending.authorUserId,
+                  owner == currentUserId, owner == supabase.auth.currentSession?.user.id,
+                  sendingEdits.insert(pending.id).inserted else { continue }
+            let target = write.entry
+            persistThreadChange(rootId: target.root_id) { [self] in
+                defer { sendingEdits.remove(pending.id) }
+                do {
+                    let uploaded = try await uploadAttachments(pending, owner: owner)
+                    let attachments = write.retained + uploaded
+                    _ = try await repository.saveEditorUpdate(target, content: pending.content, attachments: attachments,
+                                                              mutationID: pending.id)
+                    guard currentUserId == owner, supabase.auth.currentSession?.user.id == owner else { return }
+                    guard let updated = try await repository.fetchEntry(id: target.id) else {
+                        throw URLError(.resourceUnavailable)
+                    }
+                    try completeDiscussionWrite(pending, attachments: attachments)
+                    if updated.share_context_id != nil { publishSharedEntry(updated) }
+                    else {
+                        publishInPlacePatch(updated)
+                        attachmentEditConfirmed.send(updated)
+                    }
+                    if updated.parent_id != nil { onCommentContentChanged?() }
+                    onAttachmentEditSuccess?(updated)
+                    let removed = (target.attachments ?? []).filter { old in
+                        !attachments.contains(where: { $0.url == old.url })
+                    }
+                    await attachmentStorage.removeObjects(for: removed)
+                } catch {
+                    handleDiscussionFailure(pending, error: error)
+                }
+            }
+        }
+    }
+
     func retryReply(_ reply: Entry) {
+        if var pending = discussionWrites.first(where: { $0.id == reply.id && $0.failed }) {
+            pending.failed = false
+            pending.attempts = 0
+            guard (try? outbox.persist(pending)) != nil else { return }
+            discussionWrites = discussionWrites.map { $0.id == pending.id ? pending : $0 }
+        }
         deliverReply(reply, initialSend: false)
     }
 
@@ -1257,37 +1450,53 @@ final class FeedViewModel: ObservableObject {
                 guard session.user.id == reply.user_id else { return }
                 let confirmed: Entry
                 let alreadyStored: Bool
+                let write = discussionWrites.first { $0.id == reply.id }
+                let attachments: [EntryAttachment]?
+                if let write { attachments = try await uploadAttachments(write, owner: reply.user_id) }
+                else { attachments = nil }
                 if let contextID = reply.share_context_id {
                     guard let multiplayer else { return }
                     let savedID = try await retrySharedMutation {
-                        try await multiplayer.append(reply, contextID: contextID, parentID: parentId)
+                        try await multiplayer.append(reply, contextID: contextID, parentID: parentId, attachments: attachments)
                     }
-                    guard savedID == reply.id else { return }
+                    guard savedID == reply.id else { throw CocoaError(.fileReadCorruptFile) }
                     // An authorized canonical read also prevents a receipt
                     // replay after revocation from putting content back in view.
                     guard let row = try await repository.fetchEntry(id: reply.id),
-                          row.user_id == reply.user_id, row.share_context_id == contextID else { return }
+                          row.user_id == reply.user_id, row.share_context_id == contextID else {
+                        throw URLError(.userAuthenticationRequired)
+                    }
                     confirmed = row
                     alreadyStored = true
                 } else {
                     do {
                         try await repository.insertComment(id: reply.id, userId: reply.user_id,
                                                            parentId: parentId, rootId: rootId,
-                                                           depth: reply.depth, content: reply.content)
-                        confirmed = reply
+                                                           depth: reply.depth, content: reply.content, attachments: attachments)
+                        if write != nil {
+                            guard let stored = try await repository.fetchEntry(id: reply.id) else { throw URLError(.resourceUnavailable) }
+                            confirmed = stored
+                        } else {
+                            confirmed = reply
+                        }
                         alreadyStored = false
                     } catch where Self.isDuplicateKey(error) {
                         // Verify a lost acknowledgement against the original payload.
                         guard let row = try await repository.fetchEntry(id: reply.id),
                               row.id == reply.id, row.user_id == reply.user_id, row.root_id == rootId,
-                              row.parent_id == parentId, row.depth == reply.depth, row.content == reply.content
+                              row.parent_id == parentId, row.depth == reply.depth, row.content == reply.content,
+                              attachments == nil || row.attachments == attachments
                         else { throw error }
                         confirmed = row
                         alreadyStored = true
                     }
                 }
                 guard currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id else { return }
-                try outbox.removeConfirmedReply(reply)
+                if let write {
+                    try completeDiscussionWrite(write, attachments: confirmed.attachments ?? [])
+                } else {
+                    try outbox.removeConfirmedReply(reply)
+                }
                 pendingReplies.removeAll { $0.id == reply.id }
                 if !initialSend && !alreadyStored {
                     applyCommentCountDelta(rootId: rootId, delta: 1)
@@ -1298,7 +1507,9 @@ final class FeedViewModel: ObservableObject {
                 if initialSend, currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id {
                     applyCommentCountDelta(rootId: rootId, delta: -1)
                 }
-                if reply.share_context_id != nil, (error as NSError).domain == NSURLErrorDomain {
+                if let write = discussionWrites.first(where: { $0.id == reply.id }) {
+                    handleDiscussionFailure(write, error: error)
+                } else if Self.isTransientOutboxError(error) {
                     scheduleSharedReplyRetry()
                 }
                 // The submitted text stays on disk until a matching receipt.

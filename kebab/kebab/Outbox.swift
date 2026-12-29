@@ -41,6 +41,8 @@ nonisolated struct PendingEntry: Codable, Identifiable, Equatable, Sendable {
     /// Present once a collection-targeted root is acknowledged. An empty
     /// array is a saved text-only root; nil also decodes older queue records.
     var savedAttachments: [EntryAttachment]? = nil
+    var discussion: PendingDiscussionWrite? = nil
+    var attachmentOrder: [UUID]? = nil
     var attempts: Int = 0
     /// True after repeated server rejections (not mere connectivity loss);
     /// surfaces the tappable warning state in the feed.
@@ -177,21 +179,21 @@ nonisolated final class OutboxStore: @unchecked Sendable {
 
     // Draft records share the queue format and directory. Only .json records
     // drain. Renaming an owner's .draft is the commit point for a photo send.
-    private func draftURL(owner: UUID) -> URL {
-        directory.appendingPathComponent(owner.uuidString + ".draft")
+    private func draftURL(owner: UUID, scope: String? = nil) -> URL {
+        directory.appendingPathComponent(draftName(owner: owner, scope: scope) + ".draft")
     }
 
-    func loadPhotoDraft(owner: UUID) throws -> PendingEntry? {
+    func loadPhotoDraft(owner: UUID, scope: String? = nil) throws -> PendingEntry? {
         let data: Data
-        do { data = try Data(contentsOf: draftURL(owner: owner)) }
+        do { data = try Data(contentsOf: draftURL(owner: owner, scope: scope)) }
         catch CocoaError.fileReadNoSuchFile { return nil }
         let draft = try decoder.decode(PendingEntry.self, from: data)
         guard draft.authorUserId == owner else { throw CocoaError(.fileReadCorruptFile) }
         return draft
     }
 
-    func writePhotoDraft(_ draft: PendingEntry, owner: UUID) throws {
-        let url = draftURL(owner: owner)
+    func writePhotoDraft(_ draft: PendingEntry, owner: UUID, scope: String? = nil) throws {
+        let url = draftURL(owner: owner, scope: scope)
         if draft.imageFilenames.isEmpty {
             try FileManager.default.removeItem(at: url)
         } else {
@@ -204,10 +206,11 @@ nonisolated final class OutboxStore: @unchecked Sendable {
     /// resize, no encode, no main-thread image work.
     /// Files were staged at attach time, so they're only referenced here.
     @MainActor
-    func enqueue(content: String, images: [PendingImage], files: [PendingFile] = [], linkURL: String?, collectionId: UUID?, authorUserId: UUID?, photoDraft: PendingEntry? = nil) throws -> PendingEntry {
+    func enqueue(content: String, images: [PendingImage], files: [PendingFile] = [], linkURL: String?, collectionId: UUID?, authorUserId: UUID?, photoDraft: PendingEntry? = nil, photoScope: String? = nil,
+                 discussion: PendingDiscussionWrite? = nil, attachmentOrder: [UUID]? = nil) throws -> PendingEntry {
         if let photoDraft {
             guard images.isEmpty, !photoDraft.imageFilenames.isEmpty, let owner = authorUserId,
-                  owner == photoDraft.authorUserId, let saved = try loadPhotoDraft(owner: owner),
+                  owner == photoDraft.authorUserId, let saved = try loadPhotoDraft(owner: owner, scope: photoScope),
                   saved.id == photoDraft.id, saved.imageFilenames == photoDraft.imageFilenames else {
                 throw OutboxPhotoError.unreadable
             }
@@ -220,7 +223,7 @@ nonisolated final class OutboxStore: @unchecked Sendable {
                 try writeAtomically(image.jpegData, imageURL(for: filename))
                 filenames.append(filename)
             }
-            let pending = PendingEntry(
+            var pending = PendingEntry(
                 id: id,
                 content: content,
                 collectionId: collectionId,
@@ -230,9 +233,11 @@ nonisolated final class OutboxStore: @unchecked Sendable {
                 createdAt: Date(),
                 authorUserId: authorUserId
             )
+            pending.discussion = discussion
+            pending.attachmentOrder = attachmentOrder
             if photoDraft != nil, let owner = authorUserId {
-                try writePhotoDraft(pending, owner: owner)
-                try FileManager.default.moveItem(at: draftURL(owner: owner), to: jsonURL(for: id))
+                try writePhotoDraft(pending, owner: owner, scope: photoScope)
+                try FileManager.default.moveItem(at: draftURL(owner: owner, scope: photoScope), to: jsonURL(for: id))
             } else {
                 try persist(pending)
             }
@@ -350,10 +355,44 @@ nonisolated final class OutboxStore: @unchecked Sendable {
         }
     }
 
-    /// Non-photo file imports have no persistent draft. Sweep only their directory.
+    private func draftName(owner: UUID, scope: String?) -> String {
+        [owner.uuidString, scope].compactMap { $0 }.joined(separator: "-")
+    }
+
+    private func draftFilesURL(owner: UUID, scope: String?) -> URL {
+        directory.appendingPathComponent(draftName(owner: owner, scope: scope) + ".draftfiles")
+    }
+
+    func draftFiles(owner: UUID, scope: String?) -> [PendingFile] {
+        let committedFiles = Set(loadAll().filter { $0.authorUserId == owner }.flatMap { $0.files ?? [] }.map(\.id))
+        return readDraftFiles(draftFilesURL(owner: owner, scope: scope)).filter {
+            !committedFiles.contains($0.id) && FileManager.default.fileExists(atPath: fileURL(for: $0.localFilename).path)
+        }
+    }
+
+    private func readDraftFiles(_ url: URL) -> [PendingFile] {
+        guard let bytes = try? Data(contentsOf: url) else { return [] }
+        return (try? decoder.decode([PendingFile].self, from: bytes)) ?? []
+    }
+
+    func writeDraftFiles(_ files: [PendingFile], owner: UUID, scope: String?) throws {
+        let url = draftFilesURL(owner: owner, scope: scope)
+        if files.isEmpty {
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        } else {
+            try writeAtomically(encoder.encode(files), url)
+        }
+    }
+
+    private func draftRecords(withExtension ext: String) -> [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return urls.filter { $0.pathExtension == ext }
+    }
+
+    /// Retain staged bytes referenced by either an editable draft or a committed write.
     func sweepOrphanedFiles(keeping pending: [PendingEntry]) {
         var referenced = Set<String>()
-        for file in pending.flatMap({ $0.files ?? [] }) {
+        for file in pending.flatMap({ $0.files ?? [] }) + draftRecords(withExtension: "draftfiles").flatMap(readDraftFiles) {
             referenced.insert(file.localFilename)
             if let thumbnail = file.thumbnailFilename { referenced.insert(thumbnail) }
         }
@@ -370,8 +409,15 @@ nonisolated final class OutboxStore: @unchecked Sendable {
     /// Retire only records attributed to the account whose session ended.
     func purge(owner: UUID) {
         for entry in loadAll() where entry.authorUserId == owner { remove(entry) }
-        if let draft = try? loadPhotoDraft(owner: owner) { removePayloads(draft) }
-        try? FileManager.default.removeItem(at: draftURL(owner: owner))
+        for url in draftRecords(withExtension: "draft") where url.lastPathComponent.hasPrefix(owner.uuidString) {
+            if let bytes = try? Data(contentsOf: url), let draft = try? decoder.decode(PendingEntry.self, from: bytes),
+               draft.authorUserId == owner { removePayloads(draft) }
+            try? FileManager.default.removeItem(at: url)
+        }
+        for url in draftRecords(withExtension: "draftfiles") where url.lastPathComponent.hasPrefix(owner.uuidString) {
+            for file in readDraftFiles(url) { removeStaged(file) }
+            try? FileManager.default.removeItem(at: url)
+        }
         try? FileManager.default.removeItem(at: replyDirectory(owner: owner))
         try? FileManager.default.removeItem(at: checklistURL(owner: owner))
         try? FileManager.default.removeItem(at: resurfaceURL(owner: owner))
@@ -396,4 +442,13 @@ nonisolated final class OutboxStore: @unchecked Sendable {
     private func jsonURL(for id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString).json")
     }
+}
+
+/// Irreversible user intent is separated from the editable draft. An edit
+/// targets the original entry even though its upload and receipt have a new ID.
+nonisolated struct PendingDiscussionWrite: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable { case reply, edit }
+    let kind: Kind
+    var entry: Entry
+    var retained: [EntryAttachment] = []
 }

@@ -139,19 +139,7 @@ struct EntryRowView: View {
                             .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
                     }
 
-                    if hasImages {
-                        EntryImageStripView(attachments: entry.imageAttachments)
-
-                        Color.clear
-                            .frame(height: 12)
-                    }
-
-                    if hasFiles {
-                        EntryFilesView(attachments: files)
-
-                        Color.clear
-                            .frame(height: 12)
-                    }
+                    EntryMediaStack(entry: entry)
 
                     if let link = entry.linkAttachment, !entry.isContentHidden {
                         SourceCardView(attachment: link, footerOnlyOpensLink: true)

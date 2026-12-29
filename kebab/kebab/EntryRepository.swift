@@ -15,7 +15,7 @@ final class EntryRepository {
 
     private var columns: String {
         let base = "id,user_id,parent_id,root_id,depth,content,created_at,pinned_at,is_content_hidden,resurface_count,fire_count,attachments"
-        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id,identity,viewer_resurface_count" : base
+        return multiplayerEnabled ? base + ",share_context_id,revision,updated_at,deleted_at,deleted_by,mutation_id,identity,viewer_resurface_count,editor_media" : base
     }
 
     /// Returns entries belonging to `collectionId` ordered by when they were added to the collection.
@@ -136,6 +136,21 @@ final class EntryRepository {
             .execute()
     }
 
+    func saveEditorUpdate(_ entry: Entry, content: String, attachments: [EntryAttachment], mutationID: UUID) async throws -> Int {
+        try await supabase.rpc("kebab_editor_update_107", params: EditorUpdate(
+            p_entry_id: entry.id, p_expected_revision: entry.revision, p_content: content,
+            p_mutation_id: mutationID, p_attachments: attachments
+        )).execute().value
+    }
+
+    private nonisolated struct EditorUpdate: Encodable {
+        let p_entry_id: UUID
+        let p_expected_revision: Int
+        let p_content: String
+        let p_mutation_id: UUID
+        let p_attachments: [EntryAttachment]
+    }
+
     func resurfaceEntry(id: UUID) async throws {
         try await supabase
             .rpc("resurface_entry", params: ["entry_id": id.uuidString])
@@ -148,32 +163,19 @@ final class EntryRepository {
             .execute()
     }
 
-    /// Every image attachment owned by the content a `deleteEntry(id:)` is
-    /// about to destroy — read BEFORE the delete, because the rows that name
-    /// the Storage objects are gone the instant the cascade runs.
-    ///
-    /// `root_id` is denormalized and server-authoritative (a root's `root_id`
-    /// is its own id), so for a root entry `root_id = id` selects the root AND
-    /// every descendant at any depth — the exact set Postgres is about to
-    /// cascade, independent of what the UI happens to have loaded. For a
-    /// comment, `root_id` names its thread rather than its own subtree, so the
-    /// `id.eq` arm selects just that comment. That is complete today: comments
-    /// cannot own images or files (`InsertCommentPayload` has no attachments column and
-    /// both detail views compose replies with `attachments: nil`), so a
-    /// comment's subtree owns no Storage objects. Revisit this query if replies
-    /// ever gain uploads.
-    ///
-    /// RLS scopes the select to `user_id = auth.uid()`, so this only ever sees
-    /// the caller's own rows.
+    /// Read the author's media before the parent_id cascade removes the rows.
     func storedAttachmentsInSubtree(of id: UUID) async throws -> [EntryAttachment] {
-        struct AttachmentsRow: Decodable { let attachments: [EntryAttachment]? }
-        let rows: [AttachmentsRow] = try await supabase
-            .from("entries")
-            .select("attachments")
-            .or("id.eq.\(id.uuidString),root_id.eq.\(id.uuidString)")
-            .execute()
-            .value
-        return rows.flatMap { ($0.attachments ?? []).filter { $0.attachmentType == .image || $0.attachmentType == .file } }
+        guard let target = try await fetchEntry(id: id), target.share_context_id == nil else { return [] }
+        let replies = try await fetchComments(rootId: target.root_id ?? id)
+        let children = Dictionary(grouping: replies.filter { $0.user_id == target.user_id && $0.share_context_id == nil },
+                                  by: \.parent_id)
+        var subtree = [target]
+        var attachments: [EntryAttachment] = []
+        while let row = subtree.popLast() {
+            attachments += (row.attachments ?? []).filter { $0.attachmentType == .image || $0.attachmentType == .file }
+            subtree += children[row.id] ?? []
+        }
+        return attachments
     }
 
     func deleteEntry(id: UUID) async throws {
@@ -187,7 +189,7 @@ final class EntryRepository {
     /// `id` lets callers supply the client-generated id of an optimistic
     /// comment, so the local row and the server row are the same object and
     /// reconciliation is a clean merge (same pattern as insertEntry).
-    func insertComment(id: UUID? = nil, userId: UUID, parentId: UUID, rootId: UUID, depth: Int, content: String) async throws {
+    func insertComment(id: UUID? = nil, userId: UUID, parentId: UUID, rootId: UUID, depth: Int, content: String, attachments: [EntryAttachment]? = nil) async throws {
         let payload = InsertCommentPayload(
             id: id,
             user_id: userId,
@@ -195,7 +197,8 @@ final class EntryRepository {
             root_id: rootId,
             depth: depth,
             content: content,
-            is_content_hidden: false
+            is_content_hidden: false,
+            attachments: attachments
         )
         try await supabase
             .from("entries")
@@ -236,6 +239,7 @@ final class EntryRepository {
         let depth: Int
         let content: String
         let is_content_hidden: Bool
+        let attachments: [EntryAttachment]?
 
         // encodeIfPresent for id: an explicit null would override the column
         // default and violate the primary key (same as InsertEntryPayload).
@@ -248,10 +252,11 @@ final class EntryRepository {
             try container.encode(depth, forKey: .depth)
             try container.encode(content, forKey: .content)
             try container.encode(is_content_hidden, forKey: .is_content_hidden)
+            try container.encodeIfPresent(attachments, forKey: .attachments)
         }
 
         enum CodingKeys: String, CodingKey {
-            case id, user_id, parent_id, root_id, depth, content, is_content_hidden
+            case id, user_id, parent_id, root_id, depth, content, is_content_hidden, attachments
         }
     }
 

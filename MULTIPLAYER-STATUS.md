@@ -9,6 +9,15 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 107
+
+The shared full-screen composer adds attachment-capable replies and
+author-owned edits. Hosted migration `20261229013508` uses the private
+`entry-files` bucket and preserves the existing multiplayer transfer
+contract. The three-account hosted verification passed. TestFlight shows
+`1.0 (107)` as Testing in `kebab-beta` and `kebab-beta-ext`.
+[Composer implementation and release evidence](COMPOSER-STATUS.md).
+
 ## Client 105
 
 Branch `codex/multiplayer-105` starts at

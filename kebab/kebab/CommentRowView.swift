@@ -55,6 +55,13 @@ struct CommentRowView: View {
                             .frame(height: 4)
 
                         contentText
+                        if !comment.isContentHidden && !comment.isTombstone {
+                            EntryMediaStack(entry: comment, spacing: Style.Spacing.x2)
+                            if let link = comment.linkAttachment {
+                                SourceCardView(attachment: link)
+                                    .padding(.top, Style.Spacing.x2)
+                            }
+                        }
 
                         if showsReplyAffordance {
                             Color.clear
@@ -88,6 +95,10 @@ struct CommentRowView: View {
                     Icon("ellipsis", glyphSize: Style.Icon.glyphSmall)
                         .foregroundColor(Style.Color.secondary)
                 }
+                .accessibilityLabel("More comment actions")
+                .padding(10)
+                .contentShape(Rectangle())
+                .padding(-10)
             }
         }
     }

@@ -267,21 +267,6 @@ struct PostedRichBody<Content: View>: View {
         let previewBlocks = preview
         let overflows = previewBlocks != document.blocks || fullHeight > previewHeight + 1
         VStack(alignment: .leading, spacing: 0) {
-            if overflows || expanded {
-                Button {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { expanded.toggle() }
-                } label: {
-                    Icon(expanded ? "composer-collapse" : "composer-expand", glyphSize: Style.Icon.glyphSmall)
-                        .foregroundStyle(Style.Color.secondary)
-                        .frame(width: 44, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(expanded ? "Collapse entry text" : "Expand entry text")
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
             render(expanded ? document.blocks : previewBlocks)
                 .lineLimit(expanded || !shouldMeasure ? nil : blockLineLimit)
                 .background {
@@ -301,6 +286,13 @@ struct PostedRichBody<Content: View>: View {
                         .accessibilityHidden(true)
                     }
                 }
+            if overflows || expanded {
+                Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
+                    .font(Style.Typography.meta())
+                    .foregroundStyle(Style.Color.secondary)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44, alignment: .leading)
+            }
         }
     }
 }

@@ -167,6 +167,7 @@ final class ComposerDocumentEditor {
     var onChange: (String) -> Void = { _ in }
     var onSelection: (MarkupEditing.ActiveFormats) -> Void = { _ in }
     var onUserEdit: () -> Void = {}
+    var showsFormatting = true
     private var isRendering = false
     private var pendingNativeEdit: (range: NSRange, replacement: String)?
 
@@ -208,7 +209,7 @@ final class ComposerDocumentEditor {
         view.typingAttributes = attributes(for: document.lines[index], style: [])
         let active = document.activeFormats(selection)
         onSelection(active)
-        if active.checklist {
+        if showsFormatting && active.checklist {
             let checked = document.lines[index].kind == .checklist(checked: true)
             view.accessibilityCustomActions = [
                 UIAccessibilityCustomAction(name: checked ? "Uncheck item" : "Check item") { [weak self] _ in
@@ -224,14 +225,14 @@ final class ComposerDocumentEditor {
     func shouldChange(_ range: NSRange, replacement: String) -> Bool {
         guard !isRendering, let view, view.markedTextRange == nil else { return true }
         guard NSMaxRange(range) <= document.text.utf16.count else { return true }
-        if replacement == "\n" {
+        if showsFormatting && replacement == "\n" {
             var updated = document
             if let caret = updated.insertReturn(at: range) {
                 commit(updated, selection: NSRange(location: caret, length: 0))
                 return false
             }
         }
-        if replacement.isEmpty, range.length == 1, view.selectedRange.length == 0 {
+        if showsFormatting, replacement.isEmpty, range.length == 1, view.selectedRange.length == 0 {
             let index = document.lineIndex(at: view.selectedRange.location)
             if index > 0, document.offsets[index] == view.selectedRange.location,
                let kind = document.lines[index].kind {
@@ -349,7 +350,7 @@ final class ComposerDocumentEditor {
         }
         storage.endEditing()
         if view.selectedRange != selection { view.selectedRange = selection }
-        view.updateGutter(document)
+        view.updateGutter(showsFormatting ? document : ComposerDocument())
         view.invalidateIntrinsicContentSize()
         isRendering = false
         selectionDidChange()
@@ -357,17 +358,17 @@ final class ComposerDocumentEditor {
 
     private func attributes(for line: ComposerDocument.Line, style: Markup.InlineStyle) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        if let kind = line.kind {
+        if showsFormatting, let kind = line.kind {
             let indent = CGFloat(line.level) * ComposerDocumentTextView.listIndent + ComposerDocumentTextView.markerWidth(kind)
             paragraph.firstLineHeadIndent = indent
             paragraph.headIndent = indent
         }
-        let checked = line.kind == .checklist(checked: true)
+        let checked = showsFormatting && line.kind == .checklist(checked: true)
         return [
             .paragraphStyle: paragraph,
-            .font: Style.Typography.faceUIFont(16, MarkupText.weight(for: style) ?? .regular),
+            .font: Style.Typography.faceUIFont(16, MarkupText.weight(for: showsFormatting ? style : []) ?? .regular),
             .foregroundColor: checked ? Style.Color.secondaryUIColor : Style.Color.primaryTextUIColor,
-            .strikethroughStyle: (checked || style.contains(.strikethrough)) ? NSUnderlineStyle.single.rawValue : 0
+            .strikethroughStyle: (checked || (showsFormatting && style.contains(.strikethrough))) ? NSUnderlineStyle.single.rawValue : 0
         ]
     }
 }

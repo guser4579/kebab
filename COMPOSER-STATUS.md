@@ -1,3 +1,85 @@
+# Composer and rich text in build 107
+
+Branch `codex/composer-107` starts at `7ee0d4564cc87c932e02d90eebb4887a71e01ad3`.
+
+## Composer and posting
+
+- Kebab's existing bottom-up full-screen Edit presentation now handles entry
+  and reply drafts as well as three-dot edits. The compact composer keeps
+  text, dictation, attachments entry, and send. Its corner icon opens the
+  editor after typing. Posted rich bodies use a text disclosure.
+- The editor preserves UTF-16 selection and keyboard focus across the two
+  presentations. Formatting, live checklist controls, and attachment
+  editing appear in the full-screen editor. Only new root entries show the
+  optional collection and conditional sub-collection selectors.
+- Photos, Files, and Camera feed the existing staging pipeline. Editable
+  drafts scope their photos and files to the signed-in account and, for
+  replies and edits, to the target. The outbox preserves the attachment
+  order, stable identifiers, and local previews across relaunch. Closing
+  an unsaved edit discards its changes. An accepted offline edit stays
+  queued against the original entry and syncs in place.
+- Posted comment media uses the same photo viewer, file cards, and signed
+  delivery as entry media. Adjacent attachments of the same kind share
+  a strip and maintain the order from the draft.
+
+## Hosted media
+
+`20261231160000_multiplayer_composer_107.sql` was applied to Supabase
+`bjhyaqjimicxtgulvnrl` as hosted migration `20261229013508`
+(`kebab_multiplayer_composer_107_363f1e58481c`). The additive migration uses
+the existing private `entry-files` bucket for reply and edit photos and
+thumbnails, with a private table of entry-to-object associations. The legacy
+photo bucket is public and continues to serve its existing capture and
+avatar paths. This migration does not move historical objects.
+
+Shared writes compare author and membership, bind owned uploaded objects,
+and commit the body, attachment order, revision, and idempotency receipt
+together. Shared objects stay out of the legacy attachment column. Valid
+members can request signed delivery. Removed media and tombstones revoke
+new signing immediately. Previously issued signed URLs expire on their
+normal schedule. Existing account removal inventories the same private
+bucket. Physical removal after an edit or deletion is best effort, with
+scheduled orphan cleanup still a follow-up.
+
+The migration was applied twice to the local fixture to verify repeatability.
+Hosted verification used Avery, Blake, and an outsider. It passed
+attachment-only replies, ordered file/photo delivery, original and
+thumbnail byte checks, duplicate receipt replay, Activity Center,
+Realtime audience, author-only edits, stale-revision rejection, media
+removal and tombstone boundaries. Cleanup was verified for all three
+synthetic accounts.
+
+## Verification and release
+
+The complete Xcode test suites passed on the archive source, with 294 Debug
+and 293 Release tests. Native iPhone 17 and iPhone SE runs covered the
+compact-to-full-screen handoff, light and dark appearances, Accessibility
+Extra Large, selection, checklist continuation and checked state, offline
+posting and relaunch, three-dot comment edit and cancel, and native Files
+and Photos presentation. A picked photo was restored after relaunch, then
+removed before submission. The hosted three-account check uploaded and
+downloaded the actual comment attachment bytes.
+
+The QA simulator cannot capture a new photo with a physical camera.
+Spoken VoiceOver feedback and a physical TestFlight install were outside
+the verified coverage. Older clients ignore the new shared-media projection,
+so they can read the reply text but need build 107 to see its attachments.
+
+Xcode signed Release `com.sean.kebab` version `1.0 (107)` using Apple
+Distribution team `CPAS7LJ7Q5`. The local signed export SHA-256 is
+`54a8c8d33165cf9df883b4d1de2756e4909653ed268d51484ec2140aa7d19bf1`.
+Apple accepted the upload at 01:46:59 UTC on December 29, 2026.
+[Build 1.0 (107)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/3fcfc77b-e705-4c1a-ae59-4b949b727afe)
+shows **Testing** in `kebab-beta` and `kebab-beta-ext`. The internal group
+received the build automatically. The external group received it through
+TestFlight Beta App Review with the What to Test notes saved.
+
+The archive, signed export, simulator captures, hosted verification logs,
+and App Store Connect screenshots are in
+`/Users/seanforquer/Documents/Codex/Kebab-TestFlight-107-Evidence.NyTwLd`.
+
+---
+
 # Composer and rich text in build 106
 
 Branch `codex/composer-106` starts at build 105 commit

@@ -204,23 +204,6 @@ private struct EntryActionsHost: ViewModifier {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                                 editEntry = nil
                             }
-                            // No authoritative reload: the optimistic patch in
-                            // updateEntryContent is the visible truth and fans
-                            // out to every warm scope. A reload here could
-                            // even race the in-flight persist and briefly
-                            // revert the edit.
-                        },
-                        onPersistSuccess: {
-                            // Editing is a strong resume signal.
-                            recentActivityStore.record(
-                                rootId: entry.root_id ?? entry.id,
-                                contextEntryId: entry.id,
-                                kind: .edited
-                            )
-                        },
-                        onPersistFailure: {
-                            // updateEntryContent already rolled the row back.
-                            noticeCenter.show("Couldn\u{2019}t save edit")
                         }
                     )
                     .transition(.move(edge: .bottom))

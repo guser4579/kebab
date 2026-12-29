@@ -449,10 +449,94 @@ async function runHostedContract() {
   console.log("Legacy private entry CRUD and collaborator preservation during account retirement passed.");
 }
 
+async function runComposer107() {
+  const [author, recipient, outsider] = await Promise.all(
+    ["avery", "blake", "outsider"].map(name => signIn(`${name}-editor-${fixtureTag}@kebab.example`))
+  );
+  const rpc = (user, name, body, status) => request(`/rest/v1/rpc/${name}`, {
+    jwt: user.jwt, method: "POST", body, status
+  });
+  const list = (user, id) => rpc(user, "kebab_editor_media_107", { p_entry_id: id });
+  const root = await createEntry(request, author, "Hosted full-screen composer fixture");
+  const { context_id } = await rpc(author, "multiplayer_share_with_email", {
+    p_entry_id: root, p_email: recipient.email, p_opaque_token: randomBytes(32).toString("base64url"),
+    p_mutation_id: randomUUID()
+  });
+
+  const id = randomUUID();
+  const fileID = randomUUID();
+  const image = `${recipient.id}/${id}-0.jpg`;
+  const file = `${recipient.id}/${fileID}.txt`;
+  const thumb = `${recipient.id}/${fileID}-thumb.jpg`;
+  const fileBytes = Buffer.from("Kebab composer verification fixture");
+  const jpeg = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
+  const bucket = "entry-files";
+  stage = "uploading original and thumbnail bytes into private editor storage";
+  for (const [path, bytes, type] of [[image, jpeg, "image/jpeg"], [file, fileBytes, "text/plain"], [thumb, jpeg, "image/jpeg"]]) {
+    assert((await storageObject(recipient, bucket, path, { method: "POST", bytes, type })).ok);
+    assert(!(await fetch(`${origin}/storage/v1/object/public/${bucket}/${path}`)).ok);
+    assert(!(await storageObject(author, bucket, path)).ok);
+  }
+
+  const attachments = [
+    { type: "file", url: file, file: {
+      name: "Fixture.txt", path: file, size: fileBytes.length, mime: "text/plain", kind: "file", thumb_url: `editor:${thumb}`
+    }},
+    { type: "image", url: `editor:${image}` }
+  ];
+  const append = {
+    p_entry_id: id, p_context_id: context_id, p_parent_id: root, p_content: "", p_mutation_id: id,
+    p_attachments: attachments
+  };
+
+  stage = "inserting an attachment-only reply and retrying its receipt";
+  const waitForSignal = checkRealtime ? await observeShare({ recipient: author, outsider, subjectID: id }) : null;
+  await rpc(outsider, "multiplayer_append_reply_107", append, 403);
+  assert.equal(await rpc(recipient, "multiplayer_append_reply_107", append), id);
+  assert.equal(await rpc(recipient, "multiplayer_append_reply_107", append), id);
+  await rpc(recipient, "multiplayer_append_reply_107", { ...append, p_content: "Different retry" }, 409);
+  await waitForSignal?.();
+  const rows = await request(`/rest/v1/multiplayer_entries_102?id=eq.${id}`, { jwt: author.jwt });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].attachments, null);
+  assert.equal(rows[0].parent_id, root);
+  assert.deepEqual(rows[0].editor_media, attachments);
+  assert.equal(await list(outsider, id), null);
+  const activity = await rpc(author, "multiplayer_activity_with_identity", {});
+  assert(activity.some(item => item.entry_id === id));
+
+  stage = "reading signed attachment bytes as a collaborator";
+  for (const [path, bytes] of [[file, fileBytes], [image, jpeg], [thumb, jpeg]]) {
+    const signed = await request(`/storage/v1/object/sign/${bucket}/${path}`, {
+      jwt: author.jwt, method: "POST", body: { expiresIn: 60 }
+    });
+    await exactBytes(await fetch(origin + "/storage/v1" + signed.signedURL, { redirect: "error" }), bytes);
+    assert(!(await storageObject(outsider, bucket, path)).ok);
+  }
+
+  stage = "editing in place, checking revision conflicts, and revoking removed objects";
+  const update = { p_entry_id: id, p_expected_revision: 0, p_content: "- [ ] Read attachment",
+                   p_mutation_id: randomUUID(), p_attachments: [attachments[0]] };
+  await rpc(author, "kebab_editor_update_107", update, 403);
+  assert.equal(await rpc(recipient, "kebab_editor_update_107", update), 1);
+  assert.equal(await rpc(recipient, "kebab_editor_update_107", update), 1);
+  await rpc(recipient, "kebab_editor_update_107", { ...update, p_mutation_id: randomUUID() }, 409);
+  assert.deepEqual(await list(author, id), [attachments[0]]);
+  assert(!(await storageObject(author, bucket, image)).ok);
+  await rpc(recipient, "multiplayer_delete_entry", { p_entry_id: id, p_expected_revision: 1, p_mutation_id: randomUUID() });
+  assert.equal(await list(author, id), null);
+  assert(!(await storageObject(author, bucket, file)).ok);
+  assert(!(await storageObject(author, bucket, thumb)).ok);
+  console.log("Client 107 passed three-account verification with signed originals, photos and thumbnails.");
+  console.log("Attachment-only reply, ordering, Realtime, Activity Center, idempotency, author edits, and tombstone access passed.");
+}
+
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--native-focus")) {
+  if (process.argv.includes("--client-107-editor")) {
+    await runComposer107();
+  } else if (process.argv.includes("--native-focus")) {
     stage = "native focused thread and realtime reply";
     await runHostedFocus({ request, signIn, observeShare, origin, publishable: keys.publishable });
   } else {

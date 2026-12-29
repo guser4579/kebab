@@ -239,25 +239,22 @@ struct FileAttachmentTests {
     }
 
     @MainActor
-    @Test("Composers keep the editable draft on failure and consume it on successful retry", arguments: [false, true])
-    func composerFailedSave(fullscreen: Bool) {
+    @Test("A compact send keeps the editable draft until the outbox accepts it")
+    func composerFailedSave() {
         let original = "  first line\nsecond line  "
         var draft = original
         let text = Binding(get: { draft }, set: { draft = $0 })
         var accepted = false
         var sends = 0
-        var expanded = fullscreen
         let composer = ComposerView(text: text, maxHeight: 120,
-                                    expanded: Binding(get: { expanded }, set: { expanded = $0 }),
                                     onSent: { _ in sends += 1; return accepted })
         let send = composer.sendIfNeeded
         send()
-        #expect(draft == original && expanded == fullscreen && sends == 1)
+        #expect(draft == original && sends == 1)
         draft += " edit"
         accepted = true
         send()
         #expect(draft.isEmpty && sends == 2)
-        #expect(!expanded)
     }
 
     @MainActor

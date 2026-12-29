@@ -12,6 +12,7 @@ final class AttachmentStorage {
 
     nonisolated static let imagesBucket = "entry-images"
     nonisolated static let filesBucket = "entry-files"
+    nonisolated static let editorImagePrefix = "editor:"
     /// How long a signed URL to an original lasts.
     nonisolated static let signedURLLifetime = 3600
 
@@ -28,21 +29,21 @@ final class AttachmentStorage {
     /// second decode/encode (and no second lossy generation) at upload time.
     /// Safe to call again for the same entry: images that already landed on an
     /// earlier attempt count as uploaded.
-    func uploadImageData(_ payloads: [Data], entryId: UUID, userId: UUID) async throws -> [EntryAttachment] {
+    func uploadImageData(_ payloads: [Data], entryId: UUID, userId: UUID, privateMedia: Bool = false) async throws -> [EntryAttachment] {
         var attachments: [EntryAttachment] = []
         for (index, data) in payloads.enumerated() {
             guard supabase.auth.currentSession?.user.id == userId else { throw CancellationError() }
             let path = Self.imagePath(entryId: entryId, index: index, userId: userId)
             do {
                 _ = try await supabase.storage
-                    .from(Self.imagesBucket)
+                    .from(privateMedia ? Self.filesBucket : Self.imagesBucket)
                     .upload(path, data: data, options: FileOptions(contentType: "image/jpeg"))
             } catch where Self.isDuplicateUpload(error) {
                 // Landed on an earlier attempt, before a later step failed.
             }
             attachments.append(EntryAttachment(
                 type: "image",
-                url: path,
+                url: privateMedia ? Self.editorImagePrefix + path : path,
                 title: nil,
                 favicon_url: nil,
                 image_url: nil
@@ -90,15 +91,16 @@ final class AttachmentStorage {
     /// Uploads a staged file (and its thumbnail) and returns its attachment.
     /// Safe to call again for the same file: objects that already landed on an
     /// earlier attempt count as uploaded.
-    func uploadFile(_ file: PendingFile, fileURL: URL, thumbnailURL: URL?, userId: UUID) async throws -> EntryAttachment {
+    func uploadFile(_ file: PendingFile, fileURL: URL, thumbnailURL: URL?, userId: UUID, privateMedia: Bool = false) async throws -> EntryAttachment {
         let path = Self.filePath(fileId: file.id, name: file.name, userId: userId)
         try await upload(fileURL, owner: userId, to: Self.filesBucket, path: path, mime: file.mime)
 
         var thumbnailKey: String?
         if let thumbnailURL {
             let thumbPath = Self.thumbnailPath(fileId: file.id, userId: userId)
-            try await upload(thumbnailURL, owner: userId, to: Self.imagesBucket, path: thumbPath, mime: "image/jpeg")
-            thumbnailKey = thumbPath
+            try await upload(thumbnailURL, owner: userId, to: privateMedia ? Self.filesBucket : Self.imagesBucket,
+                             path: thumbPath, mime: "image/jpeg")
+            thumbnailKey = privateMedia ? Self.editorImagePrefix + thumbPath : thumbPath
         }
 
         return EntryAttachment(
@@ -172,13 +174,14 @@ final class AttachmentStorage {
     func imageObject(_ reference: String) -> JournalImageObject? {
         guard let owner = supabase.auth.currentSession?.user.id else { return nil }
         return JournalImageObject(reference: reference, storageURL: supabase.storage.configuration.url,
-                                  owner: owner.uuidString.lowercased())
+                                  owner: owner.uuidString.lowercased(), allowsPrivateEditorImages: true)
     }
 
     // Other accounts' paths are supplied only by the authorized identity
     // projections. Keep this path parser separate from entry attachments.
     func profileAvatarObject(_ reference: String) -> JournalImageObject? {
         guard supabase.auth.currentSession != nil else { return nil }
+        guard !reference.hasPrefix(Self.editorImagePrefix) else { return nil }
         if let own = imageObject(reference) { return own }
         let parts = reference.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let owner = UUID(uuidString: String(parts[0])),
@@ -194,18 +197,35 @@ final class AttachmentStorage {
         for attachment in attachments {
             switch attachment.attachmentType {
             case .image:
-                if let path = JournalImageObject(reference: attachment.url, storageURL: storageURL, owner: owner)?.path { images.append(path) }
+                if let path = editorPath(attachment.url, owner: owner) { files.append(path) }
+                else if let path = JournalImageObject(reference: attachment.url, storageURL: storageURL, owner: owner)?.path {
+                    images.append(path)
+                }
             case .file:
                 guard let file = attachment.file else { continue }
                 files.append(file.path)
-                if let thumb = file.thumb_url, let path = JournalImageObject(reference: thumb, storageURL: storageURL, owner: owner)?.path {
-                    images.append(path)
+                if let thumb = file.thumb_url {
+                    if let path = editorPath(thumb, owner: owner) { files.append(path) }
+                    else if let path = JournalImageObject(reference: thumb, storageURL: storageURL, owner: owner)?.path {
+                        images.append(path)
+                    }
                 }
             case .link, nil:
                 continue
             }
         }
         return (images, files)
+    }
+
+    nonisolated static func editorPath(_ reference: String, owner: String? = nil) -> String? {
+        guard reference.hasPrefix(editorImagePrefix) else { return nil }
+        let key = String(reference.dropFirst(editorImagePrefix.count))
+        let parts = key.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil, parts[1].hasSuffix(".jpg"),
+              owner.map({ parts[0].lowercased() == $0.lowercased() }) ?? true,
+              parts[1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-.".contains($0)) })
+        else { return nil }
+        return key
     }
 
     /// Physically removes the Storage objects behind a set of attachments. Call
@@ -222,6 +242,7 @@ final class AttachmentStorage {
         for path in paths.images { imageObject(path)?.evict() }
         for path in paths.files {
             FileCache.shared.evict(path: path)
+            imageObject(Self.editorImagePrefix + path)?.evict()
         }
         await remove(paths.images, from: Self.imagesBucket)
         await remove(paths.files, from: Self.filesBucket)

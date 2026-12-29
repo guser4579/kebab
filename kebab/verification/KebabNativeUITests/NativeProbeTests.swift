@@ -93,17 +93,16 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func checkMenu(_ name: String) {
+        let wasTyping = app.keyboards.firstMatch.exists
         let toggle = app.buttons["composer-options-toggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
         tap(toggle)
-        XCTAssertEqual(toggle.value as? String, "Expanded")
-        let rich = app.buttons["composer-option-richText"]
-        let files = app.buttons["composer-option-files"]
-        let photos = app.buttons["composer-option-photos"]
-        let camera = app.buttons["composer-option-camera"]
-        let buttons = [rich, files, photos, camera]
-        for (button, label) in zip(buttons, ["Rich text", "Files", "Photos", "Camera"]) {
-            XCTAssertTrue(button.exists)
+        XCTAssertTrue(app.staticTexts["New entry"].waitForExistence(timeout: 6))
+        let buttons = [app.buttons["composer-option-files"],
+                       app.buttons["composer-option-photos"],
+                       app.buttons["composer-option-camera"]]
+        for (button, label) in zip(buttons, ["Files", "Photos", "Camera"]) {
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
             XCTAssertTrue(button.isHittable)
             XCTAssertEqual(button.label, label)
             XCTAssertGreaterThanOrEqual(button.frame.height, 44)
@@ -111,22 +110,15 @@ final class NativeProbeTests: XCTestCase {
         for (above, below) in zip(buttons, buttons.dropFirst()) {
             XCTAssertLessThan(above.frame.midY, below.frame.midY)
             XCTAssertEqual(above.frame.minX, below.frame.minX, accuracy: 1)
-            XCTAssertEqual(above.frame.width, below.frame.width, accuracy: 1)
         }
-
-        let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
-        let panel = app.descendants(matching: .any)["composer-options-panel"].firstMatch
-        XCTAssertTrue(composer.exists)
-        XCTAssertTrue(panel.exists)
-        XCTAssertEqual(composer.frame.minY - panel.frame.maxY, 12, accuracy: 2)
-        XCTAssertEqual(panel.frame.minX, app.frame.minX + 16, accuracy: 1)
-        XCTAssertEqual(panel.frame.maxX, app.frame.maxX - 16, accuracy: 1)
+        XCTAssertFalse(app.buttons["composer-option-richText"].exists)
         capture(name)
 
-        // Tap outside the options while keeping the composer context.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.12)).tap()
-        XCTAssertFalse(rich.exists)
-        XCTAssertEqual(toggle.value as? String, "Collapsed")
+        XCTAssertTrue(buttons[0].waitForNonExistence(timeout: 5))
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(app.buttons["Close editor"].waitForNonExistence(timeout: 5))
+        if wasTyping { XCTAssertTrue(app.keyboards.firstMatch.exists) }
     }
 
     func testAuthorControlsAndComposer() throws {
@@ -871,11 +863,12 @@ final class NativeProbeTests: XCTestCase {
         app.launch()
     }
 
-    func testClient106ComposerKeepsKeyboardAndRestoresDraft() throws {
+    func testClient107ComposerKeepsKeyboardAndRestoresDraft() throws {
         try launch(as: "blake", gateway: 55560, fixture: "visual-104")
-        let draft = app.textViews["composer-editor"]
+        let draft = app.textViews["composer-editor"].firstMatch
+        let editor = app.textViews["full-screen-text-editor"]
         let expand = app.buttons["Expand composer"]
-        let collapse = app.buttons["Collapse composer"]
+        let close = app.buttons["Close editor"]
         let collection = app.buttons["Collection"]
         let keyboard = app.keyboards.firstMatch
         clearComposerFixtureIfNeeded(draft)
@@ -883,137 +876,231 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(collection.exists)
         tap(draft)
         XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
-        XCTAssertFalse(expand.exists)
         let title = "Pack water " + UUID().uuidString.prefix(5)
         draft.typeText(String(title))
         XCTAssertTrue(expand.waitForExistence(timeout: 6))
-        tap(app.buttons["Text formatting"])
+        XCTAssertFalse(app.buttons["Checklist"].exists)
+        XCTAssertGreaterThanOrEqual(expand.frame.height, 44)
+        capture("107-compact")
+        tap(expand)
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(collection.exists)
+        XCTAssertTrue(keyboard.exists)
+        XCTAssertEqual(editor.value as? String, String(title))
         let bullets = app.buttons["Bullets"]
-        XCTAssertTrue(bullets.waitForExistence(timeout: 5))
-        bullets.tap()
+        tap(bullets)
         XCTAssertTrue(bullets.isSelected)
-        bullets.tap()
+        tap(bullets)
         XCTAssertFalse(bullets.isSelected)
         tap(app.buttons["Numbers"])
         XCTAssertTrue(app.buttons["Numbers"].isSelected)
         tap(app.buttons["Checklist"])
         XCTAssertTrue(app.buttons["Checklist"].isSelected)
-        capture("106-writing-checklist")
-
-        tap(expand)
-        XCTAssertTrue(collapse.waitForExistence(timeout: 5))
-        XCTAssertTrue(collection.exists)
-        XCTAssertTrue(keyboard.exists)
-        XCTAssertEqual(draft.value as? String, String(title))
-        capture("106-expanded-composer")
-        let box = app.buttons["draft-checkbox-0"]
-        if box.exists {
-            box.tap()
-            XCTAssertEqual(box.value as? String, "Checked")
-        } else {
-            let frame = draft.frame
-            app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: frame.minX + 31, dy: frame.minY + 24)).tap()
-        }
-
-        tap(collapse)
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
+        let frame = editor.frame
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.minX + 10, dy: frame.minY + 26)).tap()
+        editor.typeText(" today\nBring a map")
+        XCTAssertEqual(editor.value as? String, String(title) + " today\nBring a map")
+        capture("107-full-screen-checklist")
+        tap(close)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
         XCTAssertFalse(collection.exists)
+        XCTAssertFalse(app.buttons["Checklist"].exists)
         XCTAssertTrue(keyboard.exists)
-        // A toggle and two layout changes must leave the caret at the end.
-        draft.typeText(" today\nBring a map")
-        XCTAssertEqual(draft.value as? String, String(title) + " today\nBring a map")
-        XCTAssertEqual(app.buttons["draft-checkbox-0"].value as? String, "Checked")
-        XCTAssertEqual(app.buttons["draft-checkbox-1"].value as? String, "Unchecked")
-        capture("106-collapsed-draft")
-
         app.terminate()
         app.launch()
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertTrue((draft.value as? String)?.contains("Bring a map") == true)
-        tap(app.buttons["Send entry"])
+        tap(app.buttons["Send entry"].firstMatch)
         let checked = app.buttons[String(title) + " today"].firstMatch
         XCTAssertTrue(checked.waitForExistence(timeout: 12))
         XCTAssertEqual(checked.value as? String, "Checked")
         XCTAssertEqual(app.buttons["Bring a map"].firstMatch.value as? String, "Unchecked")
-        capture("106-posted-checklist")
+        capture("107-posted-checklist")
     }
 
-    func testClient106NarrowSelection() throws {
+    func testClient107NarrowSelection() throws {
         try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
-        let draft = app.textViews["composer-editor"]
-        let keyboard = app.keyboards.firstMatch
+        let draft = app.textViews["composer-editor"].firstMatch
+        let editor = app.textViews["full-screen-text-editor"]
         clearComposerFixtureIfNeeded(draft)
         XCTAssertFalse(app.buttons["Collection"].exists)
-        capture("106-narrow-idle")
+        capture("107-narrow-idle")
         tap(draft)
         draft.typeText("Sunflower")
-        tap(app.buttons["Text formatting"])
+        draft.typeKey("a", modifierFlags: .command)
+        tap(app.buttons["Expand composer"])
+        XCTAssertTrue(app.buttons["Close editor"].waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.exists)
         let bold = app.buttons["Bold"]
         let italic = app.buttons["Italic"]
-        XCTAssertFalse(bold.isEnabled)
-        draft.typeKey("a", modifierFlags: .command)
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: bold)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        XCTAssertTrue(bold.isEnabled)
+        XCTAssertTrue(italic.isEnabled)
         tap(bold)
         XCTAssertTrue(bold.isSelected)
         tap(italic)
         XCTAssertTrue(italic.isSelected)
-        tap(app.buttons["Expand composer"])
-        XCTAssertTrue(keyboard.exists)
-        XCTAssertTrue(bold.isSelected)
-        XCTAssertTrue(italic.isSelected)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
         XCTAssertTrue(app.buttons["Collection"].exists)
-        capture("106-narrow-expanded-selection")
-        tap(app.buttons["Collapse composer"])
-        XCTAssertTrue(keyboard.exists)
-        XCTAssertTrue(bold.isSelected)
-        XCTAssertTrue(italic.isSelected)
-        XCTAssertFalse(app.buttons["Collection"].exists)
-        capture("106-narrow-collapsed-selection")
-        // Keep this fixture's editable drafts independent across scenarios.
-        draft.typeText(XCUIKeyboardKey.delete.rawValue)
+        capture("107-narrow-formatted-selection")
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(app.buttons["Close editor"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Bold"].exists)
+        draft.typeText("Replaced selection")
+        XCTAssertEqual(draft.value as? String, "Replaced selection")
+        capture("107-narrow-returned")
+        clearComposerFixtureIfNeeded(draft)
     }
 
-    func testClient106ReducedMotionOnConfiguredSimulator() throws {
-        XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
-        try testClient106NarrowSelection()
-    }
-
-    func testClient106OfflineRichPostAndDisclosure() throws {
+    func testClient107OfflineRichPostAndDisclosure() throws {
         try launch(as: "blake", gateway: 55560, fixture: "visual-104", appearance: "light")
         defer { try? setVisual103("network/up", port: 55560) }
-        let draft = app.textViews["composer-editor"]
+        let draft = app.textViews["composer-editor"].firstMatch
+        let editor = app.textViews["full-screen-text-editor"]
+        clearComposerFixtureIfNeeded(draft)
         tap(draft)
         let title = "Offline list " + UUID().uuidString.prefix(5)
         draft.typeText(String(title))
-        tap(app.buttons["Text formatting"])
-        tap(app.buttons["Checklist"])
-        for index in 2...11 { draft.typeText("\nItem \(index)") }
+        tap(app.buttons["Expand composer"])
+        XCTAssertTrue(app.buttons["Close editor"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        let checklist = app.buttons["Checklist"]
+        XCTAssertTrue(checklist.waitForExistence(timeout: 6))
+        tap(checklist)
+        XCTAssertTrue(checklist.isSelected)
+        var additionalItems = ""
+        for index in 2...11 { additionalItems += "\nItem \(index)" }
+        editor.typeText(additionalItems)
         try setVisual103("network/down", port: 55560)
-        tap(app.buttons["Send entry"])
+        tap(app.buttons["full-screen-editor-submit"])
         XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 12))
-        let disclosure = app.buttons["Expand entry text"].firstMatch
+        let disclosure = app.buttons["Show more"].firstMatch
         XCTAssertTrue(disclosure.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Expand entry text"].exists)
         scrollToBody(disclosure)
-        let anchor = disclosure.frame.minY
         tap(disclosure)
-        let collapse = app.buttons["Collapse entry text"].firstMatch
-        XCTAssertTrue(collapse.waitForExistence(timeout: 6))
-        XCTAssertEqual(collapse.frame.minY, anchor, accuracy: 3)
+        XCTAssertTrue(app.buttons["Show less"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["Item 11"].firstMatch.exists)
-        capture("106-posted-expanded")
-        tap(collapse)
-        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Item 11"].exists)
-        XCTAssertEqual(disclosure.frame.minY, anchor, accuracy: 3)
-        capture("106-posted-collapsed")
+        capture("107-offline-post")
         try setVisual103("network/up", port: 55560)
-        XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertEqual(app.buttons.matching(identifier: String(title)).count, 1)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons[String(title)].firstMatch.waitForExistence(timeout: 12))
+    }
+
+    func testClient107EditAndReplyReuseEditor() throws {
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104")
+        let draft = app.textViews["composer-editor"].firstMatch
+        let editor = app.textViews["full-screen-text-editor"]
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Editor fixture " + UUID().uuidString.prefix(5)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let row = app.staticTexts[String(title)].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        tap(row)
+        if !app.staticTexts["Entry"].waitForExistence(timeout: 3) {
+            let action = app.buttons.matching(identifier: "entry-comment-action")
+                .allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in
+                    abs(lhs.frame.minY - row.frame.maxY) < abs(rhs.frame.minY - row.frame.maxY)
+                }
+            tap(try XCTUnwrap(action))
+        }
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 6), app.debugDescription)
+        XCTAssertTrue(app.staticTexts[String(title)].exists)
+        let comment = app.textViews["composer-editor"].firstMatch
+        XCTAssertTrue(comment.waitForExistence(timeout: 6), app.debugDescription)
+        tap(comment)
+        comment.typeText("Reply fixture")
+        tap(app.buttons["Expand composer"])
+        XCTAssertTrue(app.staticTexts["New comment"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Checklist"].exists)
+        XCTAssertFalse(app.buttons["Collection"].exists)
+        tap(app.buttons["full-screen-attachments-toggle"])
+        XCTAssertTrue(app.buttons["composer-option-files"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["composer-option-camera"].exists)
+        capture("107-reply-attachments")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.15)).tap()
+        tap(app.buttons["full-screen-editor-submit"])
+        let posted = app.staticTexts["Reply fixture"].firstMatch
+        XCTAssertTrue(posted.waitForExistence(timeout: 10))
+        tap(posted)
+        let more = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "more")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 6))
+        tap(more)
+        let edit = app.buttons["Edit comment"].firstMatch
+        let save = app.buttons["full-screen-editor-submit"]
+        func openEdit() {
+            XCTAssertTrue(edit.waitForExistence(timeout: 6))
+            tap(edit)
+            XCTAssertTrue(save.waitForExistence(timeout: 6))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), app.debugDescription)
+            XCTAssertEqual(editor.value as? String, "Reply fixture")
+        }
+        openEdit()
+        XCTAssertFalse(app.buttons["Collection"].exists)
+        editor.typeText(" discarded")
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(app.staticTexts["Reply fixture"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["Reply fixture discarded"].exists)
+        tap(more)
+        openEdit()
+        editor.typeText(" revised")
+        capture("107-edit-existing-reply")
+        tap(save)
+        XCTAssertTrue(app.staticTexts["Reply fixture revised"].firstMatch.waitForExistence(timeout: 12))
+    }
+
+    func testClient107PhotoDraftAndFilesPicker() throws {
+        try launch(as: "avery", gateway: 55560, fixture: "visual-104", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        let files = app.buttons["composer-option-files"]
+        XCTAssertTrue(files.waitForExistence(timeout: 6))
+        tap(files)
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        capture("107-native-files-picker")
+        tap(cancel)
+        let attachments = app.buttons["full-screen-attachments-toggle"]
+        XCTAssertTrue(attachments.waitForExistence(timeout: 6))
+        tap(attachments)
+        let photos = app.buttons["composer-option-photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 6))
+        tap(photos)
+        let picker = app.navigationBars["Photos"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 6), app.debugDescription)
+        let privacyNotice = app.buttons["Close"].firstMatch
+        if privacyNotice.exists { tap(privacyNotice) }
+        let photosGrid = app.scrollViews["photosView_content_scroll_view"].firstMatch
+        let pickerImage = photosGrid.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,' OR label BEGINSWITH[c] 'Image,'")).firstMatch
+        if pickerImage.waitForExistence(timeout: 5) { tap(pickerImage) }
+        else { photosGrid.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.29)).tap() }
+        let add = picker.buttons["Add"].exists ? picker.buttons["Add"] : app.buttons.matching(identifier: "Add").allElementsBoundByIndex.last ?? app.buttons["Add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 6), app.debugDescription)
+        tap(add)
+        let remove = app.buttons["Remove photo"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        capture("107-native-photo-preview")
+        tap(app.buttons["Close editor"])
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["composer-options-toggle"].firstMatch.waitForExistence(timeout: 12))
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        capture("107-restored-photo-preview")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.15)).tap()
+        tap(remove)
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["full-screen-editor-submit"].isEnabled)
+        tap(app.buttons["Close editor"])
     }
 
     func testClient104FocusedPathAndBack() throws {

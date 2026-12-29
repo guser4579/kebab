@@ -189,10 +189,11 @@ struct MultiplayerRepository {
         )).execute()
     }
 
-    func append(_ entry: Entry, contextID: UUID, parentID: UUID) async throws -> UUID {
-        try await supabase.rpc("multiplayer_append_reply", params: Reply(
+    func append(_ entry: Entry, contextID: UUID, parentID: UUID, attachments: [EntryAttachment]? = nil) async throws -> UUID {
+        let function = attachments == nil ? "multiplayer_append_reply" : "multiplayer_append_reply_107"
+        return try await supabase.rpc(function, params: Reply(
             p_entry_id: entry.id, p_context_id: contextID, p_parent_id: parentID,
-            p_content: entry.content, p_mutation_id: entry.last_mutation_id ?? entry.id
+            p_content: entry.content, p_mutation_id: entry.last_mutation_id ?? entry.id, p_attachments: attachments
         )).execute().value
     }
 
@@ -293,6 +294,7 @@ struct MultiplayerRepository {
         let p_parent_id: UUID
         let p_content: String
         let p_mutation_id: UUID
+        let p_attachments: [EntryAttachment]?
     }
     private nonisolated struct Edit: Encodable {
         let p_entry_id: UUID
