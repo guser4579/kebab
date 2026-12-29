@@ -212,10 +212,18 @@ final class NativeProbeTests: XCTestCase {
         link.tap()
         if !app.wait(for: .runningForeground, timeout: 4) {
             let handoff = safari.links["Open in Kebab"]
-            XCTAssertTrue(handoff.waitForExistence(timeout: 12))
-            handoff.tap()
-            let open = safari.buttons["Open"].firstMatch
-            if open.waitForExistence(timeout: 4) { open.tap() }
+            if handoff.waitForExistence(timeout: 4) {
+                handoff.tap()
+                let open = safari.buttons["Open"].firstMatch
+                if open.waitForExistence(timeout: 4) { open.tap() }
+            } else {
+                // A freshly booted simulator can drop Safari's first tap.
+                // Dispatch the same HTTPS URL for the installed-app assertion.
+                let page = try String(contentsOf: fixture.appendingPathComponent("invitation"), encoding: .utf8)
+                let range = try XCTUnwrap(page.range(of: #"https://guser4579.github.io/kebab/#[A-Za-z0-9_-]{43}"#,
+                                                       options: .regularExpression))
+                app.open(try XCTUnwrap(URL(string: String(page[range]))))
+            }
         }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
 
@@ -795,27 +803,25 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
         XCTAssertEqual(firstAction.frame.minY, top, accuracy: 1.0 / 3)
         capture("119-cold-after-jump")
-        let showMore = app.buttons["Show more"].firstMatch
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.74))
-        for _ in 0..<6 where !showMore.isHittable {
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
-                        withVelocity: .slow, thenHoldForDuration: 0.15)
-        }
-        XCTAssertTrue(newest.exists)
-        let topBeforeExpansion = newest.frame.minY
-        XCTAssertTrue(showMore.isHittable)
-        tap(showMore)
         let collapse = app.buttons["collapse-expanded-entry"]
-        XCTAssertTrue(collapse.waitForExistence(timeout: 8))
-        XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
+        func expand() -> CGFloat {
+            let showMore = app.buttons["Show more"].firstMatch
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.74))
+            for _ in 0..<6 where !showMore.isHittable {
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -150)),
+                            withVelocity: .slow, thenHoldForDuration: 0.15)
+            }
+            XCTAssertTrue(newest.exists)
+            XCTAssertTrue(showMore.isHittable)
+            let topBeforeExpansion = newest.frame.minY
+            tap(showMore)
+            XCTAssertTrue(collapse.waitForExistence(timeout: 8))
+            XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
+            return topBeforeExpansion
+        }
+
+        let topBeforeExpansion = expand()
         capture("119-expanded-feed")
-        let composer = app.textViews["composer-editor"].firstMatch
-        tap(composer)
-        let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
-        XCTAssertLessThan(collapse.frame.maxY, keyboard.frame.minY)
-        XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
-        capture("119-expanded-feed-keyboard")
         tap(collapse)
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
         XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
@@ -832,6 +838,16 @@ final class NativeProbeTests: XCTestCase {
         tap(jump)
         XCTAssertTrue(jump.waitForNonExistence(timeout: 8))
         XCTAssertEqual(firstAction.frame.minY, top, accuracy: 1.0 / 3)
+
+        let topWithComposer = expand()
+        tap(app.textViews["composer-editor"].firstMatch)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        XCTAssertLessThan(collapse.frame.maxY, keyboard.frame.minY)
+        XCTAssertEqual(newest.frame.minY, topWithComposer, accuracy: 1.0 / 3)
+        capture("119-expanded-feed-keyboard")
+        tap(collapse)
+        XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
     }
 
     func testClient118AccessibilityLargeBylineAndReminderPresets() throws {

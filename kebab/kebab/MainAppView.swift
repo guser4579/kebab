@@ -549,6 +549,11 @@ struct MainAppView: View {
         return min(max(collapsedReserve, stackReserve) + Style.Spacing.base, available)
     }
 
+    private var readableFeedHeight: CGFloat? {
+        guard hasExpandedFeedEntry, !composerFrame.isEmpty, !feedFrame.isEmpty else { return nil }
+        return max(0, composerFrame.minY - feedFrame.minY - Style.Spacing.base)
+    }
+
     private var hasExpandedFeedEntry: Bool {
         expandedFeedEntries[FeedScope(filter: feedViewModel.activeCollectionFilter)] != nil
     }
@@ -764,13 +769,18 @@ struct MainAppView: View {
                     .frame(maxWidth: .infinity)
                     .background(Style.Color.background)
                     .foregroundColor(Style.Color.primaryText)
-                    .safeAreaPadding(.bottom, hasExpandedFeedEntry ? 0 : Style.Layout.feedBottomReserve)
+                    .safeAreaPadding(.bottom, hasExpandedFeedEntry ? collapsePillHitHeight : Style.Layout.feedBottomReserve)
                     .clipped()
                     // The collapse control sits outside the readable viewport.
                     // A bottom-only reserve leaves the visible row origin intact.
                     .padding(.bottom, hasExpandedFeedEntry ? expandedFeedClearance : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                         feedFrame = frame
+                    }
+                    .mask(alignment: .top) {
+                        // A scroll view can draw into its safe-area insets.
+                        // Clip that drawing to the floating controls' actual edge.
+                        Rectangle().frame(height: readableFeedHeight)
                     }
                     .task(id: authViewModel.currentUserId) {
                         composerFiles.configure(owner: authViewModel.currentUserId)
