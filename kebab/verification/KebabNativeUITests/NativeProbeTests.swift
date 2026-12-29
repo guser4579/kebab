@@ -176,12 +176,66 @@ final class NativeProbeTests: XCTestCase {
         let accept = app.buttons["invitation-accept"]
         let entry = app.staticTexts["Invitation 114 HTTPS conversation"]
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
-        XCTAssertFalse(entry.exists)
+        XCTAssertFalse(app.staticTexts["Entry"].exists)
+        XCTAssertEqual(app.staticTexts["invitation-teaser"].label, "Invitation 114 HTTPS conversation")
         capture("114-canonical-universal-link")
         tap(accept)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
         XCTAssertTrue(entry.exists)
         capture("114-canonical-universal-link-entry")
+    }
+
+    func testHostedClient114InvitationAcceptance() throws {
+        continueAfterFailure = false
+        let fixture = URL(string: "http://127.0.0.1:55565")!
+        let session = try JSONDecoder().decode(FocusSession.self, from: Data(contentsOf: fixture.appendingPathComponent("session")))
+        app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+        app.launchArguments = ["-multiplayer_v1", "YES", "-multiplayer_production_qa", "YES",
+                               "-multiplayer_realtime_v1", "YES", "-kebab.appearance", "light"]
+        app.launchEnvironment = [
+            "KEBAB_MULTIPLAYER_SUPABASE_URL": session.origin,
+            "KEBAB_MULTIPLAYER_SUPABASE_KEY": session.publishable,
+            "KEBAB_MULTIPLAYER_QA_EMAIL": session.email,
+            "KEBAB_MULTIPLAYER_QA_OTP": session.otp
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["notifications-bell"].waitForExistence(timeout: 30))
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.open(fixture.appendingPathComponent("invitation"))
+        let link = safari.links["Open hosted invitation"]
+        XCTAssertTrue(link.waitForExistence(timeout: 12))
+        link.tap()
+        if !app.wait(for: .runningForeground, timeout: 4) {
+            let handoff = safari.links["Open in Kebab"]
+            XCTAssertTrue(handoff.waitForExistence(timeout: 12))
+            handoff.tap()
+            let open = safari.buttons["Open"].firstMatch
+            if open.waitForExistence(timeout: 4) { open.tap() }
+        }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
+
+        let accept = app.buttons["invitation-accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 12))
+        XCTAssertEqual(app.staticTexts["invitation-teaser"].label, "Hosted Build 114 invitation fixture")
+        XCTAssertFalse(app.staticTexts["Entry"].exists)
+        capture("114-hosted-native-preview")
+        tap(accept)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Hosted Build 114 invitation fixture"].exists)
+        XCTAssertFalse(accept.exists)
+        capture("114-hosted-native-entry")
+
+        let done = expectation(description: "Verify and retire hosted invitation fixtures")
+        Task {
+            var finish = URLRequest(url: fixture.appendingPathComponent("finish"), timeoutInterval: 12)
+            finish.httpMethod = "POST"
+            do {
+                let (_, result) = try await URLSession.shared.data(for: finish)
+                XCTAssertEqual((result as? HTTPURLResponse)?.statusCode, 200)
+            } catch { XCTFail("Fixture verification signal failed") }
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 15)
     }
 
     func testClient114InvitationWithReduceMotion() throws {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 import { buildPreviewHandler } from "../functions/multiplayer-invitation-preview/handler.mjs";
@@ -80,6 +82,64 @@ export async function runInvitation114({ request, signIn, send, web, expire, see
   }
 
   return { root };
+}
+
+// The one-time QA session and invitation stay on a loopback bridge.
+export async function runNativeInvitation114({ request, signIn, origin, publishable }) {
+  const tag = randomUUID();
+  const [sender, recipient] = await Promise.all(
+    ["avery", "blake"].map(name => signIn(`${name}-native-114-${tag}@kebab.example`))
+  );
+  const title = "Hosted Build 114 invitation fixture";
+  const root = await createEntry(request, sender, title);
+  const token = opaque();
+  await request("/rest/v1/rpc/multiplayer_create_invitation_114", {
+    method: "POST", jwt: sender.jwt,
+    body: { p_entry_id: root, p_opaque_token: token, p_mutation_id: randomUUID() }
+  });
+  const result = await request("/auth/v1/admin/generate_link", {
+    admin: true, method: "POST", body: { type: "magiclink", email: recipient.email }
+  });
+  let otp = result.email_otp ?? result.properties?.email_otp;
+  assert(typeof otp === "string" && /^\d{6}$/.test(otp));
+  let finish;
+  let timeout;
+  const completed = new Promise((resolve, reject) => {
+    finish = resolve;
+    timeout = setTimeout(() => reject(new Error("Hosted native invitation timed out")), 180_000);
+  });
+  const server = createServer((req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (req.method === "GET" && req.url === "/session" && otp) {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ email: recipient.email, otp, origin, publishable }));
+      otp = undefined;
+    } else if (req.method === "GET" && req.url === "/invitation") {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(`<!doctype html><meta name="viewport" content="width=device-width"><a href="https://guser4579.github.io/kebab/#${token}">Open hosted invitation</a>`);
+    } else if (req.method === "POST" && req.url === "/finish") {
+      res.end("OK");
+      finish();
+    } else {
+      res.writeHead(404).end();
+    }
+  });
+  try {
+    server.listen(55565, "127.0.0.1");
+    await once(server, "listening");
+    console.log("Hosted native invitation fixtures ready.");
+    await completed;
+    const rows = await request(`/rest/v1/multiplayer_entries_102?id=eq.${root}&select=id`, { jwt: recipient.jwt });
+    assert(rows.length === 1 && rows[0].id === root);
+    const activity = await request("/rest/v1/rpc/multiplayer_activity_inbox", { jwt: sender.jwt, method: "POST", body: {} });
+    assert.equal(activity.filter(row => row.kind === "invite_accepted" && row.entry_id === root).length, 1);
+    console.log("Native acceptance opened the canonical hosted entry and emitted one acceptance event.");
+  } finally {
+    clearTimeout(timeout);
+    server.close();
+    server.closeAllConnections();
+  }
 }
 
 async function local() {

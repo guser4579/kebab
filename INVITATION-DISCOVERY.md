@@ -1,5 +1,8 @@
 # Kebab invitation journey
 
+Build 114 supersedes the single-recipient contract below. See the
+[Build 114 invitation contract and release evidence](MULTIPLAYER-STATUS.md#client-114).
+
 Read-only discovery for Build 113, based on `codex/composer-112` at
 `4d97bd8b23786b19db91e44d07a4a6355c34f481`.
 

@@ -9,6 +9,96 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 114
+
+Build 114 supersedes the original invitation contract. Share by email and Copy Link
+use the same reusable seven-day invitation for an entry on the sending device.
+Email delivers the link and does not determine who can accept it. The sender
+sees “Invitation sent” or “Link copied.” Sharing no longer includes link
+management. Expiry blocks new claims and preserves existing membership.
+
+A link opens one invitation preview with the inviter’s name and avatar, a
+four-line teaser and a safe attachment indicator. The server bounds the
+teaser to 280 characters plus an ellipsis and removes URLs. The preview
+excludes replies, entry identifiers, original attachments and storage paths.
+Accept reauthorizes and opens the exact canonical thread. Not Now saves the
+offer for reopening. A new invitation replaces the visible sharing overlay
+without stacking it. Auth uses the original screens and resumes a saved
+intent behind them. For installation during beta, reopen the original
+link after installing from the landing page.
+
+The shared floating-sheet surface uses a 32-point radius at each corner,
+with one inset border on the same contour when the keyboard moves the
+sheet. Feed and Activity Center share a body-size byline, with a stronger
+author name and a secondary timestamp directly beside it. The feed omits
+the separate shared-by row. Activity Center omits the trailing chevron
+and keeps its route beneath a detail opened from an activity row.
+
+### Hosted release
+
+- Project `bjhyaqjimicxtgulvnrl` on Supabase Free received
+  `20261231180000_multiplayer_invitation_114.sql`, ledger version
+  `20261229152755` / `kebab_multiplayer_invitation_114_5be3a7306431`.
+  SQL SHA-256 `da953e07e7e1dc10f627fcc4c852cb183a1a9835710623fa0d938a4d8cc64324`.
+  Bundle SHA-256 `5be3a7306431031103e8cf9a0b6c8ddab08b3324705f3821dc50aa7fbd26d220`.
+- Three RLS-enabled private tables hold hashed capabilities, per-account
+  acceptances, and email delivery receipts with hashed addresses. Acceptance
+  uses canonical membership and existing permissions. The compatible
+  Build 113 endpoints can accept new links, while legacy links and
+  private-reference requests retain their original authorization.
+- `multiplayer-share-email` v3 is active at bundle SHA-256
+  `05cca3229993513eb8d90432b2e081a0377b5c495d602def0165b952f7bda9de`.
+  `multiplayer-invitation-preview` v1 is active at bundle SHA-256
+  `d6cb21d8bf8a8b84af64e7a427b713dad70d3eda024e8bbe63518adfab81b6dc`.
+  The public Edge preview authorizes by the link, proxies the current profile
+  photo, excludes storage identifiers, and uses no-store responses. Anonymous
+  clients cannot call the preview SQL or acceptance RPC directly.
+- GitHub Pages deployed `4e26965d3f214bdb9711242d61979c4e87d90c34`.
+  The existing hostname and Apple association remain in use.
+  [Hosted landing](https://guser4579.github.io/kebab/) ·
+  [Apple association](https://guser4579.github.io/.well-known/apple-app-site-association)
+- Before and after validation there were 11 active accounts, 98 collections,
+  and 69 storage objects. The entry count includes the synthetic fixtures’
+  tombstones. Hosted fixture cleanup was verified.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Complete Debug and Release | 299 Debug and 298 Release tests passed across 23 suites each. |
+| Web and Edge contracts | Seven tests passed, covering the landing, email routes, and bounded read-only preview. |
+| Local database | Repeatable migration, concurrent acceptance by different people, duplicate taps, same copied/emailed token, seven-day expiry, existing-member access after expiry, and Build 113 compatibility passed. |
+| Hosted invitation | Four synthetic accounts exercised a live reusable link, Resend delivery to an unregistered synthetic address, invitation teaser, scoped avatar, signed media after acceptance, and outsider denial. All four were cleaned up. |
+| Hosted multiplayer regression | Three synthetic accounts passed attachment-only replies, signed originals and thumbnails, Realtime isolation, activity, revisions, and tombstones. All three were cleaned up. |
+| Native app against hosted Supabase | The simulator opened a real HTTPS invitation for a hosted test account, displayed its teaser, and accepted into the exact entry. The hosted project recorded one acceptance event. Both fixtures were retired. |
+| Native | Light and dark iPhone 17 runs checked the sender’s two actions, uniform sheet corners with and without the keyboard, Not Now, overlapping invitations, dismissal before canonical arrival, and Activity Center Back. iPhone SE at Accessibility Large verified unchanged auth, signup after relaunch, preview reading order, and 44-point action targets. Offline acceptance recovery, the Reduce Motion expired state, canonical HTTPS handoff, and the existing reminder editor regression passed. |
+
+A Safari preflight snapshot included a previously open Build 113 link.
+A digest-only check established it had already been consumed. Its
+single-redemption contract prevents a new grant, and the release evidence
+omits the link.
+
+### Signed archive and TestFlight
+
+- App source commit `5e45f0596b12f67cbd028c7bc744f9bc97d20219` on
+  `codex/invitation-114`. Subsequent changes are native and hosted test
+  coverage and release documentation.
+- Signed Release archive
+  `/Users/seanforquer/Documents/Codex/Kebab-TestFlight-114-Evidence.qShe2t/Kebab-1.0-114.xcarchive`.
+  Validated `com.sean.kebab` version `1.0 (114)`, Apple team `CPAS7LJ7Q5`,
+  hosted multiplayer and the signed `applinks:guser4579.github.io` entitlement.
+  IPA SHA-256 `987dc7fcf12e83cfd49d8a7fdc7ea4595252ecc3cf206f50cf85c4223ce05feb`.
+- App Store Connect accepted the upload at 15:34 UTC on December 29, 2026.
+  App Store Connect marked the upload complete and shows **Testing** in
+  both `kebab-beta` and `kebab-beta-ext`. The external assignment used
+  TestFlight Beta App Review. No App Store release submission was made.
+  [Build 114 in App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/9d1b680d-2803-4bdc-a82c-c63de43b606e)
+- Evidence lives alongside the archive. `Visual/` contains native captures
+  and `Invitation-Landing.jpg` shows the hosted preview.
+  `Build-114-Internal.jpg` and `Build-114-External.jpg` show each group’s build
+  list. A physical
+  TestFlight installation and spoken VoiceOver pass remain unverified.
+
 ## Client 113
 
 The sender can email or copy a seven-day invitation from the entry’s Share

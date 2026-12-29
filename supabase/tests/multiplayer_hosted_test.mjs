@@ -9,7 +9,7 @@ import { runClient102 } from "./multiplayer_client_102_test.mjs";
 import { runClient101Contract } from "./multiplayer_client_101_test.mjs";
 import { runClient100Contract } from "./multiplayer_client_100_test.mjs";
 import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
-import { runInvitation114 } from "./multiplayer_invitation_114_test.mjs";
+import { runInvitation114, runNativeInvitation114 } from "./multiplayer_invitation_114_test.mjs";
 import { runInvitation113 } from "./multiplayer_invitation_113_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 
@@ -538,6 +538,9 @@ try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
   if (process.argv.includes("--client-107-editor")) {
     await runComposer107();
+  } else if (process.argv.includes("--native-invitation")) {
+    stage = "native hosted invitation acceptance";
+    await runNativeInvitation114({ request, signIn, origin, publishable: keys.publishable });
   } else if (process.argv.includes("--client-114")) {
     const photo = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
     const web = (token, suffix = "") => fetch(origin + "/functions/v1/multiplayer-invitation-preview" + suffix, {
