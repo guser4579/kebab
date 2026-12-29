@@ -809,6 +809,13 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(collapse.waitForExistence(timeout: 8))
         XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
         capture("119-expanded-feed")
+        let composer = app.textViews["composer-editor"].firstMatch
+        tap(composer)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        XCTAssertLessThan(collapse.frame.maxY, keyboard.frame.minY)
+        XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
+        capture("119-expanded-feed-keyboard")
         tap(collapse)
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
         XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)

@@ -538,7 +538,16 @@ struct MainAppView: View {
         }
     }
 
-    @State private var expandedComposerHeight: CGFloat = 0
+    @State private var composerFrame: CGRect = .zero
+    @State private var feedFrame: CGRect = .zero
+    private let collapsePillHitHeight: CGFloat = 44
+
+    private var expandedFeedClearance: CGFloat {
+        let collapsedReserve = Style.Layout.feedBottomReserve + collapsePillHitHeight
+        let stackReserve = max(composerFrame.height, feedFrame.maxY - composerFrame.minY)
+        let available = max(0, feedFrame.height - collapsePillHitHeight)
+        return min(max(collapsedReserve, stackReserve) + Style.Spacing.base, available)
+    }
 
     private var hasExpandedFeedEntry: Bool {
         expandedFeedEntries[FeedScope(filter: feedViewModel.activeCollectionFilter)] != nil
@@ -558,7 +567,7 @@ struct MainAppView: View {
                     .padding(.horizontal, Style.Spacing.x3)
                     .padding(.vertical, Style.Spacing.x2)
                     .kebabGlass(in: Capsule())
-                    .frame(minHeight: 44)
+                    .frame(minHeight: collapsePillHitHeight)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -759,8 +768,10 @@ struct MainAppView: View {
                     .clipped()
                     // The collapse control sits outside the readable viewport.
                     // A bottom-only reserve leaves the visible row origin intact.
-                    .padding(.bottom, hasExpandedFeedEntry
-                             ? max(Style.Layout.feedBottomReserve + 44, expandedComposerHeight) + Style.Spacing.base : 0)
+                    .padding(.bottom, hasExpandedFeedEntry ? expandedFeedClearance : 0)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                        feedFrame = frame
+                    }
                     .task(id: authViewModel.currentUserId) {
                         composerFiles.configure(owner: authViewModel.currentUserId)
                         composerSelection.configureAttachments(owner: authViewModel.currentUserId)
@@ -970,10 +981,10 @@ struct MainAppView: View {
                         )
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)) {
-                        expandedComposerHeight = height
-                    }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    var transaction = Transaction()
+                    transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+                    withTransaction(transaction) { composerFrame = frame }
                 }
                 // No opaque fill: the chips and glass composer float over
                 // the feed, which scrolls visibly behind them. A soft
