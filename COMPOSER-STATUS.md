@@ -1,3 +1,65 @@
+# Composer controls in build 109
+
+Branch `codex/composer-109` starts at `db50eecf408fac913c86a46029dc39ddde3f1b63`.
+
+The options overlay resolves the compact capsule’s bounds after layout. The
+panel shares its horizontal edges and sits 12 points above it at rest.
+When the viewport is short, the panel keeps that position and scrolls within
+the available height. Rich text, Files, Photos, and Camera keep their
+established order. Choosing an option, tapping outside, a keyboard show or
+hide transition, or using the accessibility escape action dismisses the
+compact menu.
+
+The full-screen editor keeps Plus at the leading edge of the same Liquid
+Glass capsule as the scrolling formatting controls. Plus opens Files,
+Photos, and Camera. The toolbar and its options leave the native editor in
+place, and the picker return path restores keyboard focus when the editor
+had it. New entries, comments, nested replies, and edits use the same
+editor and attachment pipeline. The hosted multiplayer schema and contract
+are unchanged. Attachment warnings wrap at accessibility text sizes.
+
+The signed archive source passed 294 Debug tests and 293 Release tests.
+The hosted three-account regression passed, including signed reply media,
+authorization, Activity Center, Realtime, duplicate receipts, revisions,
+and tombstones. Fixture cleanup was verified for all three accounts.
+
+Simulator QA used iPhone 17 and iPhone SE in light and dark appearances,
+including Accessibility Extra Large and Reduce Motion. The menu gap,
+horizontal alignment, hit targets, and option order were checked with an
+idle composer, a visible keyboard, a multiline draft at its height cap,
+after picker dismissal, and with a photo limit warning. The layout also
+passed a device rotation check with Kebab's portrait interface policy.
+Tests covered attachment-only draft recovery, comment edits, opening a
+nested reply editor, the focused thread and Back, and offline checklist
+recovery and sync after relaunch. Files, Photos, and Camera round trips
+preserved keyboard focus, the text selection, checklist formatting, and
+undo history across the picker presentations.
+
+Spoken VoiceOver navigation, physical camera capture, and installation
+on a physical device remain outside this simulator verification.
+
+[Compact menu at the height cap](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Visual/Compact-Menu-At-Cap.png)
+· [Full-screen glass toolbar](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Visual/Editor-Glass-Toolbar.png)
+· [SE accessibility menu](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Visual/SE-Accessibility-Scrollable-Menu.png)
+· [Attachment limit on SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Visual/Editor-Attachment-Limit.png)
+
+Xcode signed Release source `eac5c4b7d6b857ed50e27a8c87b5b4f7835d5977`
+for `com.sean.kebab` version `1.0 (109)` using Apple Distribution team
+`CPAS7LJ7Q5`. The signed export SHA-256 is
+`5853c4604792ebab0aa0e5dc5f27380eac8f4fc1a5a0c2b5927f9be75d49f87c`.
+The IPA verification confirmed hosted multiplayer is enabled and the
+package has Release distribution entitlements.
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Kebab-1.0-109.xcarchive)
+· [Signature verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/ipa-verification.json)
+
+Apple accepted the upload at 02:56:30 UTC on December 29, 2026.
+[Build 1.0 (109)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/7130fed9-01c4-4d32-a242-86037e4a8e84)
+shows **Testing** in both `kebab-beta` and `kebab-beta-ext`. The internal
+group received the build automatically. TestFlight Beta App Review
+cleared the external group assignment with What to Test notes saved.
+[Internal group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Build-109-Internal.jpg)
+· [External group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-109-Evidence.RC2HaQ/Build-109-External.jpg)
+
 # Composer and rich text in build 108
 
 Branch `codex/composer-108` starts at `caa865f17182dad54a8fa16133b58a89d6c7da76`.
