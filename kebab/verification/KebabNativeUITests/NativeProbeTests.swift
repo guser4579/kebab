@@ -862,12 +862,22 @@ final class NativeProbeTests: XCTestCase {
     func testClient121PillDurationWithReduceMotion() throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
-        let accessibility = settings.staticTexts["Accessibility"].firstMatch
-        for _ in 0..<5 where !accessibility.isHittable { settings.swipeUp() }
-        XCTAssertTrue(accessibility.waitForExistence(timeout: 7))
+        let accessibility = settings.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Accessibility")).firstMatch
+        for _ in 0..<4 where !accessibility.isHittable { settings.swipeDown() }
+        let start = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.73))
+        let end = settings.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.39))
+        for _ in 0..<12 where !accessibility.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(accessibility.isHittable)
         accessibility.tap()
-        let motion = settings.staticTexts["Motion"].firstMatch
-        XCTAssertTrue(motion.waitForExistence(timeout: 6))
+        let motion = settings.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Motion")).firstMatch
+        for _ in 0..<10 where !motion.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(motion.isHittable)
         motion.tap()
         let reduceMotion = settings.switches["Reduce Motion"]
         XCTAssertTrue(reduceMotion.waitForExistence(timeout: 6))
@@ -1010,6 +1020,22 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(postedLink121("edit-reply-\(suffix).local").waitForExistence(timeout: 9))
     }
 
+    func testClient121ExistingRootMetadataEnrichment() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let compact = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(compact)
+        let marker = "Link metadata \(UUID().uuidString.prefix(6))"
+        tap(compact)
+        compact.typeText(marker + " https://example.com/")
+        tap(app.buttons["Send entry"].firstMatch)
+        let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", marker)).firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 12))
+        let rich = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Example Domain")).firstMatch
+        XCTAssertTrue(rich.waitForExistence(timeout: 25))
+        capture("121-existing-root-metadata")
+    }
+
     func testClient121PasteLinkInPostedEntryEdit() throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
         let suffix = UUID().uuidString.prefix(6).lowercased()
@@ -1140,13 +1166,18 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func paste121(_ text: String, into editor: XCUIElement, fromMenu: Bool) {
+        // Copy inside the isolated app. Simulator host clipboard sync can
+        // substitute an unrelated test process's pasteboard for keyboard Paste.
         tap(editor)
-        UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+        let original = editor.value as? String ?? ""
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeText(text)
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeKey("c", modifierFlags: .command)
+        if original.isEmpty { editor.typeKey(.delete, modifierFlags: []) }
+        else { editor.typeText(original) }
         if fromMenu { pasteFromMenu121(editor) }
-        else {
-            editor.typeKey("v", modifierFlags: .command)
-            allowPaste121()
-        }
+        else { editor.typeKey("v", modifierFlags: .command) }
     }
 
     private func pasteFromMenu121(_ editor: XCUIElement) {

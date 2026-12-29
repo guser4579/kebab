@@ -20,7 +20,7 @@ const postgres = (sql, variables = []) => execFileSync("psql", [
 const imageObject = /^\/storage\/v1\/object\/(sign\/)?(entry-files|entry-images)\/([0-9a-f-]{36})\/([0-9a-f-]{36}-\d+\.jpg)$/;
 
 // The clipboard probe also posts a PDF and its existing JPEG thumbnail.
-const qaDocument = /^\/storage\/v1\/object\/(sign\/)?(entry-files)\/([0-9a-f-]{36})\/([0-9a-f-]{36}(?:\.pdf|-thumb\.jpg))$/;
+const qaDocument = /^\/storage\/v1\/object\/(sign\/)?(entry-files|entry-images)\/([0-9a-f-]{36})\/([0-9a-f-]{36}(?:\.pdf|-thumb\.jpg))$/;
 
 function serve() {
   const photos = new Map();
@@ -73,7 +73,9 @@ function serve() {
         res.setHeader("Content-Type", "application/json");
 
         if (!sign) {
-          if (userID !== folder) return res.writeHead(403).end();
+          if (userID !== folder || (filename.endsWith(".pdf") && bucket !== "entry-files")) {
+            return res.writeHead(403).end();
+          }
           if (port === 55570 && mediaMode === "fail" && filename.endsWith(".pdf")) {
             return res.writeHead(400).end(JSON.stringify({ statusCode: "400", message: "QA file upload rejection" }));
           }
