@@ -821,7 +821,9 @@ final class NativeProbeTests: XCTestCase {
         }
 
         let topBeforeExpansion = expand()
-        capture("119-expanded-feed")
+        let composer = app.descendants(matching: .any)["composer-capsule"].firstMatch
+        XCTAssertEqual(composer.frame.minY - collapse.frame.maxY, 12, accuracy: 0.5)
+        capture("120-expanded-feed")
         tap(collapse)
         XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
         XCTAssertEqual(newest.frame.minY, topBeforeExpansion, accuracy: 1.0 / 3)
@@ -843,11 +845,139 @@ final class NativeProbeTests: XCTestCase {
         tap(app.textViews["composer-editor"].firstMatch)
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
-        XCTAssertLessThan(collapse.frame.maxY, keyboard.frame.minY)
+        XCTAssertTrue(collapse.waitForNonExistence(timeout: 3))
         XCTAssertEqual(newest.frame.minY, topWithComposer, accuracy: 1.0 / 3)
-        capture("119-expanded-feed-keyboard")
-        tap(collapse)
-        XCTAssertTrue(collapse.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Show more"].exists)
+        capture("120-expanded-feed-keyboard")
+    }
+
+    func testClient120FeedPillDismissalKeepsExpansion() throws {
+        let target = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+        let pill = target.buttons["collapse-expanded-entry"]
+        let newest = target.staticTexts
+            .containing(NSPredicate(format: "label BEGINSWITH %@", "Build 118 long thought")).firstMatch
+        func exercise(_ name: String, timeout: TimeInterval = 3, action: () -> Void, then verify: () -> Void = {}) throws {
+            try XCTContext.runActivity(named: name) { _ in
+                try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+                let more = app.buttons["Show more"].firstMatch
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.74))
+                for _ in 0..<16 where !more.isHittable {
+                    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -155)),
+                                withVelocity: .slow, thenHoldForDuration: 0.1)
+                }
+                XCTAssertTrue(newest.isHittable)
+                XCTAssertTrue(more.isHittable)
+                let collapsedHeight = newest.frame.height
+                tap(more)
+                XCTAssertTrue(pill.waitForExistence(timeout: 4))
+                XCTAssertGreaterThan(newest.frame.height, collapsedHeight + 80)
+                action()
+                XCTAssertTrue(pill.waitForNonExistence(timeout: timeout))
+                verify()
+                XCTAssertTrue(newest.waitForExistence(timeout: 5))
+                XCTAssertGreaterThan(newest.frame.height, collapsedHeight + 80)
+            }
+        }
+
+        try exercise("Meaningful scrolling") {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.60))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -85)),
+                        withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        try exercise("Outside tap within the feed") {
+            // Entry content begins below the separator. Tap the preceding
+            // row's bottom spacing, which is outside its navigation link.
+            let author = app.descendants(matching: .any).matching(identifier: "entry-identity").allElementsBoundByIndex
+                .last { $0.frame.maxY <= newest.frame.minY }
+            guard let author else { return XCTFail("Expanded row has no visible byline") }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: 8, dy: author.frame.minY - 20)).tap()
+            XCTAssertFalse(app.staticTexts["Entry"].exists)
+        }
+        try exercise("Entry tap") {
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: newest.frame.minX + 16, dy: newest.frame.minY + 10)).tap()
+            XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 5))
+        } then: {
+            tap(app.buttons["Back"].firstMatch)
+        }
+        try exercise("Navigation to Activity Center") {
+            tap(app.buttons["notifications-bell"])
+            XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 5))
+        } then: {
+            tap(app.buttons["Back"].firstMatch)
+        }
+        try exercise("Composer options") {
+            tap(app.buttons["composer-options-toggle"])
+        }
+        try exercise("Inactivity", timeout: 12) {
+            XCTAssertFalse(pill.waitForNonExistence(timeout: 3))
+        }
+    }
+
+    func testClient120JumpDismissesPillWithoutCollapsing() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
+        let historical = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@",
+                                                               "Build 120 long historical thought")).firstMatch
+        let matches = app.buttons.matching(identifier: "Show more")
+        let jump = app.buttons["Jump to newest entry"]
+        let pill = app.buttons["collapse-expanded-entry"]
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.75))
+        let end = start.withOffset(CGVector(dx: 0, dy: -240))
+
+        func advance() {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+
+        func historicalToggle() -> XCUIElement? {
+            guard historical.exists else { return nil }
+            let endOfBody = historical.frame.maxY
+            return matches.allElementsBoundByIndex.first { button in
+                button.isHittable && (endOfBody...(endOfBody + 64)).contains(button.frame.midY)
+            }
+        }
+
+        var toggle: XCUIElement?
+        for _ in 0..<28 {
+            toggle = historicalToggle()
+            if toggle != nil { break }
+            advance()
+        }
+        let collapsedHeight = historical.frame.height
+        XCTAssertTrue(jump.isHittable)
+        tap(try XCTUnwrap(toggle))
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        tap(jump)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 3))
+
+        for _ in 0..<26 where !historical.isHittable { advance() }
+        XCTAssertTrue(historical.isHittable)
+        XCTAssertGreaterThan(historical.frame.height, collapsedHeight + 80)
+    }
+
+    func testClient120ColdSheetAndRepeatedPresentation() throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "dark")
+        let action = app.buttons.matching(identifier: "ellipsis").firstMatch
+        let edit = app.buttons["Edit entry"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        tap(action)
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Delete entry"].isHittable)
+        capture("120-cold-entry-actions-dark")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 6))
+
+        tap(action)
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        tap(app.buttons["Remind me"].firstMatch)
+        let reminder = app.staticTexts["Remind me"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: 6))
+        XCTAssertFalse(edit.exists)
+        dragSheet(distance: 137)
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: 6))
+        tap(action)
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
     }
 
     func testClient118AccessibilityLargeBylineAndReminderPresets() throws {

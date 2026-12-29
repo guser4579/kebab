@@ -275,6 +275,7 @@ struct ComposerView: View {
     var sendLabel = "Send entry"
     let onSent: (String) -> Bool
     var onFocus: (() -> Void)?
+    private let onInteraction: (() -> Void)?
     var selection: ComposerSelection?
     var onOpenRichText: ((Bool) -> Void)?
 
@@ -293,7 +294,7 @@ struct ComposerView: View {
          attachedLink: Binding<URL?> = .constant(nil), requestFocus: Binding<Bool> = .constant(false),
          sendLabel: String = "Send entry",
          onSent: @escaping (String) -> Bool, onFocus: (() -> Void)? = nil,
-         fileStager: ComposerFileStager? = nil, selection: ComposerSelection? = nil,
+         onInteraction: (() -> Void)? = nil, fileStager: ComposerFileStager? = nil, selection: ComposerSelection? = nil,
          onOpenRichText: ((Bool) -> Void)? = nil) {
         _text = text
         self.maxHeight = maxHeight
@@ -307,6 +308,7 @@ struct ComposerView: View {
         self.sendLabel = sendLabel
         self.onSent = onSent
         self.onFocus = onFocus
+        self.onInteraction = onInteraction
         self.selection = selection
         self.onOpenRichText = onOpenRichText
     }
@@ -417,6 +419,7 @@ struct ComposerView: View {
 
     private var plusButton: some View {
         Button {
+            onInteraction?()
             voice.stop()
             showsOptions.toggle()
         } label: {
@@ -472,6 +475,7 @@ struct ComposerView: View {
 
     private var micButton: some View {
         Button {
+            onInteraction?()
             if voice.isActive { voice.stop() }
             else {
                 let baseline = text.trimmingCharacters(in: .whitespacesAndNewlines)

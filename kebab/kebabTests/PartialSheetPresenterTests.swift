@@ -24,6 +24,28 @@ struct PartialSheetPresenterTests {
         #expect(presenter.isDisplaying(second))
     }
 
+    @Test func entranceWaitsForTheCurrentSheetsMeasuredGeometry() {
+        let presenter = PartialSheetPresenter()
+        let canceled = UUID()
+        let replacement = UUID()
+
+        presenter.present(id: canceled) { _ in EmptyView() }
+        #expect(presenter.isDisplaying(canceled))
+        #expect(!presenter.isAtRest)
+
+        presenter.present(id: replacement) { _ in EmptyView() }
+        presenter.beginEntrance(canceled, height: 240)
+        presenter.beginEntrance(replacement, height: 0)
+        #expect(presenter.isDisplaying(replacement))
+        #expect(!presenter.isAtRest)
+
+        presenter.beginEntrance(replacement, height: 280)
+        #expect(presenter.isAtRest)
+        presenter.dismiss(replacement)
+        #expect(!presenter.isAtRest)
+        #expect(!presenter.isPresented)
+    }
+
     @Test func dismissalRunsItsHandoffOnceAfterTheSlotIsCleared() {
         let presenter = PartialSheetPresenter()
         presenter.reduceMotion = true

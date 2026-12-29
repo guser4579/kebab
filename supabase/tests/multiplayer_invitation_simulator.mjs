@@ -58,7 +58,11 @@ const client118 = process.argv.includes("--client-118");
 if (client118) {
   const old = { user_id: author.id, content: "Basalt archival thought", created_at: "2020-01-01T00:00:00Z" };
   const history = Array.from({ length: 90 }, (_, index) => ({
-    user_id: author.id, content: `Build 118 history thought ${index + 1}`,
+    user_id: author.id,
+    content: index === 15
+      ? ["Build 120 long historical thought", ...Array.from({ length: 18 }, (_, line) =>
+        `Notebook line ${line + 1} is long enough to fold when the historical entry opens in the feed.`)].join("\n")
+      : `Build 118 history thought ${index + 1}`,
     created_at: new Date(Date.now() - (index + 2) * 60000).toISOString()
   }));
   await call("/rest/v1/entries", { jwt: author.jwt, method: "POST", body: [old, ...history] });

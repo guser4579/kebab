@@ -26,7 +26,13 @@ final class PartialSheetPresenter {
     private var current: Request?
     private var pending: Request?
     private(set) var isVisible = false
+    private(set) var isAtRest = false
+    private(set) var entranceHeight: CGFloat?
     var reduceMotion = false
+
+    private var motion: Animation {
+        reduceMotion ? Style.Animation.sheetReduced : Style.Animation.sheet
+    }
 
     var isPresented: Bool { current != nil }
     var currentID: UUID? { current?.id }
@@ -50,6 +56,19 @@ final class PartialSheetPresenter {
         }
     }
 
+    func beginEntrance(_ id: UUID, height: CGFloat) {
+        guard isDisplaying(id), !isAtRest, height > 0 else { return }
+        // Freeze the measured surface while the outer translation is running.
+        // After it settles, forms can grow and follow the keyboard as before.
+        entranceHeight = height
+        withAnimation(motion, completionCriteria: .removed) {
+            isAtRest = true
+        } completion: { [weak self] in
+            guard let self, isDisplaying(id), isAtRest else { return }
+            entranceHeight = nil
+        }
+    }
+
     func dismissCurrent() {
         if let currentID { dismiss(currentID) }
     }
@@ -57,10 +76,12 @@ final class PartialSheetPresenter {
     func dismiss(_ id: UUID, after completion: (() -> Void)? = nil) {
         guard let current, current.id == id, isVisible else { return }
         resignKeyboard()
-        withAnimation(reduceMotion ? Style.Animation.sheetReduced : Style.Animation.sheet, completionCriteria: .removed) {
+        withAnimation(motion, completionCriteria: .removed) {
             isVisible = false
+            isAtRest = false
         } completion: { [weak self] in
             guard let self, self.current?.id == id else { return }
+            self.entranceHeight = nil
             self.current = nil
             if self.pending?.id != id { current.onDismiss() }
             if let pending = self.pending {
@@ -84,7 +105,11 @@ final class PartialSheetPresenter {
 
     private func show(_ request: Request) {
         resignKeyboard()
-        withAnimation(reduceMotion ? Style.Animation.sheetReduced : Style.Animation.sheet) {
+        // Mount the actual sheet before starting its motion. In particular,
+        // a new request must not inherit the previous sheet's exit transaction.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
             current = request
             isVisible = true
         }
@@ -109,6 +134,7 @@ private struct PartialSheetHost: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var notices: TransientNoticeCenter
     @State private var displayEdge = SheetDisplayEdge()
+    @State private var keyboardIsOnscreen = false
 
     func body(content: Content) -> some View {
         ZStack(alignment: .bottom) {
@@ -120,23 +146,19 @@ private struct PartialSheetHost: ViewModifier {
                 .allowsHitTesting(!presenter.isPresented)
 
             ZStack(alignment: .bottom) {
-                if presenter.isVisible {
+                if let id = presenter.currentID {
                     Style.Color.sheetScrim
                         .ignoresSafeArea()
                         .onTapGesture { presenter.dismissCurrent() }
                         .accessibilityHidden(true)
-                        .transition(.opacity)
-                    presenter.content()
-                        .overlay(alignment: .top) {
-                            toast
-                                .alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
-                        }
-                        .accessibilityAction(.escape) { presenter.dismissCurrent() }
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                        .opacity(presenter.isAtRest ? 1 : 0)
+
+                    panel(id: id)
+                        .id(id)
                 }
             }
             .ignoresSafeArea(.container, edges: .bottom)
-            .allowsHitTesting(presenter.isVisible)
+            .allowsHitTesting(presenter.isVisible && presenter.isAtRest)
         }
         .overlay(alignment: .bottom) {
             if !presenter.isPresented {
@@ -149,11 +171,49 @@ private struct PartialSheetHost: ViewModifier {
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardIsOnscreen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardIsOnscreen = false
+        }
         .environment(\.partialSheets, presenter)
         .environment(\.sheetDisplayEdge, displayEdge)
         .onChange(of: reduceMotion, initial: true) { _, enabled in
             presenter.reduceMotion = enabled
         }
+    }
+
+    private func panel(id: UUID) -> some View {
+        let atRest = presenter.isAtRest
+        let windowBottom = displayEdge.windowBottom
+        let gutter = BottomEdgeSurface.gutter
+        let useReducedMotion = reduceMotion
+        return presenter.content()
+            .environment(\.sheetEntranceHeight, presenter.entranceHeight)
+            .transaction { transaction in
+                if presenter.entranceHeight != nil { transaction.animation = nil }
+            }
+            .onGeometryChange(for: CGFloat?.self) { geometry in
+                guard !keyboardIsOnscreen, windowBottom > 0, geometry.size.height > 0 else { return nil }
+                return geometry.size.height
+            } action: { height in
+                if let height { presenter.beginEntrance(id, height: height) }
+            }
+            .padding([.horizontal, .bottom], gutter)
+            .overlay(alignment: .top) {
+                toast.alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
+            }
+            .accessibilityAction(.escape) { presenter.dismissCurrent() }
+            .accessibilityHidden(!atRest)
+            .visualEffect { surface, geometry in
+                let frame = geometry.frame(in: .global)
+                let travel = max(frame.height, windowBottom - frame.minY) + gutter
+                return surface
+                    .offset(y: atRest || useReducedMotion ? 0 : travel)
+                    .opacity(useReducedMotion && !atRest ? 0 : 1)
+            }
+            .transition(.identity)
     }
 
     @ViewBuilder private var toast: some View {
@@ -169,6 +229,13 @@ private struct SheetDisplayEdge: Equatable {
     var left: CGFloat = 0
     var right: CGFloat = 0
     var safeArea: CGFloat = 0
+    var windowBottom: CGFloat = 0
+
+    // Inset the physical lower corners concentrically. A square-cornered
+    // display still gets the same smooth contour as the top of the sheet.
+    static func insetRadius(_ radius: CGFloat) -> CGFloat {
+        max(Style.Layout.partialSheetTopRadius, radius - BottomEdgeSurface.gutter)
+    }
 }
 
 /// Resolves the physical window corners independently of the keyboard and
@@ -194,9 +261,10 @@ private struct SheetEdgeProbe: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             guard let window, !bounds.isEmpty else { return }
-            let edge = SheetDisplayEdge(left: effectiveRadius(corner: .bottomLeft),
-                                        right: effectiveRadius(corner: .bottomRight),
-                                        safeArea: window.safeAreaInsets.bottom)
+            let edge = SheetDisplayEdge(left: SheetDisplayEdge.insetRadius(effectiveRadius(corner: .bottomLeft)),
+                                        right: SheetDisplayEdge.insetRadius(effectiveRadius(corner: .bottomRight)),
+                                        safeArea: window.safeAreaInsets.bottom,
+                                        windowBottom: window.bounds.maxY)
             guard edge != lastEdge else { return }
             lastEdge = edge
             DispatchQueue.main.async { [weak self] in
@@ -211,13 +279,15 @@ private struct PartialSheetChrome: ViewModifier {
     let onDismiss: () -> Void
     @Environment(\.displayScale) private var displayScale
     @Environment(\.sheetDisplayEdge) private var displayEdge
+    @Environment(\.sheetEntranceHeight) private var entranceHeight
 
     func body(content: Content) -> some View {
         let contour = contour(bleed: 0)
         let bleed = Style.Spacing.x2
         PixelAlignedSheetLayout(scale: displayScale) {
-            content.padding(.bottom, max(0, displayEdge.safeArea + 8 - EntryPartialSheetMetrics.bottomInset))
+            content.padding(.bottom, max(0, displayEdge.safeArea - EntryPartialSheetMetrics.bottomInset))
         }
+        .frame(height: entranceHeight, alignment: .top)
         .background {
             // Sample the same Plus glass inside its optical rim. Extend the
             // backing out of bounds and clip to the panel's actual silhouette.
@@ -260,6 +330,7 @@ private struct PixelAlignedSheetLayout: Layout {
 extension EnvironmentValues {
     @Entry var partialSheets: PartialSheetPresenter?
     @Entry fileprivate var sheetDisplayEdge = SheetDisplayEdge()
+    @Entry fileprivate var sheetEntranceHeight: CGFloat?
 }
 
 extension View {

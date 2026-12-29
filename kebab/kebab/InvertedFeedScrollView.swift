@@ -35,6 +35,7 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     var historyDistance: CGFloat
     var onBeyondOneScreen: ((Bool) -> Void)? = nil
     var onApproachHistoryEnd: (() -> Void)? = nil
+    var onUserScroll: (() -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
 
     @State private var isAtLiveEdge = true
@@ -63,6 +64,10 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            .onScrollPhaseChange { _, phase in
+                // Tracking starts on contact; interacting means the scroll pan won.
+                if phase == .interacting { onUserScroll?() }
+            }
             .onScrollGeometryChange(for: Thresholds.self) { geometry in
                 let distance = max(0, geometry.contentOffset.y + geometry.contentInsets.top)
                 let remaining = geometry.contentSize.height - (geometry.contentOffset.y + geometry.containerSize.height)

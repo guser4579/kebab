@@ -13,6 +13,7 @@ struct ScopeFeedView: View {
     let containerHeight: CGFloat
     let settlingEntryId: UUID?
     @Binding var expandedEntryID: UUID?
+    let onFeedInteraction: () -> Void
     let onMoreTapped: (Entry) -> Void
     let onResurfaceTapped: (Entry) -> Void
     let onPendingWarningTapped: (Entry) -> Void
@@ -72,7 +73,8 @@ struct ScopeFeedView: View {
                     onBeyondOneScreen: { isBeyondOneScreen = $0 },
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
-                    }
+                    },
+                    onUserScroll: onFeedInteraction
                 ) { entry in
                     EntryRowView(
                         entry: entry,
@@ -97,6 +99,8 @@ struct ScopeFeedView: View {
                 }
             }
         }
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { onFeedInteraction() })
         .overlay(alignment: .top) { fab }
         .overlay(alignment: .bottom) {
             if store.olderLoadFailed {
@@ -164,6 +168,7 @@ struct ScopeFeedView: View {
         Group {
             if showFAB {
                 Button {
+                    onFeedInteraction()
                     scrollToLiveEdgeSignal += 1
                 } label: {
                     HStack(spacing: 6) {
