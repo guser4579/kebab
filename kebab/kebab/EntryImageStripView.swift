@@ -20,21 +20,24 @@ struct EntryImageStripView: View {
 
     private let cornerRadius: CGFloat = 12
     private let cellSpacing: CGFloat = 8
-    // The old 2x2 grid cell (~177x140) scaled by 1.25 - every image renders
-    // at this size regardless of count.
-    private let cellWidth: CGFloat = 221
-    private let cellHeight: CGFloat = 175
+    private let preferredCellWidth: CGFloat = 221
+    private let aspectRatio: CGFloat = 221 / 175
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: cellSpacing) {
                 ForEach(attachments.indices, id: \.self) { index in
                     cell(index)
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            let gaps = CGFloat(attachments.count - 1) * cellSpacing
+                            let equalShare = (width - gaps) / CGFloat(attachments.count)
+                            return max(min(preferredCellWidth, width), equalShare)
+                        }
                 }
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: [.horizontal])
-        .frame(height: cellHeight)
+        .accessibilityIdentifier("posted-image-gallery")
         .fullScreenCover(item: $viewer) { state in
             ImageViewerView(attachments: attachments, initialIndex: state.id)
         }
@@ -49,7 +52,7 @@ struct EntryImageStripView: View {
                 .overlay {
                     JournalThumbnail(reference: attachments[index].url)
                 }
-                .frame(width: cellWidth, height: cellHeight)
+                .aspectRatio(aspectRatio, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius)
@@ -58,6 +61,8 @@ struct EntryImageStripView: View {
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Photo \(index + 1) of \(attachments.count)")
+        .accessibilityIdentifier("posted-image-\(index)")
     }
 }
 
@@ -172,11 +177,14 @@ struct EntryMediaStack: View {
 
     var body: some View {
         ForEach(runs) { run in
-            Group {
-                if run.kind == .photos { EntryImageStripView(attachments: run.attachments) }
-                else { EntryFilesView(attachments: run.attachments) }
+            if run.kind == .photos {
+                EntryImageStripView(attachments: run.attachments)
+                    .padding(.bottom, spacing)
+                    .layoutValue(key: EntryFullWidthMedia.self, value: true)
+            } else {
+                EntryFilesView(attachments: run.attachments)
+                    .padding(.bottom, spacing)
             }
-            .padding(.bottom, spacing)
         }
     }
 }

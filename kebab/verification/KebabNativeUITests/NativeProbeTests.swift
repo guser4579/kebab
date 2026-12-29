@@ -1089,7 +1089,7 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["Close editor"])
     }
 
-    private func selectComposerPhoto() {
+    private func selectComposerPhoto(count: Int = 1) {
         let photos = app.buttons["composer-option-photos"]
         XCTAssertTrue(photos.waitForExistence(timeout: 6))
         tap(photos)
@@ -1098,10 +1098,25 @@ final class NativeProbeTests: XCTestCase {
         let privacyNotice = app.buttons["Close"].firstMatch
         if privacyNotice.exists { tap(privacyNotice) }
         let photosGrid = app.scrollViews["photosView_content_scroll_view"].firstMatch
-        let pickerImage = photosGrid.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,' OR label BEGINSWITH[c] 'Image,'")).firstMatch
-        if pickerImage.waitForExistence(timeout: 5) { tap(pickerImage) }
-        else { photosGrid.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.29)).tap() }
+        let pickerImages = photosGrid.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,' OR label BEGINSWITH[c] 'Image,'"))
+        if pickerImages.firstMatch.waitForExistence(timeout: 5) {
+            let viewport = photosGrid.frame.intersection(app.frame)
+            let frames = pickerImages.allElementsBoundByIndex.map(\.frame)
+            var positions: [CGPoint] = []
+            for frame in frames where !frame.isEmpty {
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                if viewport.contains(center), !positions.contains(center) { positions.append(center) }
+            }
+            XCTAssertGreaterThanOrEqual(positions.count, count, photosGrid.debugDescription)
+            for position in positions.prefix(count) {
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: position.x, dy: position.y)).tap()
+            }
+        } else {
+            XCTAssertEqual(count, 1)
+            photosGrid.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.29)).tap()
+        }
         let add = picker.buttons["Add"].exists
             ? picker.buttons["Add"] : app.buttons.matching(identifier: "Add").allElementsBoundByIndex.last ?? app.buttons["Add"]
         XCTAssertTrue(add.waitForExistence(timeout: 6), app.debugDescription)
@@ -1492,6 +1507,222 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["Close editor"])
         XCTAssertTrue(draft.waitForExistence(timeout: 6))
         clearComposerFixtureIfNeeded(draft)
+    }
+
+    private var attachmentPreviews: XCUIElement {
+        app.scrollViews["composer-attachment-previews"].firstMatch
+    }
+
+    private func assertPhotoPreviews(_ count: Int) {
+        XCTAssertTrue(attachmentPreviews.waitForExistence(timeout: 8))
+        let photoButtons = attachmentPreviews.buttons.matching(NSPredicate(format: "label == %@", "Remove photo"))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in photoButtons.count == count }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        XCTAssertEqual(photoButtons.count, count)
+        XCTAssertGreaterThanOrEqual(photoButtons.firstMatch.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(photoButtons.firstMatch.frame.height, 44)
+        XCTAssertTrue(attachmentPreviews.descendants(matching: .any)["Selected photo 1"].firstMatch.exists)
+    }
+
+    private func assertFullBleed(_ gallery: XCUIElement, count: Int, screenshot: String) {
+        XCTAssertTrue(gallery.waitForExistence(timeout: 12))
+        let first = gallery.buttons["posted-image-0"]
+        let last = gallery.buttons["posted-image-\(count - 1)"]
+        XCTAssertEqual(gallery.frame.minX, app.frame.minX, accuracy: 1)
+        XCTAssertEqual(gallery.frame.maxX, app.frame.maxX, accuracy: 1)
+        XCTAssertEqual(first.frame.minX, app.frame.minX, accuracy: 1)
+        XCTAssertEqual(first.label, "Photo 1 of \(count)")
+        capture(screenshot + "-leading")
+        if count > 1 {
+            for _ in 0..<3 where last.frame.maxX > app.frame.maxX + 2 { gallery.swipeLeft() }
+        }
+        XCTAssertEqual(last.frame.maxX, app.frame.maxX, accuracy: 2)
+        XCTAssertTrue(last.isHittable)
+        capture(screenshot + "-trailing")
+    }
+
+    func testClient110CompactPhotoRemovalAndHandoff() throws {
+        try launch(as: "blake", gateway: 55560, fixture: "visual-104", appearance: "dark")
+        let draft = app.textViews["composer-editor"].firstMatch
+        let plus = app.buttons["composer-options-toggle"].firstMatch
+        let mic = app.buttons["Start dictation"]
+        let send = app.buttons["Send entry"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        XCTAssertFalse(send.exists)
+        let bottom = plus.frame.midY
+        tap(plus)
+        selectComposerPhoto(count: 3)
+        assertPhotoPreviews(3)
+        XCTAssertLessThan(attachmentPreviews.frame.maxY, draft.frame.minY + 2)
+        XCTAssertEqual(plus.frame.midY, bottom, accuracy: 2)
+        XCTAssertEqual(mic.frame.midY, bottom, accuracy: 2)
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertEqual(send.frame.midY, bottom, accuracy: 2)
+        capture("110-compact-image-only")
+
+        tap(attachmentPreviews.buttons["composer-remove-photo-2"])
+        assertPhotoPreviews(2)
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
+        assertPhotoPreviews(1)
+        XCTAssertTrue(send.isEnabled)
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
+        XCTAssertTrue(attachmentPreviews.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(send.waitForNonExistence(timeout: 6))
+
+        tap(draft)
+        draft.typeText("A draft with photos")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        let keyboardBottom = plus.frame.midY
+        tap(plus)
+        selectComposerPhoto(count: 2)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        assertPhotoPreviews(2)
+        XCTAssertEqual(plus.frame.midY, keyboardBottom, accuracy: 2)
+        XCTAssertLessThan(attachmentPreviews.frame.maxY, draft.frame.minY + 2)
+        capture("110-compact-text-and-photos")
+        openRichText()
+        assertPhotoPreviews(2)
+        XCTAssertLessThan(attachmentPreviews.frame.maxY, app.textViews["full-screen-text-editor"].frame.minY)
+        capture("110-editor-selected-photos")
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(draft.waitForExistence(timeout: 6))
+        assertPhotoPreviews(2)
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
+        XCTAssertTrue(attachmentPreviews.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(send.isEnabled)
+        clearComposerFixtureIfNeeded(draft)
+    }
+
+    func testClient110OfflinePhotoDraftAndGallery() throws {
+        try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "dark")
+        defer { try? setVisual103("network/up", port: 55562) }
+        let draft = app.textViews["composer-editor"].firstMatch
+        let plus = app.buttons["composer-options-toggle"].firstMatch
+        let send = app.buttons["Send entry"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        let title = "Kebab gallery " + UUID().uuidString.prefix(6)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(plus)
+        selectComposerPhoto(count: 3)
+        assertPhotoPreviews(3)
+        XCTAssertTrue(send.isEnabled)
+        try setVisual103("network/down", port: 55562)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        XCTAssertEqual(draft.value as? String, String(title))
+        assertPhotoPreviews(3)
+        XCTAssertTrue(send.isEnabled)
+        capture("110-offline-draft-restored")
+        tap(send)
+        let titleRow = app.staticTexts[String(title)]
+        XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
+        let gallery = app.scrollViews["posted-image-gallery"].firstMatch
+        assertFullBleed(gallery, count: 3, screenshot: "110-feed-gallery")
+        try setVisual103("network/up", port: 55562)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(titleRow.waitForExistence(timeout: 12))
+        let openThread = app.buttons.matching(identifier: "entry-comment-action")
+            .allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in
+                abs(lhs.frame.minY - gallery.frame.maxY) < abs(rhs.frame.minY - gallery.frame.maxY)
+            }
+        tap(try XCTUnwrap(openThread))
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        assertFullBleed(gallery, count: 3, screenshot: "110-entry-detail-gallery")
+        tap(gallery.buttons["posted-image-2"])
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 6))
+        capture("110-unchanged-posted-photo-pager")
+        tap(app.buttons["Close"])
+    }
+
+    func testClient110SharedGalleryAtAccessibilitySize() throws {
+        try launch(as: "blake", gateway: 55562, fixture: "visual-104", appearance: "light")
+        let title = app.staticTexts["Build 110 collaborator photo gallery"].firstMatch
+        scrollToBody(title)
+        let gallery = app.scrollViews.matching(identifier: "posted-image-gallery")
+            .containing(.button, identifier: "posted-image-2").firstMatch
+        XCTAssertGreaterThan(title.frame.minX, app.frame.minX + 16)
+        assertFullBleed(gallery, count: 3, screenshot: "110-shared-large-text-gallery")
+    }
+
+    func testClient110ThreadPhotoPreviewsAndEditDraft() throws {
+        try launch(as: "avery", gateway: 55562, fixture: "visual-104", appearance: "light")
+        let draft = app.textViews["composer-editor"].firstMatch
+        let compactPlus = app.buttons["composer-options-toggle"].firstMatch
+        let editor = app.textViews["full-screen-text-editor"]
+        let editorPlus = app.buttons["full-screen-attachments-toggle"]
+        let close = app.buttons["Close editor"]
+        let title = "Photo thread " + UUID().uuidString.prefix(6)
+        clearComposerFixtureIfNeeded(draft)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let root = app.staticTexts[String(title)].firstMatch
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+        tap(root)
+        if !app.staticTexts["Entry"].waitForExistence(timeout: 3) {
+            tap(commentAction("Add comment"))
+        }
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 6))
+
+        let comment = "Photo comment " + UUID().uuidString.prefix(6)
+        tap(draft)
+        draft.typeText(String(comment))
+        tap(compactPlus)
+        selectComposerPhoto()
+        assertPhotoPreviews(1)
+        capture("110-comment-draft")
+        tap(app.buttons["Send comment"])
+        let commentText = app.staticTexts[String(comment)]
+        XCTAssertTrue(commentText.waitForExistence(timeout: 12))
+        let gallery = app.scrollViews["posted-image-gallery"].firstMatch
+        assertFullBleed(gallery, count: 1, screenshot: "110-posted-comment")
+        tap(commentText)
+        XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 6))
+        assertFullBleed(gallery, count: 1, screenshot: "110-focused-comment")
+
+        openRichText()
+        XCTAssertTrue(app.staticTexts["Reply"].exists)
+        let reply = "Photo reply " + UUID().uuidString.prefix(6)
+        editor.typeText(String(reply))
+        tap(editorPlus)
+        selectComposerPhoto()
+        assertPhotoPreviews(1)
+        XCTAssertLessThan(attachmentPreviews.frame.maxY, editor.frame.minY)
+        capture("110-reply-draft")
+        tap(app.buttons["full-screen-editor-submit"])
+        let replyText = app.staticTexts[String(reply)]
+        XCTAssertTrue(replyText.waitForExistence(timeout: 12))
+        tap(replyText)
+        XCTAssertTrue(app.staticTexts[String(reply)].exists)
+        let more = app.buttons.matching(identifier: "More comment actions").allElementsBoundByIndex.filter(\.isHittable).min { lhs, rhs in
+            abs(lhs.frame.minY - replyText.frame.minY) < abs(rhs.frame.minY - replyText.frame.minY)
+        }
+        tap(try XCTUnwrap(more))
+        let edit = app.buttons["Edit comment"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        tap(edit)
+        assertPhotoPreviews(1)
+        editor.typeText(" revised")
+        tap(editorPlus)
+        selectComposerPhoto()
+        assertPhotoPreviews(2)
+        tap(close)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(replyText.exists)
+        tap(try XCTUnwrap(more))
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        tap(edit)
+        assertPhotoPreviews(2)
+        XCTAssertEqual(editor.value as? String, String(reply) + " revised")
+        capture("110-reopened-photo-edit")
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
+        assertPhotoPreviews(1)
+        tap(app.buttons["full-screen-editor-submit"])
+        XCTAssertTrue(app.staticTexts[String(reply) + " revised"].waitForExistence(timeout: 15))
     }
 
     func testClient104FocusedPathAndBack() throws {

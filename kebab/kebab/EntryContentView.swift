@@ -49,53 +49,50 @@ struct EntryContentView: View {
 
     var body: some View {
         EntryProfileRail(entry: entry, inThread: inHistory) {
-            VStack(alignment: .leading, spacing: 0) {
-                headerRow
+            headerRow
+
+            Color.clear
+                .frame(height: 4)
+
+            let hasImages = !entry.imageAttachments.isEmpty
+                && !entry.isContentHidden
+            let files = entry.visibleFileAttachments
+            let hasFiles = !files.isEmpty
+
+            if entry.isTombstone {
+                MultiplayerTombstoneLabel(entry: entry, repository: sharingViewModel?.multiplayer, title: "Entry deleted")
+                    .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+            } else if !entry.content.isEmpty {
+                contentText
 
                 Color.clear
-                    .frame(height: 4)
-
-                let hasImages = !entry.imageAttachments.isEmpty
-                    && !entry.isContentHidden
-                let files = entry.visibleFileAttachments
-                let hasFiles = !files.isEmpty
-
-                if entry.isTombstone {
-                    MultiplayerTombstoneLabel(entry: entry, repository: sharingViewModel?.multiplayer, title: "Entry deleted")
-                        .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
-                } else if !entry.content.isEmpty {
-                    contentText
-
-                    Color.clear
-                        .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
-                }
-
-                EntryMediaStack(entry: entry)
-
-                if let link = entry.linkAttachment, !entry.isContentHidden {
-                    SourceCardView(attachment: link)
-
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
-                    Color.clear
-                        .frame(height: 12)
-                }
-
-                EntryRootActionRow(
-                    entry: entry,
-                    feedViewModel: sharingViewModel,
-                    commentCount: commentCount,
-                    showResurface: showsEntryActions && showResurface,
-                    showShare: showsEntryActions,
-                    onResurfaceTapped: showsEntryActions ? onResurfaceTapped : nil,
-                    onCommentTapped: onCommentTapped
-                )
+                    .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
             }
+
+            EntryMediaStack(entry: entry)
+
+            if let link = entry.linkAttachment, !entry.isContentHidden {
+                SourceCardView(attachment: link)
+
+                Color.clear
+                    .frame(height: 12)
+            }
+
+            if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
+                Color.clear
+                    .frame(height: 12)
+            }
+
+            EntryRootActionRow(
+                entry: entry,
+                feedViewModel: sharingViewModel,
+                commentCount: commentCount,
+                showResurface: showsEntryActions && showResurface,
+                showShare: showsEntryActions,
+                onResurfaceTapped: showsEntryActions ? onResurfaceTapped : nil,
+                onCommentTapped: onCommentTapped
+            )
         }
-        .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     private var headerRow: some View {

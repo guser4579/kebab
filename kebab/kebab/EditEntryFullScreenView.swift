@@ -19,7 +19,7 @@ struct FullScreenEntryEditor<Context: View>: View {
     @ViewBuilder var context: () -> Context
 
     @State private var showsOptions = false
-    @State private var attachmentRequest: ComposerOption?
+    @State private var attachmentRequest: ComposerAttachmentRequest?
     @State private var focused = false
     @State private var requestsFocus = false
     @State private var returnsFromPickerToKeyboard = false
@@ -59,6 +59,7 @@ struct FullScreenEntryEditor<Context: View>: View {
                     .padding(.horizontal, Style.Layout.entryContentPadding)
                     .padding(.top, 12)
             }
+            attachmentPreviews
             FullScreenTextEditor(text: $text, focused: $focused, requestsFocus: $requestsFocus,
                                  selection: selection, onPasteImages: attachmentImport.addImages,
                                  onPasteLink: title == "New entry" ? { stagedLink = $0 } : nil,
@@ -67,8 +68,6 @@ struct FullScreenEntryEditor<Context: View>: View {
                 .disabled(!canEdit)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
                 .padding(.top, 16)
-            attachmentPreviews
-                .padding(.horizontal, Style.Layout.entryContentPadding)
             context()
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
@@ -88,8 +87,7 @@ struct FullScreenEntryEditor<Context: View>: View {
                     select: { option in
                         showsOptions = false
                         issue = nil
-                        returnsFromPickerToKeyboard = focused
-                        attachmentRequest = option
+                        requestAttachment(.option(option))
                     }, dismiss: { showsOptions = false })
             }
             .padding(.horizontal, Style.Layout.entryContentPadding)
@@ -99,6 +97,11 @@ struct FullScreenEntryEditor<Context: View>: View {
     private func resumeAfterPicker() {
         if returnsFromPickerToKeyboard { requestsFocus = true }
         returnsFromPickerToKeyboard = false
+    }
+
+    private func requestAttachment(_ request: ComposerAttachmentRequest) {
+        returnsFromPickerToKeyboard = focused
+        attachmentRequest = request
     }
 
     private var header: some View {
@@ -142,53 +145,54 @@ struct FullScreenEntryEditor<Context: View>: View {
         .background(Style.Color.background)
     }
 
+    @ViewBuilder
     private var attachmentPreviews: some View {
-        Group {
-            if !retained.isEmpty || !photos.slots.isEmpty || !files.files.isEmpty || stagedLink != nil {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Style.Spacing.x2) {
-                        ForEach(retained.indices, id: \.self) { index in retainedTile(index: index) }
-                        ForEach(selection.orderedAttachments(photos: photos.slots, files: files.files)) { item in
-                            switch item {
-                            case .photo(let photo): photoTile(photo)
-                            case .file(let file): fileTile(file)
-                            }
-                        }
-                        if let stagedLink {
-                            attachmentTile(name: "link", remove: { self.stagedLink = nil }) {
-                                Label(stagedLink.rootDomainDisplay, systemImage: "link")
-                            }
-                        }
+        if !retained.isEmpty || !photos.slots.isEmpty || !files.files.isEmpty || stagedLink != nil || photos.restoreFailed {
+            ComposerPreviewRow {
+                if photos.restoreFailed {
+                    ComposerPhotoDraftRecovery(photos: photos)
+                }
+                ForEach(retained.indices, id: \.self) { index in retainedTile(index: index) }
+                ForEach(selection.orderedAttachments(photos: photos.slots, files: files.files)) { item in
+                    switch item {
+                    case .photo(let photo): photoTile(photo)
+                    case .file(let file): fileTile(file)
                     }
                 }
-                .frame(height: 68)
+                if let stagedLink {
+                    attachmentTile(name: "link", remove: { self.stagedLink = nil }) {
+                        Label(stagedLink.rootDomainDisplay, systemImage: "link")
+                    }
+                }
             }
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.top, Style.Spacing.x2)
         }
     }
 
+    @ViewBuilder
     private func retainedTile(index: Int) -> some View {
         let attachment = retained[index]
-        let name = attachment.file?.name ?? URL(string: attachment.url)?.rootDomainDisplay ?? "Link"
-        return attachmentTile(name: attachment.type == "image" ? "photo" : name,
-                              remove: { retained.remove(at: index) }) {
-            if attachment.type == "image" {
-                JournalThumbnail(reference: attachment.url)
-            } else {
+        if attachment.attachmentType == .image {
+            let number = retained[..<index].filter { $0.attachmentType == .image }.count + 1
+            ComposerPhotoPreview(source: .posted(attachment.url), number: number,
+                remove: canEdit ? { retained.remove(at: index) } : nil)
+        } else {
+            let name = attachment.file?.name ?? URL(string: attachment.url)?.rootDomainDisplay ?? "Link"
+            attachmentTile(name: name, remove: { retained.remove(at: index) }) {
                 Label(name, systemImage: attachment.type == "file" ? "doc" : "link")
             }
         }
     }
 
     private func photoTile(_ photo: ComposerPhotoDraft.Slot) -> some View {
-        attachmentTile(name: "photo", remove: { photos.remove(photo.id) }) {
-            if let image = photo.image?.image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else if photo.unavailable {
-                Image(systemName: "exclamationmark.triangle")
-            } else {
-                ProgressView()
-            }
-        }
+        let index = photos.slots.firstIndex { $0.id == photo.id } ?? 0
+        let number = retained.filter { $0.attachmentType == .image }.count + index + 1
+        return ComposerPhotoPreview(source: .draft(photo), number: number,
+            remove: canEdit ? { photos.remove(photo.id) } : nil,
+            retry: canEdit ? {
+                if !photos.retry(photo.id) { requestAttachment(.replacePhoto(photo.id)) }
+            } : nil)
     }
 
     private func fileTile(_ file: ComposerFile) -> some View {
@@ -267,6 +271,7 @@ struct EditEntryFullScreenView: View {
     @State private var selection = ComposerSelection()
     @State private var draftRevision: Int
     @State private var confirmsDiscard = false
+    @State private var didSave = false
 
     private struct Draft: Codable {
         let text: String
@@ -351,6 +356,11 @@ struct EditEntryFullScreenView: View {
     }
 
     private func close() {
+        if !didSave && hasPhotoChanges {
+            persistDraft()
+            dismiss()
+            return
+        }
         for photo in photos.slots { photos.remove(photo.id) }
         for file in files.files { files.remove(id: file.id) }
         selection.reset()
@@ -358,13 +368,22 @@ struct EditEntryFullScreenView: View {
         dismiss()
     }
 
+    private var hasPhotoChanges: Bool {
+        !photos.slots.isEmpty || photos.restoreFailed
+            || retained.filter { $0.attachmentType == .image } != entry.imageAttachments
+    }
+
     private func save(_ content: String) async -> Bool {
         let unchanged = retained == (entry.attachments ?? []) && photos.slots.isEmpty && files.files.isEmpty
             && content == initialText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if unchanged { return true }
+        if unchanged {
+            didSave = true
+            return true
+        }
         let base = entry.withContent(entry.content, revision: draftRevision)
-        return feedViewModel.queueAttachmentEdit(entry: base, content: content, retained: retained,
-                                                 photos: photos, files: files, order: selection.attachmentOrder)
+        didSave = feedViewModel.queueAttachmentEdit(entry: base, content: content, retained: retained,
+                                                   photos: photos, files: files, order: selection.attachmentOrder)
+        return didSave
     }
 }
 

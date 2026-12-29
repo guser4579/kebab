@@ -37,6 +37,9 @@ struct ComposerPhotoDraftTests {
         let reopenedDuringImport = ComposerPhotoDraft(store: store)
         reopenedDuringImport.configure(owner: owner)
         #expect(reopenedDuringImport.slots.compactMap { $0.image?.jpegData } == [second.jpegData])
+        #expect(reopenedDuringImport.slots.map(\.id) == draft.slots.map(\.id))
+        #expect(reopenedDuringImport.slots.first?.unavailable == true)
+        #expect(reopenedDuringImport.blocksSend)
         gate?.resume()
         try await waitUntil { !draft.blocksSend }
         let record = try #require(draft.readyRecord)
@@ -86,12 +89,66 @@ struct ComposerPhotoDraftTests {
         for gate in gates { gate.resume() }
         try await waitUntil { returns == 4 }
         #expect(draft.slots.compactMap { $0.image?.jpegData } == [current.jpegData])
-        #expect(try store.loadPhotoDraft(owner: owner) == nil)
+        #expect(try store.loadPhotoDraft(owner: owner)?.imageFilenames.count == 3)
         #expect(try store.loadPhotoDraft(owner: other)?.imageFilenames.count == 1)
         let last = try #require(draft.slots.first)
         draft.remove(last.id)
         #expect(try store.loadPhotoDraft(owner: other) == nil)
         #expect(!FileManager.default.fileExists(atPath: store.imageURL(for: last.filename).path))
+    }
+
+    @Test func retryAndReplacementKeepTheOriginalSlotBetweenReadyPhotos() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = OutboxStore(directory: directory)
+        let owner = UUID()
+        let draft = ComposerPhotoDraft(store: store)
+        draft.configure(owner: owner)
+        let first = try photo(.red), middle = try photo(.blue), last = try photo(.green)
+        draft.add { first }
+        draft.add { nil }
+        draft.add { last }
+        try await waitUntil { draft.slots[1].unavailable && draft.slots[2].image != nil }
+        let originalIDs = draft.slots.map(\.id)
+        #expect(draft.blocksSend)
+
+        let reopened = ComposerPhotoDraft(store: store)
+        reopened.configure(owner: owner)
+        #expect(!reopened.retry(originalIDs[1]))
+        #expect(reopened.slots[1].unavailable)
+        reopened.replaceUnavailable(originalIDs[1]) { middle }
+        try await waitUntil { !reopened.blocksSend }
+        #expect(reopened.slots.map(\.id) == originalIDs)
+        #expect(reopened.slots.compactMap { $0.image?.jpegData } == [first.jpegData, middle.jpegData, last.jpegData])
+
+        // Remove the middle, then first, then final image, retaining exact
+        // order in the durable manifest at each step.
+        reopened.remove(originalIDs[1])
+        #expect(reopened.readyRecord?.imageFilenames == [reopened.slots[0].filename, reopened.slots[1].filename])
+        reopened.remove(originalIDs[0])
+        #expect(reopened.slots.map(\.id) == [originalIDs[2]])
+        reopened.remove(originalIDs[2])
+        #expect(!reopened.blocksSend && reopened.readyRecord == nil)
+        #expect(try store.loadPhotoDraft(owner: owner) == nil)
+    }
+
+    @Test func retriedPreparationCanRecoverWithoutReplacingTheSlot() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let draft = ComposerPhotoDraft(store: OutboxStore(directory: directory))
+        draft.configure(owner: UUID())
+        let image = try photo(.blue)
+        var attempts = 0
+        draft.add {
+            attempts += 1
+            return attempts == 1 ? nil : image
+        }
+        let slot = try #require(draft.slots.first)
+        try await waitUntil { draft.slots.first?.unavailable == true }
+        #expect(draft.retry(slot.id))
+        try await waitUntil { !draft.blocksSend }
+        #expect(draft.slots.first?.id == slot.id)
+        #expect(draft.slots.first?.image?.jpegData == image.jpegData)
     }
 }
 

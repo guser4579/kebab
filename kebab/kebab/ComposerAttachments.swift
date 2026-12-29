@@ -31,15 +31,17 @@ struct ComposerAttachmentImport {
         for image in images { addPhoto { await PendingImage.staged(fromImage: image) } }
     }
 
-    func importPhotos(_ items: [PhotosPickerItem]) {
+    func importPhotos(_ items: [PhotosPickerItem], replacing photoID: UUID? = nil) {
         for item in items {
             if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                 addFile { files.add(pickedVideo: item) }
             } else {
-                addPhoto {
+                let prepare: ComposerPhotoDraft.Preparation = {
                     guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
                     return await PendingImage.staged(fromData: data)
                 }
+                if let photoID { photos.replaceUnavailable(photoID, using: prepare) }
+                else { addPhoto(prepare) }
             }
         }
     }
@@ -62,7 +64,7 @@ struct ComposerAttachmentImport {
         }
     }
 
-    private func addPhoto(_ prepare: @escaping @MainActor () async -> PendingImage?) {
+    private func addPhoto(_ prepare: @escaping ComposerPhotoDraft.Preparation) {
         guard availablePhotos > 0 else { onNotice("You can attach up to four photos."); return }
         let count = photos.slots.count
         photos.add(prepare)
@@ -77,10 +79,15 @@ struct ComposerAttachmentImport {
     }
 }
 
+enum ComposerAttachmentRequest: Equatable {
+    case option(ComposerOption)
+    case replacePhoto(UUID)
+}
+
 /// Owns only the system picker presentations. The host keeps its editor,
 /// keyboard handoff and attachments independent of those presentations.
 struct ComposerAttachmentPicker: ViewModifier {
-    @Binding var request: ComposerOption?
+    @Binding var request: ComposerAttachmentRequest?
     let importer: ComposerAttachmentImport
     var onDismiss: () -> Void = {}
 
@@ -89,6 +96,7 @@ struct ComposerAttachmentPicker: ViewModifier {
     @State private var showsCamera = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var pickerGeneration: UUID?
+    @State private var replacingPhoto: UUID?
 
     private var isPresenting: Bool { showsPhotos || showsFiles || showsCamera }
     private var isCurrentDraft: Bool { pickerGeneration == importer.photos.generation }
@@ -104,12 +112,13 @@ struct ComposerAttachmentPicker: ViewModifier {
                 if wasPresenting && !isPresenting && isCurrentDraft { onDismiss() }
             }
             .photosPicker(isPresented: $showsPhotos, selection: $photoSelection,
-                          maxSelectionCount: importer.selectionLimit, selectionBehavior: .ordered,
-                          matching: .any(of: [.images, .videos]))
+                          maxSelectionCount: replacingPhoto == nil ? importer.selectionLimit : 1,
+                          selectionBehavior: .ordered,
+                          matching: replacingPhoto == nil ? .any(of: [.images, .videos]) : .images)
             .onChange(of: photoSelection) { _, items in
                 guard !items.isEmpty else { return }
                 photoSelection = []
-                if isCurrentDraft { importer.importPhotos(items) }
+                if isCurrentDraft { importer.importPhotos(items, replacing: replacingPhoto) }
             }
             .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 guard isCurrentDraft else { return }
@@ -129,9 +138,16 @@ struct ComposerAttachmentPicker: ViewModifier {
             }
     }
 
-    private func open(_ option: ComposerOption) {
+    private func open(_ request: ComposerAttachmentRequest) {
         guard !isPresenting else { return }
         pickerGeneration = importer.photos.generation
+        if case .replacePhoto(let id) = request {
+            replacingPhoto = id
+            showsPhotos = true
+            return
+        }
+        replacingPhoto = nil
+        guard case .option(let option) = request else { return }
         switch option {
         case .photos: showsPhotos = true
         case .files: showsFiles = true

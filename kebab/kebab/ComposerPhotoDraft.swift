@@ -5,6 +5,8 @@ import UIKit
 /// encoder can suspend. The two editor presentations observe this same draft.
 @MainActor
 final class ComposerPhotoDraft: ObservableObject {
+    typealias Preparation = @MainActor () async -> PendingImage?
+
     struct Slot: Identifiable {
         let id: UUID
         var image: PendingImage?
@@ -19,6 +21,7 @@ final class ComposerPhotoDraft: ObservableObject {
     @Published private(set) var restoreFailed = false
     private(set) var owner: UUID?
     private var tasks: [UUID: Task<Void, Never>] = [:]
+    private var preparations: [UUID: Preparation] = [:]
     private let store: OutboxStore
     let scope: String?
     @Published private(set) var notice: String?
@@ -38,7 +41,7 @@ final class ComposerPhotoDraft: ObservableObject {
 
     private func record(for slots: [Slot], owner: UUID) -> PendingEntry {
         PendingEntry(id: generation, content: "", collectionId: nil,
-                     imageFilenames: slots.filter { $0.image != nil || $0.unavailable }.map(\.filename),
+                     imageFilenames: slots.map(\.filename),
                      createdAt: Date(), authorUserId: owner)
     }
 
@@ -78,34 +81,58 @@ final class ComposerPhotoDraft: ObservableObject {
         }
     }
 
-    func add(_ prepare: @escaping @MainActor () async -> PendingImage?) {
+    func add(_ prepare: @escaping Preparation) {
         notice = nil
-        guard owner != nil, !restoreFailed else { return }
+        guard let owner, !restoreFailed else { return }
         guard slots.count < Self.limit else { notify("You can attach up to four photos."); return }
         let slot = Slot(id: UUID())
+        let updated = slots + [slot]
+        do {
+            // Persist the reservation before asking a picker/provider for bytes.
+            // A completed JPEG is the commit point for that individual slot.
+            try store.writePhotoDraft(record(for: updated, owner: owner), owner: owner, scope: scope)
+            slots = updated
+            startPreparation(for: slot.id, using: prepare)
+        } catch {
+            notify("Couldn’t add a photo to this draft.")
+        }
+    }
+
+    @discardableResult
+    func retry(_ id: UUID) -> Bool {
+        guard let prepare = preparations[id] else { return false }
+        replaceUnavailable(id, using: prepare)
+        return true
+    }
+
+    func replaceUnavailable(_ id: UUID, using prepare: @escaping Preparation) {
+        guard let index = slots.firstIndex(where: { $0.id == id && $0.unavailable }) else { return }
+        slots[index].unavailable = false
+        startPreparation(for: id, using: prepare)
+    }
+
+    private func startPreparation(for id: UUID, using prepare: @escaping Preparation) {
+        notice = nil
+        preparations[id] = prepare
         let draft = generation
-        slots.append(slot)
-        tasks[slot.id] = Task { [weak self] in
+        tasks[id] = Task { [weak self] in
             let image = await prepare()
             guard !Task.isCancelled, let self, self.generation == draft,
-                  let owner = self.owner, let index = self.slots.firstIndex(where: { $0.id == slot.id }) else { return }
-            self.tasks[slot.id] = nil
+                  let index = self.slots.firstIndex(where: { $0.id == id }) else { return }
+            self.tasks[id] = nil
             guard let image else {
-                self.slots.remove(at: index)
+                self.slots[index].unavailable = true
                 self.notify("Couldn’t import that photo.")
                 return
             }
-            let url = self.store.imageURL(for: slot.filename)
+            let url = self.store.imageURL(for: self.slots[index].filename)
             do {
                 try image.jpegData.write(to: url, options: .atomic)
-                var updated = self.slots
-                updated[index].image = image
-                try self.store.writePhotoDraft(self.record(for: updated, owner: owner), owner: owner, scope: self.scope)
-                self.slots = updated
+                self.slots[index].image = image
+                self.preparations[id] = nil
             } catch {
-                try? FileManager.default.removeItem(at: url)
-                self.slots.remove(at: index)
-                self.notify("Couldn’t save that photo to the draft. Please add it again.")
+                self.slots[index].unavailable = true
+                self.notify("Couldn’t save that photo. Retry to keep it in this draft.")
             }
         }
     }
@@ -117,13 +144,24 @@ final class ComposerPhotoDraft: ObservableObject {
     func remove(_ id: UUID) {
         guard let owner, let slot = slots.first(where: { $0.id == id }) else { return }
         let remaining = slots.filter { $0.id != id }
-        if slot.image != nil || slot.unavailable {
-            do { try store.writePhotoDraft(record(for: remaining, owner: owner), owner: owner, scope: scope) }
-            catch { notify("Couldn’t remove that photo from the draft."); return }
-            try? FileManager.default.removeItem(at: store.imageURL(for: slot.filename))
-        }
+        do { try store.writePhotoDraft(record(for: remaining, owner: owner), owner: owner, scope: scope) }
+        catch { notify("Couldn’t remove that photo from the draft."); return }
         tasks.removeValue(forKey: id)?.cancel()
+        preparations[id] = nil
+        try? FileManager.default.removeItem(at: store.imageURL(for: slot.filename))
         slots = remaining
+        notice = nil
+    }
+
+    func discardUnavailableDraft() {
+        guard restoreFailed, let owner else { return }
+        do {
+            try store.writePhotoDraft(record(for: [], owner: owner), owner: owner, scope: scope)
+            reset()
+            notice = nil
+        } catch {
+            notify("Couldn’t remove the unavailable photos.")
+        }
     }
 
     /// The outbox owns the JPEGs once enqueue has renamed the draft record.
@@ -132,6 +170,7 @@ final class ComposerPhotoDraft: ObservableObject {
     private func reset() {
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
+        preparations.removeAll()
         generation = UUID()
         slots = []
         restoreFailed = false

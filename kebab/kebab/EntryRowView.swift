@@ -113,65 +113,62 @@ struct EntryRowView: View {
             }
 
             EntryProfileRail(entry: entry) {
-                VStack(alignment: .leading, spacing: 0) {
-                    headerRow
-                        // zIndex(1) ensures the header's extended tap area sits above the card
-                        // in hit-testing order when a link-only entry has no text buffer below it.
-                        .zIndex(1)
+                headerRow
+                    // zIndex(1) ensures the header's extended tap area sits above the card
+                    // in hit-testing order when a link-only entry has no text buffer below it.
+                    .zIndex(1)
+
+                Color.clear
+                    .frame(height: 4)
+
+                let hasImages = !entry.imageAttachments.isEmpty && !entry.isContentHidden
+                let files = entry.visibleFileAttachments
+                let hasFiles = !files.isEmpty
+
+                if entry.isTombstone {
+                    MultiplayerTombstoneLabel(entry: entry, repository: feedViewModel?.multiplayer, title: "Entry deleted")
+                        .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+                    Color.clear.frame(height: 12)
+                } else if !entry.content.isEmpty {
+                    contentText
+
+                    if markup?.isPlain != false { bodyToggle }
 
                     Color.clear
-                        .frame(height: 4)
+                        .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
+                }
 
-                    let hasImages = !entry.imageAttachments.isEmpty && !entry.isContentHidden
-                    let files = entry.visibleFileAttachments
-                    let hasFiles = !files.isEmpty
+                EntryMediaStack(entry: entry)
 
-                    if entry.isTombstone {
-                        MultiplayerTombstoneLabel(entry: entry, repository: feedViewModel?.multiplayer, title: "Entry deleted")
-                            .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
-                        Color.clear.frame(height: 12)
-                    } else if !entry.content.isEmpty {
-                        contentText
+                if let link = entry.linkAttachment, !entry.isContentHidden {
+                    SourceCardView(attachment: link, footerOnlyOpensLink: true)
 
-                        if markup?.isPlain != false { bodyToggle }
+                    Color.clear
+                        .frame(height: 12)
+                }
 
-                        Color.clear
-                            .frame(height: (hasLinkCard || hasImages || hasFiles) ? 8 : 12)
-                    }
+                if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
+                    Color.clear
+                        .frame(height: 12)
+                }
 
-                    EntryMediaStack(entry: entry)
+                // Rendered identically from the moment of posting so promotion
+                // never changes the row's height (the post-submit jiggle).
+                // Only interactivity waits for the server row to exist.
+                actionRow
+                    .allowsHitTesting(!entry.isPending)
 
-                    if let link = entry.linkAttachment, !entry.isContentHidden {
-                        SourceCardView(attachment: link, footerOnlyOpensLink: true)
-
-                        Color.clear
-                            .frame(height: 12)
-                    }
-
-                    if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
-                        Color.clear
-                            .frame(height: 12)
-                    }
-
-                    // Rendered identically from the moment of posting so promotion
-                    // never changes the row's height (the post-submit jiggle).
-                    // Only interactivity waits for the server row to exist.
-                    actionRow
-                        .allowsHitTesting(!entry.isPending)
-
-                    if showsCollectionProvenance, let provenance = entry.collection_name {
-                        Text(provenance.collectionDisplayName)
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.secondary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .trailing)
-                            .padding(.top, 8)
-                            .allowsHitTesting(false)
-                    }
+                if showsCollectionProvenance, let provenance = entry.collection_name {
+                    Text(provenance.collectionDisplayName)
+                        .font(Style.Typography.meta())
+                        .foregroundStyle(Style.Color.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .trailing)
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
                 }
             }
         }
-        .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     private var bottomSeparator: some View {

@@ -111,27 +111,72 @@ struct EntryProfileRail<Content: View>: View {
                         .foregroundStyle(Style.Color.secondary)
                         .lineLimit(1)
                 }
+                .padding(.horizontal, Style.Layout.entryContentPadding)
                 .accessibilityHidden(true)
             }
 
-            ProfileRail(person: people?.author, threadNode: threadNode, content: content)
+            EntryBodyLayout {
+                IdentityAvatar(person: people?.author)
+                    .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
+                        guard let threadNode else { return [:] }
+                        return [threadNode: anchor]
+                    }
+                content()
+            }
         }
+    }
+}
+
+/// Measures the avatar and column once per row. Photos are given the row's
+/// width directly, including the width occupied by the avatar and side insets.
+struct EntryFullWidthMedia: LayoutValueKey {
+    static let defaultValue = false
+}
+
+private struct EntryBodyLayout: Layout {
+    private let inset = Style.Layout.entryContentPadding
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let avatar = subviews[0].sizeThatFits(.unspecified)
+        let leading = inset + avatar.width + Style.Spacing.x3
+        let rows = subviews.dropFirst()
+        let width = proposal.width ?? (leading + inset + (rows.map {
+            $0.sizeThatFits(.unspecified).width
+        }.max() ?? 0))
+        let height = rows.reduce(CGFloat.zero) { height, row in
+            height + row.sizeThatFits(rowProposal(row, width: width, leading: leading)).height
+        }
+        return CGSize(width: width, height: max(avatar.height, height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let avatar = subviews[0].sizeThatFits(.unspecified)
+        let leading = inset + avatar.width + Style.Spacing.x3
+        subviews[0].place(at: CGPoint(x: bounds.minX + inset, y: bounds.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(avatar))
+        var y = bounds.minY
+        for row in subviews.dropFirst() {
+            let proposed = rowProposal(row, width: bounds.width, leading: leading)
+            let x = row[EntryFullWidthMedia.self] ? bounds.minX : bounds.minX + leading
+            row.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: proposed)
+            y += row.sizeThatFits(proposed).height
+        }
+    }
+
+    private func rowProposal(_ row: LayoutSubview, width: CGFloat, leading: CGFloat) -> ProposedViewSize {
+        ProposedViewSize(width: row[EntryFullWidthMedia.self] ? width : max(0, width - leading - inset),
+                         height: nil)
     }
 }
 
 struct ProfileRail<Content: View>: View {
     let person: EntryIdentity.Person?
     var alignment: VerticalAlignment = .top
-    var threadNode: UUID? = nil
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: alignment, spacing: Style.Spacing.x3) {
             IdentityAvatar(person: person)
-                .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
-                    guard let threadNode else { return [:] }
-                    return [threadNode: anchor]
-                }
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

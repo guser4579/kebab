@@ -48,31 +48,28 @@ struct CommentRowView: View {
                 }
 
                 EntryProfileRail(entry: comment, inThread: inHistory) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        headerRow
+                    headerRow
 
+                    Color.clear
+                        .frame(height: 4)
+
+                    contentText
+                    if !comment.isContentHidden && !comment.isTombstone {
+                        EntryMediaStack(entry: comment, spacing: Style.Spacing.x2)
+                        if let link = comment.linkAttachment {
+                            SourceCardView(attachment: link)
+                                .padding(.top, Style.Spacing.x2)
+                        }
+                    }
+
+                    if showsReplyAffordance {
                         Color.clear
-                            .frame(height: 4)
+                            .frame(height: 12)
 
-                        contentText
-                        if !comment.isContentHidden && !comment.isTombstone {
-                            EntryMediaStack(entry: comment, spacing: Style.Spacing.x2)
-                            if let link = comment.linkAttachment {
-                                SourceCardView(attachment: link)
-                                    .padding(.top, Style.Spacing.x2)
-                            }
-                        }
-
-                        if showsReplyAffordance {
-                            Color.clear
-                                .frame(height: 12)
-
-                            actionRow
-                        }
+                        actionRow
                     }
                 }
             }
-            .padding(.horizontal, Style.Layout.entryContentPadding)
 
             Color.clear
                 .frame(height: 16)

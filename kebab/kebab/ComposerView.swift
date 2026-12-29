@@ -282,7 +282,7 @@ struct ComposerView: View {
     @ScaledMetric(relativeTo: .body) private var terminalHeight: CGFloat = 132
     @State private var focused = false
     @State private var showsOptions = false
-    @State private var attachmentRequest: ComposerOption?
+    @State private var attachmentRequest: ComposerAttachmentRequest?
     @State private var returnsFromPickerToKeyboard = false
     @State private var attachmentNotice: String?
     @StateObject private var voice = VoiceTranscriber()
@@ -325,17 +325,20 @@ struct ComposerView: View {
     var body: some View {
         if showsControls {
             let state = sendState
-            HStack(alignment: .bottom, spacing: 0) {
-                if onOpenRichText != nil { plusButton }
-                draftField
-                HStack(spacing: 0) {
-                    micButton
-                    if state.isVisible {
-                        sendButton(enabled: state.isEnabled)
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
+            VStack(alignment: .leading, spacing: 0) {
+                photoPreviews
+                HStack(alignment: .bottom, spacing: 0) {
+                    if onOpenRichText != nil { plusButton }
+                    draftField
+                    HStack(spacing: 0) {
+                        micButton
+                        if state.isVisible {
+                            sendButton(enabled: state.isEnabled)
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
+                        }
                     }
+                    .animation(reduceMotion ? nil : Style.Animation.composerState, value: state.isVisible)
                 }
-                .animation(reduceMotion ? nil : Style.Animation.composerState, value: state.isVisible)
             }
             .padding(2)
             .background {
@@ -385,6 +388,29 @@ struct ComposerView: View {
         }
     }
 
+    @ViewBuilder
+    private var photoPreviews: some View {
+        if !photoDraft.slots.isEmpty || photoDraft.restoreFailed {
+            ComposerPreviewRow {
+                if photoDraft.restoreFailed {
+                    ComposerPhotoDraftRecovery(photos: photoDraft)
+                }
+                ForEach(Array(photoDraft.slots.enumerated()), id: \.element.id) { index, photo in
+                    ComposerPhotoPreview(source: .draft(photo), number: index + 1,
+                        remove: { photoDraft.remove(photo.id) },
+                        retry: {
+                            if !photoDraft.retry(photo.id) {
+                                returnsFromPickerToKeyboard = focused
+                                attachmentRequest = .replacePhoto(photo.id)
+                            }
+                        })
+                }
+            }
+            .padding(.horizontal, Style.Spacing.x3)
+            .padding(.top, Style.Spacing.x2)
+        }
+    }
+
     private var plusButton: some View {
         Button {
             voice.stop()
@@ -431,7 +457,7 @@ struct ComposerView: View {
             onOpenRichText?(focused)
         } else {
             returnsFromPickerToKeyboard = focused
-            attachmentRequest = option
+            attachmentRequest = .option(option)
         }
     }
 
