@@ -58,9 +58,9 @@ historical source objects are preserved for existing data and cleanup.
 | Check | Result |
 | --- | --- |
 | Complete suites on the signed source | 306 Debug tests and 305 Release tests passed across 26 suites in each configuration. |
-| Simulator | iPhone 17 and iPhone SE (3rd generation) on iOS 26.5. Coverage included cold and repeat jumps, one-pixel viewport anchoring on expansion and collapse, fully expanded detail, the shared keyboard edge for the feed and composer, light and dark sheets, short and committed drags, outside dismissal, Reduce Motion, and Accessibility Large. Search retrieved old content after an offline relaunch and navigated through all five Explore paths. |
+| Simulator | iPhone 17 and iPhone SE (3rd generation) on iOS 26.5. Coverage included cold and repeat jumps, one-pixel viewport anchoring on expansion and collapse, fully expanded detail, the shared keyboard edge for the feed and composer, light and dark sheets, short and committed drags, outside dismissal, Reduce Motion, Accessibility Large, and unsynced-edit discard confirmation. Search retrieved old content after an offline relaunch and navigated through all five Explore paths. |
 | Sharing | Copy Link retry and toast placement, signup handoff, signed photo viewing, and hosted native acceptance passed. The web landing showed a redacted preview and the beta install link before app handoff. Native acceptance opened the exact hosted entry and wrote one acceptance event. |
-| Hosted regression | Four disposable accounts verified legacy root and nested media, ownership checks, failed-copy rollback, raw signed bytes, email, two reusable-link recipients, and outsider denial. The three-account Build 118 regression passed on the same hosted backend. The follow-up inventory found 11 active users and zero active fixture accounts. |
+| Hosted regression | Four disposable accounts verified legacy root and nested media, ownership checks, failed-copy rollback, raw signed bytes, email, two reusable-link recipients, and outsider denial. The three-account Build 118 regression and the full four-account multiplayer contract passed on the same backend, including Realtime and signed media. The read-only inventory found 11 active users and zero active fixture accounts. The full-contract test verified all four additional fixtures were cleaned up. |
 | Visual QA | Pixel sampling verified the bright rim was removed. Captures show display-specific lower corners on both phone sizes, keyboard-visible and keyboard-hidden sheets, success and error toasts, and the expanded feed above the composer. |
 
 A physical-device TestFlight install and spoken VoiceOver playback were
@@ -83,8 +83,9 @@ labels, and announcement path were exercised or inspected in the app.
 - App Store Connect accepted the signed upload on December 29, 2026, at
   3:44 p.m. ET. [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/upload.log).
 
-- Apple lists Build 119 as **Processing**. TestFlight group availability
-  will be verified once processing completes. [App Store Connect receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-Processing.jpg).
+- App Store Connect showed Build 119 as **Processing** at 3:55 p.m. ET.
+  Both TestFlight groups still showed 1.0 (118) as their newest testing build.
+  [App Store Connect receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-119-Evidence.UR5Apo/Build-119-Processing.jpg).
 
 ## Client 118
 
