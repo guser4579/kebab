@@ -1,3 +1,59 @@
+# Posted gallery alignment in build 111
+
+Branch `codex/composer-111` starts at `69b6c5e04c4446d9aed255d3ee087411fc53dc15`.
+
+The post rail gives the body and gallery the same leading inset, including
+the scaled avatar width at larger text sizes. Multi-photo galleries start
+at that inset. The inset moves with the photos inside an edge-to-edge
+scroll viewport, so a swipe can take the first photo to the left edge and
+the last photo to the right edge.
+
+Single photos use the same 221 × 175-point rounded tile as photos in a
+multi-photo strip. They sit inline at the body edge in entries, comments,
+replies, shared posts, and edits. Tapping opens the zoomable photo viewer.
+Only multi-photo runs scroll or page. The posted media stack applies the
+same 8-point body-to-gallery gap throughout.
+
+The complete Debug and Release suites passed with 296 and 295 tests,
+respectively. The three-account hosted regression passed for signed media,
+authorization, activity, Realtime, duplicate receipts, revisions, and
+tombstones. All three hosted fixtures were cleaned up.
+
+Native QA measured the initial text alignment, both scroll edges, the
+shared tile dimensions, and the 8-point gap. The scenarios covered plain
+entries and comments, rich multi-paragraph bodies and checklists, shared
+media, nested and edited replies, the single-photo viewer, and the
+multi-photo pager. The simulators used light and dark appearances on
+iPhone 17 and Accessibility Large on iPhone SE. Offline draft recovery,
+posting after relaunch, and compact and full-screen photo previews passed.
+The toolbar’s picker round trip, Reduce Motion, and focused-thread Back
+also passed. Accessibility checks covered photo labels and paging behavior
+in the single-photo and multi-photo viewers. Spoken VoiceOver and
+physical-device installation remain unverified.
+
+[Gallery at rest](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/Feed-Gallery-Initial.png)
+· [Scrolled to the left edge](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/Feed-Gallery-Scrolled-Leading.png)
+· [Scrolled to the right edge](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/Feed-Gallery-Scrolled-Trailing.png)
+· [Edited reply’s single tile](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/Edited-Reply-Single-Tile.png)
+· [Rich comment with a checklist](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/Rich-Comment-Single-Tile.png)
+· [Shared gallery at Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/SE-Shared-Gallery-Initial.png)
+· [Single shared photo on iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Visual/SE-Shared-Single-Tile.png)
+
+The signed Release archive used source
+`69fdebd1688a63591c3ac7117e42b7efb13c9a12` for `com.sean.kebab` version
+`1.0 (111)` with Apple Distribution team `CPAS7LJ7Q5`. The signed export
+SHA-256 is `629627067a07b88f961b5e5c03b3b5170908c7877f4b5d57bca4c647a334e5b2`.
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Kebab-1.0-111.xcarchive)
+· [Signature verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/ipa-verification.json)
+
+Apple accepted the upload at 04:21:08 UTC on December 29, 2026.
+[Build 1.0 (111)](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/52737c68-47cc-4242-be43-71812dcbdd8a)
+shows **Testing** in `kebab-beta` and `kebab-beta-ext`. The internal group
+received it automatically. The external group assignment cleared
+TestFlight Beta App Review with What to Test notes saved.
+[Internal group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Build-111-Internal.jpg)
+· [External group proof](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-111-Evidence.dIIjD1/Build-111-External.jpg)
+
 # Posted media and photo drafts in build 110
 
 Branch `codex/composer-110` starts at `50d013b5a740c25182bba857ccbc36cfb465fbda`.
