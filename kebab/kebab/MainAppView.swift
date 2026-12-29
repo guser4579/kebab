@@ -538,20 +538,12 @@ struct MainAppView: View {
         }
     }
 
-    @State private var composerFrame: CGRect = .zero
-    @State private var feedFrame: CGRect = .zero
+    @State private var composerStackHeight: CGFloat = 0
     private let collapsePillHitHeight: CGFloat = 44
 
     private var expandedFeedClearance: CGFloat {
-        let collapsedReserve = Style.Layout.feedBottomReserve + collapsePillHitHeight
-        let stackReserve = max(composerFrame.height, feedFrame.maxY - composerFrame.minY)
-        let available = max(0, feedFrame.height - collapsePillHitHeight)
-        return min(max(collapsedReserve, stackReserve) + Style.Spacing.base, available)
-    }
-
-    private var readableFeedHeight: CGFloat? {
-        guard hasExpandedFeedEntry, !composerFrame.isEmpty, !feedFrame.isEmpty else { return nil }
-        return max(0, composerFrame.minY - feedFrame.minY - Style.Spacing.base)
+        max(Style.Layout.feedBottomReserve + collapsePillHitHeight, composerStackHeight)
+            + Style.Spacing.base
     }
 
     private var hasExpandedFeedEntry: Bool {
@@ -769,19 +761,11 @@ struct MainAppView: View {
                     .frame(maxWidth: .infinity)
                     .background(Style.Color.background)
                     .foregroundColor(Style.Color.primaryText)
-                    .safeAreaPadding(.bottom, hasExpandedFeedEntry ? collapsePillHitHeight : Style.Layout.feedBottomReserve)
+                    .safeAreaPadding(.bottom, hasExpandedFeedEntry ? 0 : Style.Layout.feedBottomReserve)
                     .clipped()
                     // The collapse control sits outside the readable viewport.
                     // A bottom-only reserve leaves the visible row origin intact.
                     .padding(.bottom, hasExpandedFeedEntry ? expandedFeedClearance : 0)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                        feedFrame = frame
-                    }
-                    .mask(alignment: .top) {
-                        // A scroll view can draw into its safe-area insets.
-                        // Clip that drawing to the floating controls' actual edge.
-                        Rectangle().frame(height: readableFeedHeight)
-                    }
                     .task(id: authViewModel.currentUserId) {
                         composerFiles.configure(owner: authViewModel.currentUserId)
                         composerSelection.configureAttachments(owner: authViewModel.currentUserId)
@@ -942,7 +926,7 @@ struct MainAppView: View {
                 // is an input surface that covers the feed, never one that
                 // resizes it. The composer floats in its own keyboard-avoiding
                 // layer below; full-screen surfaces handle their own keyboards.
-                .ignoresSafeArea(.keyboard)
+                .ignoresSafeArea(hasExpandedFeedEntry ? [] : .keyboard, edges: .bottom)
                 // Left-edge swipe opens settings (same push as the gear tap),
                 // via a window-level UIScreenEdgePanGestureRecognizer so feed
                 // scrolling stays fully native — see EdgeSwipeRecognizer.
@@ -967,8 +951,8 @@ struct MainAppView: View {
                     )
                 )
                 // Composer layer: a keyboard-avoiding ZStack sibling, NOT a
-                // safeAreaInset. Only this layer rides the keyboard. The
-                // expanded feed reserves space for the collapse control.
+                // safeAreaInset. While expanded, the feed and controls share
+                // the keyboard's bottom edge and the feed reserves the stack's height.
                 VStack(spacing: 0) {
                     collapseEntryPill
 
@@ -991,10 +975,10 @@ struct MainAppView: View {
                         )
                     }
                 }
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     var transaction = Transaction()
                     transaction.scrollContentOffsetAdjustmentBehavior = .disabled
-                    withTransaction(transaction) { composerFrame = frame }
+                    withTransaction(transaction) { composerStackHeight = height }
                 }
                 // No opaque fill: the chips and glass composer float over
                 // the feed, which scrolls visibly behind them. A soft
