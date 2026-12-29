@@ -9,6 +9,78 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 117
+
+Build 117 applies the [premium audit](PREMIUM-AUDIT.md) to the existing Kebab
+interface. The audit records the Build 116 inventory, Product Vault and
+Refero research, decision ledger, measured baseline contrast, and priorities
+with release and regression risks.
+
+- Centralized SwiftUI and UIKit color roles for text, actions, reminders,
+  resurface counts, elevated surfaces, selection, disabled controls, and
+  media. Light resurface text rose from 2.64:1 to 5.35:1, and light success
+  text rose from 4.41:1 to 5.37:1. Reduce Transparency gives the composer
+  opaque surfaces. Accessibility sizes let bylines and sheet headings wrap.
+- Reused the common motion system for sheets, editor and collection
+  handoffs, and transient feedback. Transition completion and cancellable
+  focus tasks keep dismissed editors from taking over the keyboard.
+  Search returns to the live query. Native Activity Center Back and
+  edge-swipe preserve the list position.
+- Activity Center shows a Retry action after a failed first fetch and
+  preserves current rows when a refresh fails. A posted photo shows
+  loading, retryable failure, or unavailable status. Retry uses the existing
+  signed-media loader. Both recoveries have accessible controls.
+
+The hosted backend, migrations, invitation rules, photo and gallery
+geometry, and durable outbox contracts remain at the Build 116 baseline.
+Native scenarios used local two-account fixtures. The public invitation
+link used the existing HTTPS and association host.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Complete Debug and Release suites | 303 Debug and 302 Release tests passed across 25 suites in each configuration on the archive source commit. |
+| Native iPhone 17 and iPhone SE | 22 distinct scenarios passed. Coverage included capture and editing, rich text and checklists, media drafts and posted photos, offline relaunch, nested replies and initials fallback, Search, Activity Center, reminders, invitations, and contextual sheets in light and dark appearances, Accessibility Large, and Reduce Motion. |
+| Native recovery and navigation | Slow, missing, and failed photos, successful signed retry, accessible Close, visible Activity Retry, repeated Back and interactive edge-swipe, and no stale collection keyboard focus after dismissal. |
+| Pixel verification | Entry Actions, Reminder and Share measured on iPhone 17 in light mode and iPhone SE in dark mode at Accessibility Large. The straight border was one point on every side. Reflected corners differed by at most one physical pixel. The curved-border medians were 3.00 px on iPhone 17 and 1.94 px on iPhone SE. |
+
+[Photo-state captures](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Photo-Recovery.png) ·
+[Activity recovery](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Activity/117-activity-retry-dark.png) ·
+[Accessibility Large reminder](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/116-reminder-keyboard-dark.png) ·
+[Activity edge-swipe sequence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Activity-Back-Sequence.png) ·
+[Reminder drag and keyboard sequence](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Sheet-Drag-Sequence.png) ·
+[iPhone 17 pixel audit](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Sheet-Pixels-Light.json) ·
+[iPhone SE pixel audit](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Sheet-Pixels-SE.json).
+
+The Product Vault's iOS audit was included in the Engineering Handoff. The
+standalone Visual Polish Backlog was unavailable. Published Emil Kowalski
+skill files supplied the craft references. The simulator checks cover
+accessibility labels, hit areas and type sizes. Physical-device TestFlight
+installation, full hardware VoiceOver and Switch Control traversal, IME,
+and instrumented performance remain open. Notification cadence, reactions,
+export, and cross-platform work remain outside this release.
+At Accessibility Large on iPhone SE, the reminder preset rows still
+truncate some labels and dates. The optional note field still uses the
+system's faint placeholder.
+
+### Signed archive and TestFlight
+
+- Branch `codex/premium-117`. Signed Release source
+  `8d7e84cb23051cf0b01a51acd27c6332cb4349a7`.
+- [Signed Release archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Kebab-1.0-117.xcarchive).
+  Validated `com.sean.kebab` 1.0 (117), Apple team `CPAS7LJ7Q5`,
+  hosted multiplayer, Apple beta entitlements, and the signed
+  `applinks:guser4579.github.io` association. Exported IPA SHA-256
+  `2bf9597c175b5493fe02b30e1a27a3b6c1c60aec87ac90185a2fea079b43d187`.
+- App Store Connect accepted the upload at 17:59 UTC on December 29, 2026.
+  Build 117 passed TestFlight Beta App Review and is **Testing** in both
+  `kebab-beta` and `kebab-beta-ext`.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
+  [Internal confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Build-117-Internal.jpg) ·
+  [External confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Build-117-External.jpg).
+
 ## Client 116
 
 Build 115 gave the top and bottom separate corner rules, then applied them

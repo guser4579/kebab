@@ -1,6 +1,6 @@
 # Kebab Premium Audit
 
-Baseline `ca30facc1a3b1a006fc752c232f8e4700ae192e7`, Build 116. Native SwiftUI and embedded UIKit editors on iOS 26.2 and newer.
+Baseline `ca30facc1a3b9f721921ffb3116af376e9d1371d`, Build 116. Native SwiftUI and embedded UIKit editors on iOS 26.2 and newer.
 
 Kebab helps people return to their own thinking. The feed is a chronological notebook with a clear path back to context. Sharing, reminders, and activity support that path. Editing and capture keep the user's work present, including during synchronization or failure.
 
@@ -57,6 +57,27 @@ Ratios use sRGB relative luminance for solid colors. Treat 4.5:1 as the floor fo
 | P1 · Reusable pattern | `EntryRowActionsHost`, detail views and collection flows clear overlay payloads after 250 ms even if another transition started. Some full-screen routes animate under Reduce Motion. | Reuse established presentation motion and complete cleanup from the transition with current bindings. Keep existing gesture direction and base navigation. Medium timing risk for reopen and modal cancellation. | Representation tests, rapid reopen, draft preservation, swipe dismissal and Reduce Motion. |
 | P1 · Primitive | `IdentityMetadata` and `EntryPartialSheet` use one-line constraints at accessibility sizes. Standard bylines already use the correct sizes. | Keep normal inline byline and let accessibility sizes use vertical hierarchy. Let the shared sheet heading and primary actions expand without changing corner geometry or controls. Low behavior risk, verify minimum-size keyboards. | Long names, Accessibility Large, voice labels, pixel perimeter and keyboard QA. |
 | P2 · Screen-specific | `ImageViewerView` close is a 40-point glass control over arbitrary photos. Composer and previews have other image-overlay recipes. | Single high-contrast inverse media role, 44-point close target, preserve photo gestures. Low risk. | Bright and dark content, visible Close, failed-photo fallback. |
+| Follow-up · Primitive | The dark iPhone SE recording at Accessibility Large shows truncated reminder preset labels and dates. The focused note field also uses the system's low-contrast placeholder. `ReminderSheetView.swift`. | Give the preset row a stacked accessibility layout and define a readable placeholder role. Recheck sheet height, keyboard clearance, and VoiceOver output. These controls retain their existing layout in Build 117. | [SE gesture recording frames](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-117-Evidence.L6ZXHx/Visual/Review/Sheet-Drag-Sequence.png) |
 | Deferred · Product-level | Product Vault describes notification cadence/reactions, richer retrieval and export, and cross-platform expansion. The existing release queue separately tracks physical-device/IME/profiling and deployment checks. | Leave product scope, backend, identity and idempotent contracts intact. Real-device latency, Switch Control/VoiceOver traversal, and outdoor/glass legibility are separate measurements. | Device and staging validation when hardware and staging access are available. |
 
-Baseline visual evidence includes Build 116's sheets and keyboard captures, invitation signup on iPhone SE, and the existing composer, nested-thread, media, and Activity Center release captures. The verification section will report which states were exercised again on Build 117.
+Baseline visual evidence includes Build 116's sheets and keyboard captures, invitation signup on iPhone SE, and the existing composer, nested-thread, media, and Activity Center release captures.
+
+## Build 117 verification
+
+| Semantic pair | Light | Dark |
+| --- | ---: | ---: |
+| Secondary on elevated | 6.48 | 6.83 |
+| Resurface text on app | 5.35 | 9.44 |
+| Success text on success fill | 5.37 | 8.41 |
+
+`PremiumSystemTests` asserts the shared palette in both UIKit appearances and
+checks that delayed dismissal cannot clear a newer presentation. The native
+checks separately exercise removing keyboard focus when a collection editor
+closes, returning through Search and Activity, and loading and retrying media
+over real simulator overlays. Motion completion owns presentation cleanup.
+Cancelable tasks own deferred keyboard focus. A successful collection write
+can update local data after its editor closes, while navigation stays owned by
+the current presentation.
+
+The [Build 117 release entry](MULTIPLAYER-STATUS.md#client-117) records the
+test counts, simulator evidence, signed archive, and outstanding hardware checks.
