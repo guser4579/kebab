@@ -54,6 +54,7 @@ struct FullScreenEntryEditor<Context: View>: View {
                 Text(message)
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Style.Layout.entryContentPadding)
                     .padding(.top, 12)

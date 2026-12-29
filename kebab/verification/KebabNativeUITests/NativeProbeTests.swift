@@ -1353,6 +1353,7 @@ final class NativeProbeTests: XCTestCase {
         selectComposerPhoto()
         let notice = app.staticTexts["You can attach up to four photos."]
         XCTAssertTrue(notice.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(notice.frame.height, 52, "The attachment notice wraps at the SE accessibility size.")
         XCTAssertEqual(previews.count, 4)
         XCTAssertEqual(app.textViews["full-screen-text-editor"].value as? String, "Photo limit fixture")
         XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
@@ -1396,12 +1397,19 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "blake", gateway: 55560, fixture: "visual-104", appearance: "dark")
         let draft = app.textViews["composer-editor"].firstMatch
         clearComposerFixtureIfNeeded(draft)
+        let hasRestoredAttachment = app.buttons["Send entry"].firstMatch.exists
         tap(draft)
         draft.typeText("Field notes")
         openRichText()
 
         let keyboard = app.keyboards.firstMatch
         let editor = app.textViews["full-screen-text-editor"]
+        let preview = app.buttons["Remove photo"].firstMatch
+        if hasRestoredAttachment {
+            XCTAssertTrue(preview.waitForExistence(timeout: 6))
+            tap(preview)
+            XCTAssertTrue(preview.waitForNonExistence(timeout: 6))
+        }
         let rail = app.descendants(matching: .any)["composer-formatting-bar"].firstMatch
         let plus = rail.buttons["full-screen-attachments-toggle"]
         let checklist = rail.buttons["Checklist"]
@@ -1417,7 +1425,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Expand composer"].exists)
         XCTAssertFalse(app.buttons["More formatting"].exists)
         tap(checklist)
-        XCTAssertTrue(checklist.isSelected)
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in checklist.isSelected }, object: checklist)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
         capture("109-editor-glass-toolbar")
         let leading = plus.frame.minX - rail.frame.minX
         rail.scrollViews.firstMatch.swipeLeft()
@@ -1465,7 +1474,6 @@ final class NativeProbeTests: XCTestCase {
 
         tap(plus)
         selectComposerPhoto()
-        let preview = app.buttons["Remove photo"].firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 8))
         XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
         // XCTest sends a separate native edit for each typed character.
