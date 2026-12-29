@@ -101,8 +101,14 @@ Refero screens used.
   associated domain. IPA SHA-256
   `853448beeb5cd23d3fee87bb2659f30ddcc87a25ecc45d6e036ee07719d98284`.
   [IPA verification record](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/ipa-verification.json).
-- Xcode's upload attempt stopped before transfer because the Mac was
-  locked and Apple credentials were unavailable to the uploader.
+- App Store Connect accepted the existing signed Build 118 archive at
+  19:26 UTC on December 29, 2026. Build 118 passed TestFlight Beta App
+  Review and is **Testing** in both `kebab-beta` and `kebab-beta-ext`.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
+  [Internal confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Build-118-Internal.jpg) ·
+  [External confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/Build-118-External.jpg) ·
+  [Successful upload log](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-118-Evidence.IebIzY/upload-unlocked.log).
 
 ## Client 117
 
