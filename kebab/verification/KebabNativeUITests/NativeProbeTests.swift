@@ -756,6 +756,25 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(newest.isHittable)
     }
 
+    func testClient118AccessibilityLargeBylineAndReminderPresets() throws {
+        try launch(as: "avery", gateway: 55554, fixture: "visual-102", appearance: "dark")
+        let author = identity("By Avery Calderón Montgomery Rivera")
+        XCTAssertTrue(author.waitForExistence(timeout: 10))
+        XCTAssertGreaterThan(author.frame.height, 90)
+        capture("118-long-byline-se")
+
+        let body = app.staticTexts["Build 102 personal post"].firstMatch
+        scrollToBody(body)
+        tap(try XCTUnwrap(moreAction(above: body)))
+        let remind = app.buttons["Remind me"].firstMatch
+        XCTAssertTrue(remind.waitForExistence(timeout: 8))
+        tap(remind)
+        let tomorrow = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
+        XCTAssertGreaterThan(tomorrow.frame.height, 70)
+        capture("118-reminder-presets-se")
+    }
+
     private func dragSheet(_ title: XCUIElement, distance: CGFloat) {
         let x = title.frame.midX
         let y = title.frame.midY

@@ -15,7 +15,8 @@ struct MultiplayerShareView: View {
         EntryPartialSheet(title: "Share entry", onDismiss: onDismiss) {
             VStack(spacing: 0) {
                 if enteringEmail {
-                    TextField("Recipient’s email", text: $email)
+                    TextField("Recipient’s email", text: $email,
+                              prompt: Text("Recipient’s email").foregroundStyle(Style.Color.tertiary))
                         .font(Style.Typography.body())
                         .foregroundStyle(Style.Color.primaryText)
                         .keyboardType(.emailAddress)

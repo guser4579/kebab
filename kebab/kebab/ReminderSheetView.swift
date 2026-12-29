@@ -115,7 +115,7 @@ struct ReminderSheetView: View {
             let now = Date()
 
             if let existing {
-                EntryPartialSheetRow(title: "Edit current reminder", action: {
+                EntryPartialSheetRow(title: "Edit current reminder", stackTrailingAtAccessibilitySize: true, action: {
                     advance(to: .confirmation(for: existing.mode))
                 }) {
                     Icon(existing.mode == .random ? "dices" : "calendar-04")
@@ -123,7 +123,8 @@ struct ReminderSheetView: View {
                     Text(ReminderDisplay.affordanceLabel(for: existing, canDeliver: true, now: now))
                         .font(Style.Typography.meta())
                         .foregroundStyle(Style.Color.secondary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
                 }
             }
 
