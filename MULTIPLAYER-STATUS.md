@@ -9,6 +9,26 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 132
+
+The signed source for 1.0 (132) is
+`b54f01433d47f2fe1528068b46b32bf6eedf1961` on `codex/activity-previews-132`.
+
+- Grouped children show their exact authorized reply previews. The parent
+  keeps its entry context and aggregate count.
+- The detail unread dot holds for 900 ms during meaningful reply exposure.
+  The actual 450 ms read rule, per-viewer receipts, and exact navigation
+  retain their existing behavior.
+- Debug passed **340** tests and Release passed **339** across **32** suites.
+  Three native scenarios passed on the iPhone 17 Pro Max and iPhone SE.
+  The hosted contract passed with separate receipts for three participants and
+  verified cleanup of all four synthetic accounts. It used the existing
+  production schema.
+- The signed Release archive and IPA validated locally. Build 131 remains
+  the distributed TestFlight build.
+  [Verification and visual audit](ACTIVITY-PREVIEWS-132-AUDIT.md) ·
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Previews-132-Evidence/Delivery/Kebab-1.0-132.xcarchive).
+
 ## Client 131
 
 The signed source for 1.0 (131) is

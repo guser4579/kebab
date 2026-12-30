@@ -119,3 +119,15 @@ supersedes its manual acceptance and mock-only behavior.
   handoff. Export includes attachment descriptions and omits private delivery
   links, invitation routes, storage identifiers, and profile image paths.
   Export requires connectivity.
+
+## Build 132 grouped reply previews and unread dot
+
+- A grouped shared-entry parent keeps its entry context. Each expanded reply
+  receipt resolves its exact authorized target body in memory. The preview
+  keeps line breaks, flattens rich text, limits length, redacts links, and uses
+  generic copy for absent or inaccessible content. Attachments only contribute
+  a type summary.
+- Reply reads still require 450 milliseconds of meaningful viewport exposure.
+  The dot stays drawn for twice that interval from the start of exposure.
+  The visual hold leaves exact receipt acknowledgement and the accessible
+  read state independent, and a still-unread reply keeps its dot.
