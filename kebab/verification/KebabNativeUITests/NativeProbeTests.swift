@@ -1152,16 +1152,15 @@ final class NativeProbeTests: XCTestCase {
         tap(all)
 
         let childBody = app.staticTexts["126 child destination"]
-        XCTAssertTrue(childBody.waitForExistence(timeout: 8))
+        scrollToBody(childBody, scrollWhileOffscreen: true)
         tap(childBody)
         let back = app.buttons["Back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 8))
+        XCTAssertTrue(back.isHittable)
         tap(back)
         let childMetadata = app.buttons.matching(identifier: "entry-collection")
             .matching(NSPredicate(format: "label == %@", "Jay")).firstMatch
-        let feed = app.scrollViews["feed-viewport"].firstMatch
-        for _ in 0..<6 where !childMetadata.exists { feed.swipeUp() }
-        scrollToBody(childMetadata)
+        scrollToBody(childMetadata, scrollWhileOffscreen: true)
         tap(childMetadata)
         XCTAssertTrue(breadcrumb.waitForExistence(timeout: 8))
         XCTAssertTrue(breadcrumb.isSelected)
@@ -1173,7 +1172,7 @@ final class NativeProbeTests: XCTestCase {
         let longParent = "Work Design and Technology Archive"
         let longMetadata = app.buttons.matching(identifier: "entry-collection")
             .matching(NSPredicate(format: "label == %@", longChild)).firstMatch
-        scrollToBody(longMetadata)
+        scrollToBody(longMetadata, scrollWhileOffscreen: true)
         tap(longMetadata)
         let longBreadcrumb = tabs.buttons["\(longParent), \(longChild)"]
         XCTAssertTrue(longBreadcrumb.waitForExistence(timeout: 8))
@@ -1212,7 +1211,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(all.isSelected)
         let parentMetadata = app.buttons.matching(identifier: "entry-collection")
             .matching(NSPredicate(format: "label == %@", longParent)).firstMatch
-        scrollToBody(parentMetadata)
+        scrollToBody(parentMetadata, scrollWhileOffscreen: true)
         tap(parentMetadata)
         let parentTab = tabs.buttons[longParent]
         XCTAssertTrue(parentTab.waitForExistence(timeout: 8))
@@ -1734,13 +1733,13 @@ final class NativeProbeTests: XCTestCase {
         return actions.firstMatch
     }
 
-    private func scrollToBody(_ element: XCUIElement, timeout: TimeInterval = 8) {
+    private func scrollToBody(_ element: XCUIElement, timeout: TimeInterval = 8, scrollWhileOffscreen: Bool = false) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.73))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.46))
         let bounds = app.frame
         let visible = CGRect(x: bounds.minX, y: bounds.minY + 100, width: bounds.width, height: bounds.height - 185)
-        XCTAssertTrue(element.waitForExistence(timeout: timeout))
-        for _ in 0..<10 {
+        if !scrollWhileOffscreen { XCTAssertTrue(element.waitForExistence(timeout: timeout)) }
+        for _ in 0..<(scrollWhileOffscreen ? 16 : 10) {
             if element.exists {
                 let frame = element.frame
                 if visible.contains(CGPoint(x: frame.midX, y: frame.midY)) { return }
