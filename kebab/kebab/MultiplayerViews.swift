@@ -186,115 +186,47 @@ struct SharedEntryLinkView: View {
 }
 
 struct MultiplayerActivityView: View {
-    private enum LoadState {
-        case loading, ready, failed
-    }
-
     let repository: MultiplayerRepository
+    let activity: ActivityCenterStore
     var refreshRevision: Int = 0
-    let open: (UUID) async -> Void
+    let open: (UUID) async -> Bool
     var onRead: () async -> Void = {}
     var openInvitation: (PendingInvitation) -> Void = { _ in }
     @State private var savedInvitation: PendingInvitation?
     @Environment(\.dismiss) private var dismiss
     @State private var linkRequests: [SharedEntryLinkRequest] = []
-    @State private var rows: [MultiplayerActivity] = []
-    @State private var readDuringVisit: Set<UUID> = []
     @State private var isOpeningEntry = false
     @State private var accessRequests: [MultiplayerAccessRequest] = []
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
     @State private var requestError: String?
-    @State private var loadState = LoadState.loading
     @State private var refreshID = UUID()
+    @State private var requestsFailed = false
+    @State private var scope = ActivityGroup.Scope.inbox
+    @State private var expanded: Set<ActivityGroup.ID> = []
+    @State private var scrollAnchor: ActivityGroup.ID?
+    @State private var undoDismissal: [UUID] = []
+    @State private var decision: MultiplayerActivity?
+    @State private var showsDecision = false
+
+    private var groups: [ActivityGroup] {
+        ActivityGroup.groups(activity.rows, scope: scope, at: .now,
+                             pendingRequests: Set(accessRequests.map(\.id)))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if let savedInvitation {
-                        Button("Open saved invitation") { openInvitation(savedInvitation) }
-                            .frame(minHeight: 44)
-                            .padding(.horizontal, Style.Layout.entryContentPadding)
-                    }
-                    if rows.isEmpty && accessRequests.isEmpty && linkRequests.isEmpty && savedInvitation == nil {
-                        emptyStatus
-                    }
-                    if let requestError {
-                        Text(requestError)
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.destructive)
-                            .padding(Style.Layout.entryContentPadding)
-                    }
-                    ForEach(accessRequests) { request in
-                        VStack(alignment: .leading, spacing: Style.Spacing.x3) {
-                            ProfileRail(person: .init(name: request.requester_name ?? "Member")) {
-                                IdentityMetadata(person: .init(name: request.requester_name ?? "Member"),
-                                                 metadata: Style.Timestamp.absolute(for: request.created_at))
-                            }
-                            Text("Requested access to a private reference").font(Style.Typography.body())
-                            Button("Open private entry") { Task { await open(request.target_entry_id) } }
-                            HStack {
-                                Button("Decline") { Task { await resolve(request, approve: false) } }
-                                    .buttonStyle(.bordered)
-                                Button("Approve") { Task { await resolve(request, approve: true) } }
-                                    .buttonStyle(.borderedProminent)
-                            }
-                            .disabled(resolvingRequest != nil)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Style.Layout.entryContentPadding)
-                        Rectangle().fill(Style.Color.separator).frame(height: 1)
-                    }
-                    ForEach(linkRequests) { request in
-                        VStack(alignment: .leading, spacing: Style.Spacing.x3) {
-                            ProfileRail(person: .init(name: request.requester_name)) {
-                                IdentityMetadata(person: .init(name: request.requester_name),
-                                                 metadata: Style.Timestamp.absolute(for: request.created_at))
-                            }
-                            Text("Requested access to a shared link").font(Style.Typography.body())
-                            Button("Open entry") { Task { await open(request.entry_id) } }
-                            HStack {
-                                Button("Decline") { Task { await decide(request, approve: false) } }
-                                    .buttonStyle(.bordered)
-                                Button("Approve") { Task { await decide(request, approve: true) } }
-                                    .buttonStyle(.borderedProminent)
-                            }
-                            .disabled(resolvingRequest != nil)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Style.Layout.entryContentPadding)
-                        Rectangle().fill(Style.Color.separator).frame(height: 1)
-                    }
-                    ForEach(rows) { row in
-                        let isRead = row.read_at != nil || readDuringVisit.contains(row.id)
-                        Button {
-                            Task { await openActivity(row, isRead: isRead) }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Circle().fill(isRead ? .clear : Style.Color.linkAccent)
-                                    .frame(width: 7, height: 7)
-                                ProfileRail(person: row.actor ?? .init(name: "Kebab")) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        IdentityMetadata(person: row.actor ?? .init(name: "Kebab"),
-                                                         metadata: Style.Timestamp.absolute(for: row.created_at))
-                                        Text(row.title(viewer: repository.supabase.auth.currentSession?.user.id))
-                                            .font(Style.Typography.body())
-                                    }
-                                }
-                                Spacer()
-                            }
-                            .padding(Style.Layout.entryContentPadding)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("multiplayer-activity-row")
-                        .accessibilityValue(isRead ? "Read" : "Unread")
-                        Rectangle().fill(Style.Color.separator).frame(height: 1)
-                    }
+                    inboxStatus
+                    if scope == .inbox { requests }
+                    historyControls
+                    activityGroups
                 }
+                .scrollTargetLayout()
             }
+            .scrollPosition(id: $scrollAnchor, anchor: .top)
             .refreshable { await refresh() }
         }
         .ignoresSafeArea(edges: .top)
@@ -303,49 +235,295 @@ struct MultiplayerActivityView: View {
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
         .task(id: refreshRevision) { await refresh() }
-    }
-
-    private func openActivity(_ row: MultiplayerActivity, isRead: Bool) async {
-        guard !isOpeningEntry else { return }
-        isOpeningEntry = true
-        if let id = row.entry_id { await open(id) }
-        isOpeningEntry = false
-        guard !isRead else { return }
-        do {
-            try await repository.markRead(row.id)
-            readDuringVisit.insert(row.id)
-            await onRead()
-        } catch {
-            // Keep the persisted unread state if the read receipt failed.
+        .navigationDestination(isPresented: $showsDecision) {
+            if let decision { decisionDestination(decision) }
         }
     }
 
-    private var emptyStatus: some View {
-        VStack(alignment: .leading, spacing: Style.Spacing.base) {
-            switch loadState {
-            case .loading:
-                HStack(spacing: Style.Spacing.x2) {
-                    ProgressView().accessibilityHidden(true)
-                    Text("Loading activity…")
+    @ViewBuilder private var requests: some View {
+        if !accessRequests.isEmpty || !linkRequests.isEmpty { heading("Needs a decision") }
+        ForEach(accessRequests) { request in
+            VStack(alignment: .leading, spacing: Style.Spacing.x3) {
+                ProfileRail(person: .init(name: request.requester_name ?? "Member")) {
+                    IdentityMetadata(person: .init(name: request.requester_name ?? "Member"),
+                                     metadata: Style.Timestamp.absolute(for: request.created_at))
                 }
-            case .ready:
-                Text("No sharing activity yet")
-            case .failed:
-                Text("Couldn’t load activity")
-                Button {
-                    loadState = .loading
-                    Task { await refresh() }
-                } label: {
-                    Text("Retry")
-                        .foregroundStyle(Style.Color.linkAccent)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                Text("Requested access to a private reference").font(Style.Typography.body())
+                Button("Open private entry") { Task { _ = await open(request.target_entry_id) } }
+                HStack {
+                    Button("Decline") { Task { await resolve(request, approve: false) } }
+                        .buttonStyle(.bordered)
+                    Button("Approve") { Task { await resolve(request, approve: true) } }
+                        .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Retry loading activity")
+                .disabled(resolvingRequest != nil)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Style.Layout.entryContentPadding)
+            Rectangle().fill(Style.Color.separator).frame(height: 1)
+        }
+        ForEach(linkRequests) { request in
+            VStack(alignment: .leading, spacing: Style.Spacing.x3) {
+                ProfileRail(person: .init(name: request.requester_name)) {
+                    IdentityMetadata(person: .init(name: request.requester_name),
+                                     metadata: Style.Timestamp.absolute(for: request.created_at))
+                }
+                Text("Requested access to a shared link").font(Style.Typography.body())
+                Button("Open entry") { Task { _ = await open(request.entry_id) } }
+                HStack {
+                    Button("Decline") { Task { await decide(request, approve: false) } }
+                        .buttonStyle(.bordered)
+                    Button("Approve") { Task { await decide(request, approve: true) } }
+                        .buttonStyle(.borderedProminent)
+                }
+                .disabled(resolvingRequest != nil)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Style.Layout.entryContentPadding)
+            Rectangle().fill(Style.Color.separator).frame(height: 1)
+        }
+        if let savedInvitation {
+            Button("Open saved invitation") { openInvitation(savedInvitation) }
+                .frame(minHeight: 44)
+                .padding(.horizontal, Style.Layout.entryContentPadding)
+        }
+    }
+
+    @ViewBuilder private var activityGroups: some View {
+        let currentGroups = groups
+        let firstNew = currentGroups.first(where: \.unread)?.id
+        let firstEarlier = currentGroups.first { !$0.unread }?.id
+        ForEach(currentGroups) { group in
+            VStack(alignment: .leading, spacing: 0) {
+                if scope == .inbox && firstNew == group.id { heading("New") }
+                if scope == .inbox && firstEarlier == group.id { heading("Earlier") }
+                let row = group.latest
+                HStack(spacing: 0) {
+                    Button {
+                        if group.rows.count == 1 { Task { await openActivity(row) } }
+                        else if expanded.contains(group.id) { expanded.remove(group.id) }
+                        else { expanded.insert(group.id) }
+                    } label: {
+                        activityLabel(row, title: groupTitle(group), unread: group.unread,
+                                      disclosure: group.rows.count > 1 ? expanded.contains(group.id) : nil,
+                                      additionalActors: additionalActors(in: group))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("multiplayer-activity-row")
+                    .accessibilityValue(group.unread ? "Unread" : "Read")
+                    .accessibilityHint(group.rows.count > 1
+                        ? (expanded.contains(group.id) ? "Collapses the updates" : "Shows the individual updates")
+                        : (row.entry_id != nil ? "Opens the entry or reply" : "Shows the update status"))
+                    rowActions(group.rows)
+                }
+                if expanded.contains(group.id), group.rows.count > 1 {
+                    ForEach(group.rows) { item in
+                        HStack(spacing: 0) {
+                            Button {
+                                Task { await openActivity(item) }
+                            } label: {
+                                activityLabel(item, title: item.title(viewer: repository.supabase.auth.currentSession?.user.id),
+                                              unread: item.read_at == nil, indented: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("activity-group-item")
+                            .accessibilityValue(item.read_at == nil ? "Unread" : "Read")
+                            .accessibilityHint("Opens this update")
+                            rowActions([item])
+                        }
+                    }
+                }
+                Rectangle().fill(Style.Color.separator).frame(height: 1)
+            }
+            .id(group.id)
+        }
+        if activity.hasMore && activity.hasLoaded {
+            Button("Load earlier activity") { Task { await activity.refresh(loadMore: true) } }
+                .frame(minHeight: 44)
+                .padding(.horizontal, Style.Layout.entryContentPadding)
+        }
+    }
+
+    private func activityLabel(_ row: MultiplayerActivity, title: String, unread: Bool,
+                               indented: Bool = false, disclosure: Bool? = nil,
+                               additionalActors: String? = nil) -> some View {
+        HStack(alignment: .top, spacing: Style.Spacing.x2) {
+            Circle().fill(unread ? Style.Color.linkAccent : .clear)
+                .frame(width: 7, height: 7)
+                .padding(.top, 7)
+                .accessibilityHidden(true)
+            ProfileRail(person: row.actor ?? .init(name: "Kebab")) {
+                VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                    IdentityMetadata(person: row.actor ?? .init(name: "Kebab"),
+                                     metadata: Style.Timestamp.absolute(for: row.created_at))
+                    HStack(spacing: Style.Spacing.x2) {
+                        Text(title).font(Style.Typography.body())
+                        if let disclosure {
+                            Image(systemName: disclosure ? "chevron.up" : "chevron.down")
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    if let additionalActors {
+                        Text(additionalActors)
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.secondary)
+                    }
+                    if let label = row.root_label {
+                        Text(label)
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.secondary)
+                            .lineLimit(2)
+                    }
+                    if scope == .snoozed, let until = row.snoozed_until {
+                        Text("Until \(Style.Timestamp.absolute(for: until))")
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.secondary)
+                    }
+                }
             }
         }
-        .font(Style.Typography.body())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Style.Spacing.x3)
+        .padding(.leading, Style.Layout.entryContentPadding + (indented ? Style.Spacing.x4 : 0))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func groupTitle(_ group: ActivityGroup) -> String {
+        if group.rows.count == 1 { return group.latest.title(viewer: repository.supabase.auth.currentSession?.user.id) }
+        if group.id.family == "replies" { return "\(group.rows.count) replies on a shared entry" }
+        return "\(group.rows.count) sharing updates"
+    }
+
+    private func additionalActors(in group: ActivityGroup) -> String? {
+        var seen = Set([group.latest.actor?.name].compactMap { $0 })
+        let names = group.rows.dropFirst().compactMap(\.actor?.name).filter { seen.insert($0).inserted }
+        guard !names.isEmpty else { return nil }
+        let visible = names.prefix(2).joined(separator: ", ")
+        return names.count > 2 ? "Also from \(visible) and others" : "Also from \(visible)"
+    }
+
+    private func rowActions(_ rows: [MultiplayerActivity]) -> some View {
+        Menu {
+            if scope != .dismissed && rows.contains(where: { $0.read_at == nil }) {
+                Button("Mark read", systemImage: "checkmark") { apply(.read, rows: rows) }
+            }
+            switch scope {
+            case .inbox:
+                Button("Snooze until tomorrow", systemImage: "clock") { apply(.snooze, rows: rows) }
+                Button("Dismiss", systemImage: "xmark") { apply(.dismiss, rows: rows) }
+            case .snoozed:
+                Button("Unsnooze", systemImage: "clock.arrow.circlepath") { apply(.unsnooze, rows: rows) }
+                Button("Dismiss", systemImage: "xmark") { apply(.dismiss, rows: rows) }
+            case .dismissed:
+                Button("Restore", systemImage: "arrow.uturn.backward") { apply(.restore, rows: rows) }
+            }
+        } label: {
+            EntryMoreGlyph()
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Activity actions")
+        .accessibilityIdentifier("activity-row-actions")
+        .padding(.trailing, Style.Spacing.x2)
+    }
+
+    private func apply(_ action: ActivityChange.Action, rows: [MultiplayerActivity]) {
+        let ids = rows.map(\.id)
+        guard activity.enqueue(action, ids: ids) else { return }
+        if action == .dismiss { undoDismissal = ids }
+        Task { await saveActivityChanges() }
+    }
+
+    private func saveActivityChanges() async {
+        await activity.sync()
+        await onRead()
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(Style.Typography.meta().weight(.semibold))
+            .foregroundStyle(Style.Color.secondary)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.top, Style.Spacing.x3)
+    }
+
+    @ViewBuilder private var historyControls: some View {
+        if scope != .inbox {
+            Button("Show inbox") { scope = .inbox; scrollAnchor = nil }
+                .frame(minHeight: 44)
+                .padding(.horizontal, Style.Layout.entryContentPadding)
+            heading(scope == .snoozed ? "Snoozed" : "Dismissed")
+        } else {
+            HStack(spacing: Style.Spacing.x4) {
+                if activity.rows.contains(where: { ActivityGroup.Scope.snoozed.contains($0, at: .now) }) {
+                    Button("Snoozed") { scope = .snoozed; scrollAnchor = nil }.frame(minHeight: 44)
+                }
+                if activity.rows.contains(where: { $0.dismissed_at != nil }) {
+                    Button("Dismissed") { scope = .dismissed; scrollAnchor = nil }.frame(minHeight: 44)
+                }
+            }
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+        }
+    }
+
+    private func openActivity(_ row: MultiplayerActivity) async {
+        guard !isOpeningEntry else { return }
+        isOpeningEntry = true
+        defer { isOpeningEntry = false }
+        if let id = row.entry_id {
+            guard await open(id) else { return }
+        } else {
+            guard row.kind.hasPrefix("access_") else {
+                requestError = "That update is no longer available."
+                return
+            }
+            decision = row
+            showsDecision = true
+        }
+        if row.read_at == nil { apply(.read, rows: [row]) }
+    }
+
+    private func decisionDestination(_ row: MultiplayerActivity) -> some View {
+        ActivityDecisionDetail(title: row.title(viewer: repository.supabase.auth.currentSession?.user.id), date: row.created_at)
+    }
+
+    private var inboxStatus: some View {
+        VStack(alignment: .leading, spacing: Style.Spacing.base) {
+            if !undoDismissal.isEmpty {
+                HStack {
+                    Text("Activity dismissed")
+                    Spacer()
+                    Button("Undo") {
+                        if activity.enqueue(.restore, ids: undoDismissal) {
+                            undoDismissal = []
+                            Task { await saveActivityChanges() }
+                        }
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+            if let error = requestError ?? activity.actionError { Text(error) }
+            if activity.stale || requestsFailed {
+                Text(activity.hasLoaded ? "Showing last synced activity" : "Couldn’t load activity")
+                Button("Retry") { Task { await refresh() } }
+                    .frame(minHeight: 44)
+                    .foregroundStyle(Style.Color.linkAccent)
+                    .accessibilityLabel("Retry loading activity")
+            } else if !activity.hasLoaded {
+                ProgressView("Loading activity…")
+            } else if groups.isEmpty && !activity.hasMore && accessRequests.isEmpty &&
+                        linkRequests.isEmpty && savedInvitation == nil {
+                Text("No sharing activity yet")
+            }
+            if !activity.pending.isEmpty {
+                Text("Activity changes will sync when connected.")
+            }
+        }
+        .font(Style.Typography.meta())
         .foregroundStyle(Style.Color.secondary)
         .padding(Style.Layout.entryContentPadding)
     }
@@ -362,16 +540,14 @@ struct MultiplayerActivityView: View {
         async let incomingLinks = try? repository.incomingLinkRequests()
         let local = InvitationVault.pending
         savedInvitation = local?.acceptingUser == nil || local?.acceptingUser == viewer ? local : nil
-        let activity = try? await repository.activity()
+        await activity.refresh()
+        let requests = await incoming
+        let links = await incomingLinks
         guard isCurrent() else { return }
-        if let activity { rows = activity }
-        loadState = activity == nil ? .failed : .ready
-        if let requests = await incoming, isCurrent() {
-            accessRequests = requests
-        }
-        if let requests = await incomingLinks, isCurrent() {
-            linkRequests = requests
-        }
+        requestsFailed = requests == nil || links == nil
+        if let requests { accessRequests = requests }
+        if let links { linkRequests = links }
+        await saveActivityChanges()
     }
 
     private func decide(_ request: SharedEntryLinkRequest, approve: Bool) async {
@@ -405,6 +581,30 @@ struct MultiplayerActivityView: View {
             requestError = "Couldn’t resolve the request. Pull to refresh or retry."
         }
         await refresh()
+    }
+}
+
+private struct ActivityDecisionDetail: View {
+    let title: String
+    let date: Date
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            DetailHeaderBar(title: "Access decision", onBack: { dismiss() })
+            VStack(alignment: .leading, spacing: Style.Spacing.x2) {
+                Text(title).font(Style.Typography.body())
+                Text(Style.Timestamp.absolute(for: date))
+                    .font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
+            }
+            .padding(Style.Layout.entryContentPadding)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Style.Color.background.ignoresSafeArea())
+        .ignoresSafeArea(edges: .top)
+        .navigationBarBackButtonHidden(true)
+        .enablesSwipeBack()
     }
 }
 

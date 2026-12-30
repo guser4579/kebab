@@ -3738,6 +3738,118 @@ final class NativeProbeTests: XCTestCase {
         wait(for: [done], timeout: 10)
     }
 
+    func testClient125ActivityCenterLight() throws {
+        try exerciseActivity125(appearance: "light", fixture: "light", exerciseOffline: true)
+    }
+
+    func testClient125ActivityCenterDarkReduceMotion() throws {
+        try withReduceMotion { try exerciseActivity125(appearance: "dark", fixture: "dark", exerciseOffline: false) }
+    }
+
+    func testClient125ActivityCenterAccessibilityLarge() throws {
+        try exerciseActivity125(appearance: "dark", fixture: "large", exerciseOffline: false)
+    }
+
+    private func exerciseActivity125(appearance: String, fixture: String, exerciseOffline: Bool) throws {
+        try launch(as: "viewer", gateway: 55576, fixture: "activity-125-\(fixture)", appearance: appearance)
+        let cue = app.buttons["shared-entry-reply-cue"].firstMatch
+        XCTAssertTrue(cue.waitForExistence(timeout: 15))
+        for _ in 0..<6 where !cue.isHittable { app.swipeUp() }
+        XCTAssertTrue(cue.isHittable)
+        XCTAssertEqual(cue.label, "New reply")
+        capture("125-\(fixture)-feed-cue")
+        tap(cue)
+        let nested = app.staticTexts["Activity 125 nested reply"].firstMatch
+        XCTAssertTrue(nested.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Activity 125 first reply"].exists)
+        capture("125-\(fixture)-exact-reply")
+        tap(app.buttons["Back"].firstMatch)
+        let bell = app.buttons["notifications-bell"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 10))
+        tap(bell)
+
+        let center = app.staticTexts["Activity Center"]
+        let priority = app.staticTexts["Needs a decision"]
+        let replyGroup = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "2 replies on a shared entry")).firstMatch
+        XCTAssertTrue(center.waitForExistence(timeout: 8))
+        XCTAssertTrue(priority.waitForExistence(timeout: 8))
+        capture("125-\(fixture)-activity-priority")
+        for _ in 0..<5 where !replyGroup.isHittable { app.swipeUp() }
+        XCTAssertTrue(replyGroup.waitForExistence(timeout: 10))
+        XCTAssertEqual(replyGroup.value as? String, "Unread")
+        tap(replyGroup)
+        let child = app.buttons.matching(identifier: "activity-group-item").firstMatch
+        for _ in 0..<4 where !child.isHittable { app.swipeUp() }
+        XCTAssertTrue(child.waitForExistence(timeout: 8))
+        capture("125-\(fixture)-expanded-replies")
+        let before = child.frame
+        tap(child)
+        XCTAssertTrue(nested.waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(center.waitForExistence(timeout: 8))
+        XCTAssertTrue(child.exists)
+        XCTAssertEqual(child.frame.minY, before.minY, accuracy: 4)
+
+        func actions(for row: XCUIElement) throws {
+            for _ in 0..<5 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.isHittable)
+            let options = app.buttons.matching(identifier: "activity-row-actions").allElementsBoundByIndex
+            let match = options.filter(\.isHittable).min {
+                abs($0.frame.midY - row.frame.midY) < abs($1.frame.midY - row.frame.midY)
+            }
+            tap(try XCTUnwrap(match))
+        }
+
+        try actions(for: replyGroup)
+        tap(app.buttons["Mark read"].firstMatch)
+        waitFor(replyGroup, value: "Read")
+        try actions(for: replyGroup)
+        tap(app.buttons["Snooze until tomorrow"].firstMatch)
+        XCTAssertTrue(replyGroup.waitForNonExistence(timeout: 8))
+        let snoozed = app.buttons["Snoozed"]
+        for _ in 0..<6 where !snoozed.isHittable { app.swipeDown() }
+        tap(snoozed)
+        XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
+        capture("125-\(fixture)-snoozed")
+        try actions(for: replyGroup)
+        tap(app.buttons["Unsnooze"].firstMatch)
+        tap(app.buttons["Show inbox"].firstMatch)
+        try actions(for: replyGroup)
+        tap(app.buttons["Dismiss"].firstMatch)
+        XCTAssertTrue(replyGroup.waitForNonExistence(timeout: 8))
+        let undo = app.buttons["Undo"].firstMatch
+        for _ in 0..<5 where !undo.isHittable { app.swipeDown() }
+        tap(undo)
+        XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
+        capture("125-\(fixture)-dismiss-undo")
+
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(bell.waitForExistence(timeout: 8))
+        XCTAssertFalse(cue.exists)
+        guard exerciseOffline else { return }
+
+        let bridge = URL(string: "http://127.0.0.1:55576/__test/network")!
+        func setNetwork(_ value: String) throws {
+            let response = try String(contentsOf: bridge.appendingPathComponent(value), encoding: .utf8)
+            XCTAssertEqual(response, "OK")
+        }
+        try setNetwork("down")
+        defer { try? setNetwork("up") }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(bell.waitForExistence(timeout: 15))
+        tap(bell)
+        XCTAssertTrue(app.staticTexts["Showing last synced activity"].waitForExistence(timeout: 12))
+        XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
+        capture("125-\(fixture)-offline-relaunch")
+        try setNetwork("up")
+        let retry = app.buttons["Retry loading activity"].firstMatch
+        tap(retry)
+        XCTAssertTrue(priority.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Showing last synced activity"].waitForNonExistence(timeout: 10))
+    }
+
     func testHostedActivityRevocationClearsOpenEntryAndInbox() throws {
         continueAfterFailure = false
         let fixture = URL(string: "http://127.0.0.1:55574")!

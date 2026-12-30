@@ -15,6 +15,7 @@ import { runClient118 } from "./multiplayer_client_118_test.mjs";
 import { runLegacyInvitation119 } from "./multiplayer_legacy_invitation_119_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 import { runActivityAuthorizationGate } from "./multiplayer_activity_authorization_test.mjs";
+import { runActivityCenterContract } from "./multiplayer_activity_center_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -744,6 +745,8 @@ try {
       onStage: (value) => { stage = value; },
       native: process.argv.includes("--activity-authorization-native") ? { origin, publishable: keys.publishable } : undefined
     });
+  } else if (process.argv.includes("--activity-center")) {
+    await runActivityCenterContract({ request, signIn, onStage: value => { stage = value; } });
   } else {
     await runHostedContract();
   }
@@ -752,7 +755,7 @@ try {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
   const testFrame = error instanceof Error
-    ? error.stack?.split("\n").map(line => line.match(/multiplayer_(?:activity_authorization|client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/)?.[0]).find(Boolean)
+    ? error.stack?.split("\n").map(line => line.match(/multiplayer_(?:activity_(?:authorization|center)|client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/)?.[0]).find(Boolean)
     : undefined;
   console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {

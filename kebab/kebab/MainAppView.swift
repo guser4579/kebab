@@ -3,6 +3,8 @@ import Supabase
 
 extension EnvironmentValues {
     @Entry var onActivitySourceRevoked: ((UUID) -> Void)?
+    @Entry var activityCenterStore: ActivityCenterStore?
+    @Entry var openActivityReplyCue: ((ActivityReplyCue) async -> Void)?
 }
 
 @Observable
@@ -78,6 +80,7 @@ struct MainAppView: View {
     @StateObject private var searchCorpusStore: SearchCorpusStore
     /// Local-only resume stack behind Search's resting state.
     @StateObject private var recentActivityStore = RecentActivityStore()
+    @State private var activityStore: ActivityCenterStore
     @StateObject private var recentSearchesStore = RecentSearchesStore()
     @State private var avatarRegistry = ProfileAvatarRegistry()
     @StateObject private var profileStore: ProfileStore
@@ -139,6 +142,9 @@ struct MainAppView: View {
          onboarding: Binding<PendingInvitation?> = .constant(nil),
          sharedLink: Binding<SharedEntryLink?> = .constant(nil)) {
         self.supabase = supabase
+        _activityStore = State(initialValue: ActivityCenterStore(
+            repository: multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil,
+            viewer: authViewModel.currentUserId))
         _onboarding = onboarding
         _sharedLink = sharedLink
         let owner = authViewModel.currentUserId?.uuidString ?? "signed-out"
@@ -430,13 +436,36 @@ struct MainAppView: View {
         return true
     }
 
-    private func openActivityEntry(_ id: UUID) async {
-        guard activityPath.last == .center else { return }
-        guard let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled else {
-            if !Task.isCancelled { showTransientNotice("That entry is unavailable") }
-            return
-        }
+    private func openActivityEntry(_ id: UUID) async -> Bool {
+        guard activityPath.last == .center,
+              let entry = await authorizedActivityEntry(id),
+              activityPath.last == .center else { return false }
         pushActivityEntry(entry)
+        return true
+    }
+
+    private func authorizedActivityEntry(_ id: UUID) async -> Entry? {
+        do {
+            guard let entry = try await feedViewModel.authorizedEntry(id: id), !entry.isTombstone else {
+                if !Task.isCancelled { showTransientNotice("That update is no longer available") }
+                return nil
+            }
+            return Task.isCancelled ? nil : entry
+        } catch {
+            if !Task.isCancelled { showTransientNotice("Couldn’t open the update. Try again.") }
+            return nil
+        }
+    }
+
+    private func openActivityReplyCue(_ cue: ActivityReplyCue) async {
+        guard multiplayerTarget == nil, let entry = await authorizedActivityEntry(cue.entry_id),
+              multiplayerTarget == nil else { return }
+        multiplayerTarget = entry
+        if activityStore.enqueue(.read, ids: [cue.notification_id]) {
+            await activityStore.sync()
+            await refreshActivityBell()
+            await activityStore.refreshCues()
+        }
     }
 
     private func pushActivityEntry(_ entry: Entry) {
@@ -472,9 +501,13 @@ struct MainAppView: View {
             if let repository = feedViewModel.multiplayer {
                 MultiplayerActivityView(
                     repository: repository,
+                    activity: activityStore,
                     refreshRevision: multiplayerActivityRefreshRevision,
                     open: openActivityEntry,
-                    onRead: refreshActivityBell,
+                    onRead: {
+                        await refreshActivityBell()
+                        await activityStore.refreshCues()
+                    },
                     openInvitation: showInvitation
                 )
             }
@@ -494,6 +527,7 @@ struct MainAppView: View {
             guard try await feedViewModel.authorizedEntry(id: rootID) == nil,
                   !Task.isCancelled, authViewModel.currentUserId == user else { return }
             reconciledRevocations.insert(rootID)
+            activityStore.evict(root: rootID)
             let removed = searchCorpusStore.invalidateSharedThread(rootID)
             feedViewModel.evictDownloadedAttachments(from: removed)
             scopeCoordinator.removeEverywhere(id: rootID)
@@ -1181,9 +1215,13 @@ struct MainAppView: View {
             .task(id: scenePhase) {
                 guard feedViewModel.multiplayer != nil, scenePhase == .active else { return }
                 await replayInvitationAccessChanges()
+                await activityStore.sync()
+                await activityStore.refreshCues()
                 await refreshActivityBell()
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    await activityStore.sync()
+                    await activityStore.refreshCues()
                     await refreshActivityBell()
                     if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
                     await replayInvitationAccessChanges()
@@ -1275,6 +1313,7 @@ struct MainAppView: View {
                         await feedViewModel.refreshSharedEntry(subjectID, inPlace: true, fromRealtime: true)
                     }
                     await refreshActivityBell()
+                    await activityStore.refreshCues()
                     if isSearchActive { await searchCorpusStore.refreshIfNeeded() }
                 }
                 scopeCoordinator.revalidateAllWarm()
@@ -1299,6 +1338,8 @@ struct MainAppView: View {
         }
         .environment(\.ownEntryProfile, profileStore.entryProfile)
         .environment(\.profileAvatars, avatarRegistry)
+        .environment(\.activityCenterStore, activityStore)
+        .environment(\.openActivityReplyCue, openActivityReplyCue)
         // Shared collections model for every screen in this stack (including
         // pushed destinations and overlays) — the Add-to-collection picker
         // renders instantly from it instead of refetching on every open.

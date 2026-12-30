@@ -1,13 +1,18 @@
 import Foundation
 import Supabase
 
-nonisolated struct MultiplayerActivity: Decodable, Identifiable {
+nonisolated struct MultiplayerActivity: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let kind: String
     let entry_id: UUID?
     let created_at: Date
-    let read_at: Date?
-    let actor: EntryIdentity.Person?
+    var read_at: Date?
+    var actor: EntryIdentity.Person?
+    var root_id: UUID?
+    var root_label: String?
+    var request_id: UUID?
+    var dismissed_at: Date?
+    var snoozed_until: Date?
 
     func title(viewer: UUID?) -> String {
         switch kind {
@@ -151,8 +156,26 @@ nonisolated enum NotificationBell {
 struct MultiplayerRepository {
     let supabase: SupabaseClient
 
-    func activity() async throws -> [MultiplayerActivity] {
-        try await supabase.rpc("multiplayer_activity_with_identity").execute().value
+    func activityPage(before: UUID? = nil) async throws -> [MultiplayerActivity] {
+        let parameters = before.map { ["p_before_id": $0] } ?? [:]
+        return try await supabase.rpc("multiplayer_activity_page_125", params: parameters).execute().value
+    }
+
+    func activityReplyCues() async throws -> [ActivityReplyCue] {
+        try await supabase.rpc("multiplayer_activity_reply_cues_125").execute().value
+    }
+
+    func changeActivity(_ change: ActivityChange) async throws {
+        nonisolated struct Parameters: Encodable, Sendable {
+            let p_notification_ids: [UUID]
+            let p_action: ActivityChange.Action
+            let p_mutation_id: UUID
+            let p_snoozed_until: Date?
+        }
+        _ = try await supabase.rpc("multiplayer_set_activity_state_125", params: Parameters(
+            p_notification_ids: change.notificationIDs, p_action: change.action,
+            p_mutation_id: change.id, p_snoozed_until: change.snoozedUntil
+        )).execute()
     }
 
     func isVisibleInSearch(_ contextID: UUID, viewer: UUID) async throws -> Bool {
@@ -166,12 +189,6 @@ struct MultiplayerRepository {
             .limit(1)
             .execute().value
         return !matches.isEmpty
-    }
-
-    func markRead(_ id: UUID) async throws {
-        _ = try await supabase.rpc("multiplayer_mark_notification_read", params: [
-            "p_notification_id": id, "p_mutation_id": UUID()
-        ]).execute()
     }
 
     func hide(_ contextID: UUID) async throws {
@@ -279,7 +296,7 @@ struct MultiplayerRepository {
     }
 
     func hasUnread() async throws -> Bool {
-        try await supabase.rpc("multiplayer_has_unread").execute().value
+        try await supabase.rpc("multiplayer_activity_has_unread_125").execute().value
     }
 
     private nonisolated struct LinkDecision: Encodable {

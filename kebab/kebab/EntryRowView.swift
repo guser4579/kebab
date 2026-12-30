@@ -47,6 +47,8 @@ struct EntryRowView: View {
     private static let collapseLineLimit = 8
     @State private var locallyExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.activityCenterStore) private var activityCenter
+    @Environment(\.openActivityReplyCue) private var openReplyCue
 
     private var isBodyExpanded: Bool { feedExpansion?.isExpanded ?? locallyExpanded }
 
@@ -194,6 +196,21 @@ struct EntryRowView: View {
                 EntryIdentityHeader(entry: entry, relativeTime: true)
                     .allowsHitTesting(false)
                 EntryReminderMetadata(reminder: reminder, canDeliver: remindersCanDeliver, onTap: onReminderTapped)
+                if showsCollectionProvenance, entry.share_context_id != nil, !entry.isTombstone,
+                   let cue = activityCenter?.cue(for: entry.id), let openReplyCue {
+                    Button {
+                        Task { await openReplyCue(cue) }
+                    } label: {
+                        Text("New reply")
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.linkAccent)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the new reply in this thread")
+                    .accessibilityIdentifier("shared-entry-reply-cue")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

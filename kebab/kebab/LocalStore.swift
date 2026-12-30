@@ -56,11 +56,20 @@ nonisolated enum LocalStore {
     private nonisolated(unsafe) static var generation = UUID()
     static var writeGeneration: UUID { lock.withLock { generation } }
 
-    static func save<T: Encodable>(_ value: T, as name: String, generation expected: UUID? = nil) {
-        guard let data = try? encoder.encode(value) else { return }
-        lock.withLock {
-            if let expected, generation != expected { return }
-            try? data.write(to: directory.appendingPathComponent("\(name).json"), options: .atomic)
+    @discardableResult
+    static func save<T: Encodable>(
+        _ value: T, as name: String, generation expected: UUID? = nil,
+        options: Data.WritingOptions = .atomic
+    ) -> Bool {
+        guard let data = try? encoder.encode(value) else { return false }
+        return lock.withLock {
+            if let expected, generation != expected { return false }
+            do {
+                try data.write(to: directory.appendingPathComponent("\(name).json"), options: options)
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
