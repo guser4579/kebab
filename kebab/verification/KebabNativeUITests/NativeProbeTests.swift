@@ -64,7 +64,7 @@ final class NativeProbeTests: XCTestCase {
         capture("114-first-invitation-dark")
         tap(notNow)
         XCTAssertTrue(accept.waitForNonExistence(timeout: 6))
-        XCTAssertFalse(app.staticTexts["Entry"].exists)
+        XCTAssertFalse(app.buttons["shared-entry-people"].exists)
         openInvitationFixture("recipient")
         XCTAssertTrue(accept.waitForExistence(timeout: 10))
         openInvitationFixture("second")
@@ -72,7 +72,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "invitation-accept").count, 1)
         capture("114-replacement-invitation-dark")
         tap(accept)
-        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["shared-entry-people"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["Invitation 114 second conversation"].exists)
         XCTAssertFalse(accept.exists)
         XCTAssertFalse(app.buttons["Try Again"].exists)
@@ -89,7 +89,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Paste invitation link"].exists)
         capture("114-activity-center-dark")
         tap(row)
-        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["shared-entry-people"].waitForExistence(timeout: 10))
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 10))
     }
@@ -109,7 +109,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
         try setVisual103("network/up", port: 55566)
         XCTAssertTrue(app.staticTexts["Invitation 114 offline conversation"].waitForExistence(timeout: 25))
-        XCTAssertTrue(app.staticTexts["Entry"].exists)
+        XCTAssertTrue(app.buttons["shared-entry-people"].exists)
+        capture("134-offline-invitation-recovered")
     }
 
     func testClient114RetainsInvitationThroughSignup() throws {

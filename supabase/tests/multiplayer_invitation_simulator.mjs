@@ -311,7 +311,10 @@ const server = createServer(async (req, res) => {
       failActivity = activityFixture[1] === "slow-failure";
       return res.end("OK");
     }
-    if (extendedActivity && failActivity && pathname === "/rest/v1/rpc/multiplayer_activity_with_identity") {
+    if (extendedActivity && failActivity && [
+      "/rest/v1/rpc/multiplayer_activity_with_identity",
+      "/rest/v1/rpc/multiplayer_activity_page_127",
+    ].includes(pathname)) {
       await new Promise(resolve => setTimeout(resolve, 2200));
       res.writeHead(503, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ code: "PGRST000", message: "Temporary fixture outage" }));
