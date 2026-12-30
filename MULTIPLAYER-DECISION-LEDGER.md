@@ -131,3 +131,21 @@ supersedes its manual acceptance and mock-only behavior.
   The dot stays drawn for twice that interval from the start of exposure.
   The visual hold leaves exact receipt acknowledgement and the accessible
   read state independent, and a still-unread reply keeps its dot.
+
+## Build 133 shared foundations
+
+- Reply preview resolution, comment exposure, and optimistic receipt
+  handling identify the same canonical root and exact reply. Keep the
+  current account and server authorization as separate checks. A pending
+  read, dismissal, or snooze suppresses the local unread projection.
+  Existing feed chronology, receipt timing, and redacted cache rules apply.
+- Shared Activity colors and standard header spacing live in `Style`.
+  Back uses the shared chevron with the existing footprint for its surface
+  and an explicit accessibility label. Protected participant and reaction
+  lookups share their status UI and retain independent request lifecycles.
+- `Style` defines contextual sheet and reaction motion. The sheet presenter
+  owns the single contextual entrance haptic. Interactive return, dismissal,
+  keyboard response, and Reduce Motion follow the presentation contract.
+  See the [component inventory](INFRASTRUCTURE-AUDIT.md) and
+  [migration plan](INFRASTRUCTURE-PLAN.md) for the contract and remaining
+  approval decisions.

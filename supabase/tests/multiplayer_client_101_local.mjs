@@ -13,6 +13,12 @@ const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
 const loopback = `http://127.0.0.1:${gateway}`;
 const proxyPort = Number(process.env.KEBAB_VISUAL_PROXY_PORT ?? gateway + 12);
 const mail = `http://127.0.0.1:${gateway + 3}`;
+const feedPageRPCs = new Set([
+  "/rest/v1/rpc/multiplayer_feed_page_with_identity",
+  "/rest/v1/rpc/multiplayer_feed_page_102",
+  "/rest/v1/rpc/multiplayer_feed_page_130",
+  "/rest/v1/rpc/multiplayer_scoped_page_102",
+]);
 const psql = (sql) => execFileSync("psql", ["-XAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
   "-p", String(gateway - 2), "-U", "postgres", "-d", "postgres", "-c", sql], { encoding: "utf8" }).trim();
 
@@ -132,7 +138,7 @@ function buildGateway(avatar) {
     if (path.endsWith("/multiplayer_entries_102") && new URL(req.url, loopback).searchParams.has("id")) stats.entryReads++;
     const checklist = path.endsWith("/rpc/multiplayer_set_checklist_item_102");
     if (checklist) stats.checklistWrites++;
-    if (["/rpc/multiplayer_feed_page_with_identity", "/rpc/multiplayer_feed_page_102"].some(route => path.endsWith(route))) {
+    if (feedPageRPCs.has(path)) {
       let cursorRequest = "";
       req.on("data", chunk => { cursorRequest += chunk; });
       req.on("end", () => {

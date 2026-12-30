@@ -9,6 +9,26 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 133
+
+The signed source for the local 1.0 (133) candidate is
+`1fa899471d70bdacca6c23e07c23a70dad7ec900` on
+`codex/infrastructure-133`. Build 132 remains the distributed TestFlight build.
+
+- Shared tokens, Back controls, protected sheet lookup states, motion roles
+  and exact reply receipt logic carry forward the Build 132 presentation and
+  behavior. The audit tracks the intermittent new-entry counter separately.
+  [Infrastructure audit](INFRASTRUCTURE-AUDIT.md) ·
+  [Migration and motion plan](INFRASTRUCTURE-PLAN.md).
+- Debug passed **343** tests and Release passed **342** across **32** suites
+  each. All **10** native scenarios passed. Local and hosted authorization
+  contracts passed. Hosted verification
+  used the existing schema and verified cleanup of four synthetic accounts.
+  [Native scenarios, recordings, and limitations](BUILD-133-INFRASTRUCTURE-VERIFICATION.md).
+- Apple Distribution signing and local IPA validation passed.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Infrastructure-133-Evidence/Delivery/Kebab-1.0-133.xcarchive) ·
+  [Export validation](/Users/seanforquer/Documents/Codex/Kebab-Infrastructure-133-Evidence/Delivery/ipa-verification.json).
+
 ## Client 132
 
 The signed source for 1.0 (132) is
