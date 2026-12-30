@@ -60,9 +60,11 @@ its own layer.
   [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Kebab-1.0-122.xcarchive) ·
   [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/ipa-verification.json) ·
   [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/ipa-sha256.txt).
-- Apple accepted the upload on December 29, 2026 at 7:00:57 p.m. ET and
-  began processing. App Store Connect requires fresh Apple authentication
-  to verify `kebab-beta` and assign and verify `kebab-beta-ext`.
+- Apple accepted the upload on December 29, 2026 at 7:00:57 p.m. ET.
+  At 7:03:49 p.m. ET, TestFlight notified an existing tester that Build
+  122 was available. App Store Connect requires fresh Apple authentication.
+  The group dashboards remain unverified, and assignment to
+  `kebab-beta-ext` is pending.
   [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/upload.log) ·
   [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
   [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
