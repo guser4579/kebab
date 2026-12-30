@@ -1651,8 +1651,10 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(reminderBody.waitForExistence(timeout: 10))
         XCTAssertTrue(reminderBody.isHittable)
         tap(app.buttons["Back"].firstMatch)
-        XCTAssertTrue(reminder.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 10))
+        scrollToBody(reminder, scrollWhileOffscreen: true)
         XCTAssertEqual(reminder.value as? String, "Read")
+        capture("135-reminder-read-in-activity")
     }
 
     func testActivityPreviews132ReduceMotion() throws {
