@@ -95,8 +95,8 @@ struct SharedEntryDetailHeader: View {
     @State private var people: [EntryIdentity.Person]?
     @State private var collaborationWidth = 0
 
-    private let avatarDiameter: CGFloat = 22
-    private let avatarOverlap: CGFloat = 4
+    private let avatarDiameter: CGFloat = 32
+    private let avatarOverlap: CGFloat = 8
 
     private struct LoadKey: Equatable {
         let entryID: UUID
@@ -191,17 +191,10 @@ struct SharedEntryDetailHeader: View {
         let textWidth = min(readingWidth, 156)
         let available = CGFloat(collaborationWidth) - textWidth - Style.Spacing.x2
         return (1...min(3, total)).reversed().first { visible in
-            let remaining = total - visible
-            let overlaps = remaining > 0 ? visible : visible - 1
-            return CGFloat(visible) * avatarDiameter + overflowWidth(remaining)
-                - CGFloat(overlaps) * avatarOverlap <= available
+            let bubbles = visible < total ? visible + 1 : visible
+            let width = avatarDiameter + CGFloat(bubbles - 1) * (avatarDiameter - avatarOverlap)
+            return width <= available
         }
-    }
-
-    private func overflowWidth(_ remaining: Int) -> CGFloat {
-        guard remaining > 0 else { return 0 }
-        let glyphs = String(remaining).count + 1
-        return max(avatarDiameter, CGFloat(glyphs) * 7 + Style.Spacing.x2)
     }
 
     private func avatarStack(_ people: [EntryIdentity.Person], visible: Int) -> some View {
@@ -213,12 +206,14 @@ struct SharedEntryDetailHeader: View {
             }
             if remaining > 0 {
                 Text("+\(remaining)")
-                    .font(Style.Typography.face(11, .medium))
+                    .font(Style.Typography.face(12, .medium))
                     .foregroundStyle(Style.Color.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(width: overflowWidth(remaining), height: avatarDiameter)
-                    .background(Style.Color.composerBackground, in: Capsule())
+                    .minimumScaleFactor(0.65)
+                    .padding(.horizontal, 2)
+                    .frame(width: avatarDiameter, height: avatarDiameter)
+                    .background(Style.Color.composerBackground, in: Circle())
+                    .overlay { Circle().strokeBorder(Style.Color.background, lineWidth: 1) }
             }
         }
         .fixedSize()

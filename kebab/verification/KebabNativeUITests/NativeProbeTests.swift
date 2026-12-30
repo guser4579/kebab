@@ -1325,6 +1325,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 12), .completed)
         XCTAssertTrue(header.label.contains("Avery Carter"))
         XCTAssertEqual(header.frame.midY, pill.frame.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(header.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(header.frame.width, 44)
         XCTAssertLessThan(header.frame.maxX, pill.frame.minX)
         XCTAssertGreaterThanOrEqual(header.frame.minY, 35)
         XCTAssertLessThan(header.frame.maxY, app.frame.height * 0.45)
