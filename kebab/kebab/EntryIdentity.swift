@@ -304,7 +304,7 @@ struct EntryReminderMetadata: View {
     }
 }
 
-private struct IdentityAvatar: View {
+struct IdentityAvatar: View {
     let person: EntryIdentity.Person?
     let diameter: CGFloat
     @Environment(\.supabase) private var client

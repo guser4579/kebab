@@ -13,6 +13,8 @@ extension EnvironmentValues {
 
 struct EntryDetailView: View {
     @Environment(\.activityOwnsReminderAcknowledgement) private var activityOwnsReminderAcknowledgement
+    @Environment(\.activityOpenedThread) private var activityOpenedThread
+    @Environment(\.discardReplyActivity) private var discardReplyActivity
     @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
     let entry: Entry
@@ -185,7 +187,12 @@ struct EntryDetailView: View {
     var body: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
-                DetailHeaderBar(title: "Entry", onBack: { dismiss() })
+                if displayedRootEntry.share_context_id != nil, !displayedRootEntry.isTombstone,
+                   let repository = feedViewModel.multiplayer {
+                    SharedEntryDetailHeader(entry: displayedRootEntry, repository: repository, onBack: { dismiss() })
+                } else {
+                    DetailHeaderBar(title: "Entry", onBack: { dismiss() })
+                }
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -211,6 +218,9 @@ struct EntryDetailView: View {
                         )
                     }
                 }
+                .environment(\.replyActivityExposureEnabled, !activityOpenedThread && scenePhase == .active &&
+                             partialSheets?.isPresented != true && !isReplyEditorOpen &&
+                             fullScreenEditEntry == nil && !isAddToCollectionVisible)
                 .scrollDismissesKeyboard(.interactively)
                 .frame(maxWidth: .infinity)
                 .onAppear { syncDisplayedRootFromWarmScopes() }
@@ -493,6 +503,7 @@ struct EntryDetailView: View {
                 else { try await repository.hide(contextID) }
                 _ = searchCorpusStore.invalidateSharedThread(entry.id)
                 scopeCoordinator.removeEverywhere(id: entry.id)
+                discardReplyActivity?(entry.id)
                 if leave { dismiss() }
             } catch {
                 noticeCenter.show("Couldn’t update sharing")

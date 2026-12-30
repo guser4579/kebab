@@ -4,7 +4,10 @@ import Supabase
 extension EnvironmentValues {
     @Entry var onActivitySourceRevoked: ((UUID) -> Void)?
     @Entry var activityCenterStore: ActivityCenterStore?
-    @Entry var openActivityReplyCue: ((ActivityReplyCue) async -> Void)?
+    @Entry var acknowledgeVisibleReply: ((UUID, UUID) async -> Void)?
+    @Entry var activityOpenedThread = false
+    @Entry var discardReplyActivity: ((UUID) -> Void)?
+    @Entry var sharedPeopleRevision = 0
 }
 
 @Observable
@@ -68,6 +71,8 @@ struct MainAppView: View {
     @State private var activityTarget: Entry?
     @State private var activityOpenedReminder = false
     @State private var hasUnreadActivity = false
+    @State private var activityBellRequest = UUID()
+    @State private var sharedPeopleRevision = 0
     @Binding private var sharedLink: SharedEntryLink?
     @Binding private var onboarding: PendingInvitation?
     @State private var partialSheets = PartialSheetPresenter()
@@ -434,7 +439,10 @@ struct MainAppView: View {
     }
 
     private func refreshActivityBell() async {
-        if let value = try? await feedViewModel.multiplayer?.hasUnread(), !Task.isCancelled {
+        let request = UUID()
+        activityBellRequest = request
+        if let value = try? await feedViewModel.multiplayer?.hasUnread(), !Task.isCancelled,
+           activityBellRequest == request {
             hasUnreadActivity = value
         }
     }
@@ -510,14 +518,20 @@ struct MainAppView: View {
         }
     }
 
-    private func openActivityReplyCue(_ cue: ActivityReplyCue) async {
-        guard multiplayerTarget == nil, let entry = await authorizedActivityEntry(cue.entry_id),
-              multiplayerTarget == nil else { return }
-        multiplayerTarget = entry
-        if activityStore.enqueue(.read, ids: [cue.notification_id]) {
+    private func discardReplyActivity(_ id: UUID) {
+        activityStore.discardReplyActivity(for: id)
+        Task { await refreshActivityBell() }
+    }
+
+    private func acknowledgeVisibleReply(root: UUID, target: UUID) async {
+        let ids = activityStore.unreadReplyIDs(root: root, target: target)
+        guard activityStore.enqueue(.read, ids: Array(ids)) else { return }
+        // Finish the durable acknowledgement even if the row scrolls away
+        // and SwiftUI cancels its exposure task.
+        Task {
             await activityStore.sync()
             await refreshActivityBell()
-            await activityStore.refreshCues()
+            await activityStore.refreshReplyReceipts()
         }
     }
 
@@ -560,7 +574,7 @@ struct MainAppView: View {
                     open: openActivityEntry,
                     onRead: {
                         await refreshActivityBell()
-                        await activityStore.refreshCues()
+                        await activityStore.refreshReplyReceipts()
                     },
                     openInvitation: showInvitation
                 )
@@ -568,6 +582,7 @@ struct MainAppView: View {
         case .entry(let id):
             if let entry = activityTarget, entry.id == id {
                 multiplayerDetail(entry)
+                    .environment(\.activityOpenedThread, true)
                     .environment(\.activityOwnsReminderAcknowledgement, activityOpenedReminder)
                     .environment(\.onActivitySourceRevoked) { rootID in
                         Task { await reconcileInvitationAccess(rootID) }
@@ -964,6 +979,9 @@ struct MainAppView: View {
                             recentActivityStore?.record(rootId: rootId, contextEntryId: parentId, kind: .commented)
                             searchCorpusStore?.upsert(reply)
                             searchCorpusStore?.markStale()
+                            if reply.share_context_id != nil {
+                                scopeCoordinator?.store(for: .all).confirmSharedReply(reply)
+                            }
                             if alreadyStored { scopeCoordinator?.revalidateAllWarm() }
                         }
                         feedViewModel.onAttachmentEditSuccess = { [weak recentActivityStore] row in
@@ -1264,14 +1282,14 @@ struct MainAppView: View {
                 await reminderStore.refresh()
                 await replayInvitationAccessChanges()
                 await activityStore.sync()
-                await activityStore.refreshCues()
+                await activityStore.refreshReplyReceipts()
                 await refreshActivityBell()
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
                     reactionStore.reconcile()
                     await reminderStore.retryPendingActivityWrites()
                     await activityStore.sync()
-                    await activityStore.refreshCues()
+                    await activityStore.refreshReplyReceipts()
                     await refreshActivityBell()
                     if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
                     await replayInvitationAccessChanges()
@@ -1355,6 +1373,7 @@ struct MainAppView: View {
                     return
                 }
                 if case let .accessChanged(rootID) = signal {
+                    sharedPeopleRevision &+= 1
                     reconciledRevocations.remove(rootID)
                     searchCorpusStore.markStale()
                     Task {
@@ -1364,7 +1383,20 @@ struct MainAppView: View {
                     }
                     return
                 }
+                if case .roster = signal {
+                    sharedPeopleRevision &+= 1
+                    return
+                }
+                if case .replyReceipt = signal {
+                    multiplayerActivityRefreshRevision &+= 1
+                    Task {
+                        await activityStore.refreshReplyReceipts()
+                        await refreshActivityBell()
+                    }
+                    return
+                }
                 guard case let .general(subjectID) = signal else { return }
+                if subjectID == nil { sharedPeopleRevision &+= 1 }
                 searchCorpusStore.markStale()
                 multiplayerActivityRefreshRevision &+= 1
                 Task {
@@ -1372,7 +1404,7 @@ struct MainAppView: View {
                         await feedViewModel.refreshSharedEntry(subjectID, inPlace: true, fromRealtime: true)
                     }
                     await refreshActivityBell()
-                    await activityStore.refreshCues()
+                    await activityStore.refreshReplyReceipts()
                     if isSearchActive { await searchCorpusStore.refreshIfNeeded() }
                 }
                 scopeCoordinator.revalidateAllWarm()
@@ -1402,9 +1434,17 @@ struct MainAppView: View {
             if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
             Task { await refreshActivityBell() }
         }
+        .onChange(of: feedViewModel.pendingReplies, initial: true) { _, pending in
+            scopeCoordinator.store(for: .all).updatePendingSharedReplies(pending)
+        }
         .environment(\.entryReactions, reactionStore)
         .environment(\.activityCenterStore, activityStore)
-        .environment(\.openActivityReplyCue, openActivityReplyCue)
+        .environment(\.acknowledgeVisibleReply, acknowledgeVisibleReply)
+        .environment(\.discardReplyActivity, discardReplyActivity)
+        .onReceive(feedViewModel.sharedEntryChanged) { entry in
+            if entry.isTombstone { discardReplyActivity(entry.id) }
+        }
+        .environment(\.sharedPeopleRevision, sharedPeopleRevision)
         // Shared collections model for every screen in this stack (including
         // pushed destinations and overlays) — the Add-to-collection picker
         // renders instantly from it instead of refetching on every open.

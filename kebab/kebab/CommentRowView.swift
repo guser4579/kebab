@@ -80,6 +80,7 @@ struct CommentRowView: View {
                 .frame(height: 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(ReplyActivityExposure(reply: comment))
     }
 
     private var headerRow: some View {
@@ -157,5 +158,42 @@ struct CommentRowView: View {
 
     private func detail(rootId: UUID, feedViewModel: FeedViewModel) -> CommentDetailView {
         CommentDetailView(comment: comment, rootId: rootId, feedViewModel: feedViewModel, snapshot: snapshot)
+    }
+}
+
+
+extension EnvironmentValues {
+    @Entry var replyActivityExposureEnabled = false
+}
+
+private struct ReplyActivityExposure: ViewModifier {
+    let reply: Entry
+    @Environment(\.replyActivityExposureEnabled) private var enabled
+    @Environment(\.activityCenterStore) private var activity
+    @Environment(\.acknowledgeVisibleReply) private var acknowledge
+    @State private var hasExposure = false
+
+    func body(content: Content) -> some View {
+        if enabled, reply.share_context_id != nil, !reply.isTombstone, let root = reply.root_id {
+            let receipts = hasExposure ? activity?.unreadReplyIDs(root: root, target: reply.id) ?? [] : []
+            content
+                .onGeometryChange(for: Bool.self) { geometry in
+                    let scroll = NamedCoordinateSpace.scrollView(axis: .vertical)
+                    let row = geometry.frame(in: scroll)
+                    let viewport = geometry.bounds(of: scroll)?.size ?? .zero
+                    let visible = row.intersection(CGRect(origin: .zero, size: viewport))
+                    let maximum = min(row.height, viewport.height)
+                    return maximum > 0 && !visible.isNull && visible.height >= maximum * 0.6
+                } action: { hasExposure = $0 }
+                .onDisappear { hasExposure = false }
+                .task(id: receipts) {
+                    guard !receipts.isEmpty else { return }
+                    do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+                    guard !Task.isCancelled, hasExposure else { return }
+                    await acknowledge?(root, reply.id)
+                }
+        } else {
+            content
+        }
     }
 }

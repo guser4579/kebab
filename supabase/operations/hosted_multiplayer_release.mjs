@@ -26,6 +26,7 @@ const client119 = mode?.startsWith("--client-119-");
 const client118 = mode?.startsWith("--client-118-");
 const activityAuthorization = mode?.startsWith("--activity-authorization-");
 const activityCenter = mode?.startsWith("--activity-center-");
+const sharedActivity = mode?.startsWith("--shared-activity-130-");
 const activityPolish = mode?.startsWith("--activity-polish-128-");
 const reactionActivity = mode?.startsWith("--reaction-activity-");
 const invitePreview = mode?.endsWith("-invitation-preview");
@@ -66,6 +67,7 @@ async function migrationPlan() {
   if (client118) selected = ["20261231190000_multiplayer_invitation_media_118.sql"];
   if (activityAuthorization) selected = ["20261231210000_multiplayer_activity_authorization.sql"];
   if (activityCenter) selected = ["20261231220000_multiplayer_activity_center_125.sql"];
+  if (sharedActivity) selected = ["20270101010000_shared_feed_activity_130.sql"];
   if (activityPolish) selected = ["20270101000000_reminder_activity_cutover_128.sql"];
   if (reactionActivity) selected = ["20261231230000_reactions_activity_127.sql"];
   for (const name of selected) {
@@ -92,6 +94,7 @@ async function migrationPlan() {
   if (client118) prefix = "kebab_multiplayer_invitation_media_118";
   if (activityAuthorization) prefix = "kebab_multiplayer_activity_authorization";
   if (activityCenter) prefix = "kebab_multiplayer_activity_center_125";
+  if (sharedActivity) prefix = "kebab_shared_feed_activity_130";
   if (activityPolish) prefix = "kebab_reminder_activity_cutover_128";
   if (reactionActivity) prefix = "kebab_reactions_activity_127";
   return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
@@ -141,11 +144,11 @@ if (mode === "--maintenance") {
   console.log(JSON.stringify({ name: functionName, status: result.status, version: result.version, sha256 }));
 } else {
   const { query, name, sha256, components } = await migrationPlan();
-  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql", "--client-107-sql", "--client-113-sql", "--client-114-sql", "--client-118-sql", "--client-119-sql", "--activity-authorization-sql", "--activity-center-sql", "--reaction-activity-sql", "--activity-polish-128-sql"].includes(mode)) {
+  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql", "--client-107-sql", "--client-113-sql", "--client-114-sql", "--client-118-sql", "--client-119-sql", "--activity-authorization-sql", "--activity-center-sql", "--reaction-activity-sql", "--activity-polish-128-sql", "--shared-activity-130-sql"].includes(mode)) {
     process.stdout.write(query);
-  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan", "--client-107-plan", "--client-113-plan", "--client-114-plan", "--client-118-plan", "--client-119-plan", "--activity-authorization-plan", "--activity-center-plan", "--reaction-activity-plan", "--activity-polish-128-plan"].includes(mode)) {
+  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan", "--client-107-plan", "--client-113-plan", "--client-114-plan", "--client-118-plan", "--client-119-plan", "--activity-authorization-plan", "--activity-center-plan", "--reaction-activity-plan", "--activity-polish-128-plan", "--shared-activity-130-plan"].includes(mode)) {
     console.log(JSON.stringify({ name, sha256, components }, null, 2));
-  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply", "--client-107-apply", "--client-113-apply", "--client-114-apply", "--client-118-apply", "--client-119-apply", "--activity-authorization-apply", "--activity-center-apply", "--reaction-activity-apply", "--activity-polish-128-apply"].includes(mode)) {
+  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply", "--client-107-apply", "--client-113-apply", "--client-114-apply", "--client-118-apply", "--client-119-apply", "--activity-authorization-apply", "--activity-center-apply", "--reaction-activity-apply", "--activity-polish-128-apply", "--shared-activity-130-apply"].includes(mode)) {
     if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
     const auth = token();
     if (!await verifyApplied(auth, name)) {

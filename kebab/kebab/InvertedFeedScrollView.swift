@@ -34,6 +34,7 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     @Environment(\.displayScale) private var displayScale
     var onLiveEdgeChange: ((Bool) -> Void)? = nil
     var historyDistance: CGFloat
+    var onScrollActivity: ((Bool) -> Void)? = nil
     var onBeyondOneScreen: ((Bool) -> Void)? = nil
     var onApproachHistoryEnd: (() -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
@@ -85,6 +86,10 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
                     if new.historyHeight != nil { onApproachHistoryEnd?() }
                 }
             }
+            .onScrollPhaseChange { _, phase in
+                onScrollActivity?(phase != .idle)
+            }
+            .onDisappear { onScrollActivity?(false) }
             .onChange(of: scrollToLiveEdgeSignal) { _, _ in
                 if isAtLiveEdge { onLiveEdgeChange?(true) }
                 // Resolve the permanent edge in one layout. Animating this

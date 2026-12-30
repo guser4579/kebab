@@ -1506,11 +1506,11 @@ final class FeedViewModel: ObservableObject {
                 } else {
                     try outbox.removeConfirmedReply(reply)
                 }
+                onReplyConfirmed?(confirmed, alreadyStored)
                 pendingReplies.removeAll { $0.id == reply.id }
                 if !initialSend && !alreadyStored {
                     applyCommentCountDelta(rootId: rootId, delta: 1)
                 }
-                onReplyConfirmed?(confirmed, alreadyStored)
                 replyConfirmed.send(confirmed)
             } catch {
                 if initialSend, currentUserId == reply.user_id, supabase.auth.currentSession?.user.id == reply.user_id {

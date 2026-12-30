@@ -103,6 +103,45 @@ struct FeedStoreOrderingTests {
         )
     }
 
+    @Test func newerActivityCannotReorderDuringInteractionOrBeUndoneByAStalePage() {
+        let store = makeActivityStore()
+        let shared = Self.entry(minutesAgo: 10)
+        let personal = Self.entry(minutesAgo: 5)
+        let old = FeedPageRow(entry: shared, feedOrderAtRaw: "2026-12-30T12:00:00.121+00:00")
+        let recent = FeedPageRow(entry: personal, feedOrderAtRaw: "2026-12-30T12:00:00.122+00:00")
+        let bumped = FeedPageRow(entry: shared, feedOrderAtRaw: "2026-12-30T12:00:00.122001+00:00")
+        store.mergeActivityPage([recent, old], isHistory: false)
+
+        store.setFeedManipulating(true)
+        store.mergeActivityPage([bumped, recent], isHistory: false)
+        store.mergeActivityPage([old], isHistory: true)
+        #expect(store.entries.map(\.id) == [personal.id, shared.id])
+
+        store.didLeaveLiveEdge()
+        store.setFeedManipulating(false)
+        #expect(store.entries.map(\.id) == [personal.id, shared.id])
+        #expect(store.unseenCount == 1)
+        store.didReachLiveEdge()
+        store.mergeActivityPage([recent, old], isHistory: false)
+        #expect(store.entries.map(\.id) == [shared.id, personal.id])
+        #expect(store.unseenCount == 0)
+    }
+
+    @Test func equalServerTimestampsUseDescendingCanonicalIDs() {
+        let store = makeActivityStore()
+        let first = Self.entry()
+        let second = Self.entry()
+        let order = [first, second].map(\.id).sorted { $0.uuidString > $1.uuidString }
+        let time = "2026-12-30T12:00:00+00:00"
+        store.mergeActivityPage([first, second, first].map { .init(entry: $0, feedOrderAtRaw: time) }, isHistory: false)
+        #expect(store.entries.map(\.id) == order)
+    }
+
+    private func makeActivityStore() -> FeedStore {
+        FeedStore(supabase: SupabaseClient(supabaseURL: URL(string: "https://example.supabase.co")!,
+                                         supabaseKey: "key"), scope: .all, multiplayerEnabled: true)
+    }
+
     // MARK: - Live edge
 
     @Test func promotedEntryAtLiveEdgeLandsAtIndexZero() {

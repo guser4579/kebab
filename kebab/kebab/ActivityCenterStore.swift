@@ -4,7 +4,7 @@ import Observation
 import OSLog
 import Supabase
 
-nonisolated struct ActivityReplyCue: Decodable, Equatable, Sendable {
+nonisolated struct ActivityReplyReceipt: Decodable, Equatable, Sendable {
     let root_id: UUID
     let notification_id: UUID
     let entry_id: UUID
@@ -118,7 +118,7 @@ final class ActivityCenterStore: ObservableObject {
     private var serverRows: [MultiplayerActivity] = [] {
         willSet { objectWillChange.send() }
     }
-    private var replyCues: [UUID: ActivityReplyCue] = [:]
+    private var replyReceipts: [UUID: [ActivityReplyReceipt]] = [:]
     private(set) var pending: [ActivityChange] = []
     private(set) var state: LoadState = .initialLoading {
         willSet { if state != newValue { objectWillChange.send() } }
@@ -135,7 +135,7 @@ final class ActivityCenterStore: ObservableObject {
     private(set) var lastDismissal: [UUID] = []
     private var syncing = false
     private var requestID = UUID()
-    private var cueRequestID = UUID()
+    private var replyRequestID = UUID()
 
     init(repository: MultiplayerRepository?, viewer: UUID?,
          currentViewer: (() -> UUID?)? = nil,
@@ -171,45 +171,67 @@ final class ActivityCenterStore: ObservableObject {
         }
     }
 
-    func cue(for root: UUID) -> ActivityReplyCue? {
-        guard let cue = replyCues[root] else { return nil }
-        let hidesCue = pending.contains { change in
-            change.notificationIDs.contains(cue.notification_id) &&
-                [.read, .dismiss, .snooze].contains(change.action)
+    var unreadReplyCounts: [UUID: Int] {
+        replyReceipts.compactMapValues { receipts in
+            let count = unreadReplyReceipts(in: receipts).count
+            return count > 0 ? count : nil
         }
-        return hidesCue ? nil : cue
     }
 
-    func refreshCues() async {
+    func unreadReplyIDs(root: UUID, target: UUID) -> Set<UUID> {
+        Set(unreadReplyReceipts(in: replyReceipts[root] ?? []).filter { $0.entry_id == target }.map(\.notification_id))
+    }
+
+    private func unreadReplyReceipts(in receipts: [ActivityReplyReceipt]) -> [ActivityReplyReceipt] {
+        guard currentViewer() == viewer else { return [] }
+        let pendingRead = Set(pending.filter { [.read, .dismiss, .snooze].contains($0.action) }
+            .flatMap(\.notificationIDs))
+        return receipts.filter { !pendingRead.contains($0.notification_id) }
+    }
+
+    func refreshReplyReceipts() async {
         let request = UUID()
-        cueRequestID = request
-        guard let repository, let viewer, repository.supabase.auth.currentSession?.user.id == viewer,
-              let loaded = try? await repository.activityReplyCues(), !Task.isCancelled,
-              cueRequestID == request,
-              repository.supabase.auth.currentSession?.user.id == viewer
+        replyRequestID = request
+        let revision = mutationRevision
+        guard let repository, let viewer, currentViewer() == viewer,
+              let loaded = try? await repository.activityReplyReceipts(), !Task.isCancelled,
+              replyRequestID == request, currentViewer() == viewer
         else { return }
-        replyCues = Dictionary(uniqueKeysWithValues: loaded.map { ($0.root_id, $0) })
+        guard revision == mutationRevision else { return }
+        replyReceipts = Dictionary(grouping: loaded, by: \.root_id)
     }
 
     func evict(root: UUID) {
+        discardActivity(for: root, repliesOnly: false, includeUnidentified: true)
+    }
+
+    func discardReplyActivity(for id: UUID) {
+        discardActivity(for: id, repliesOnly: true, includeUnidentified: false)
+    }
+
+    private func discardActivity(for id: UUID, repliesOnly: Bool, includeUnidentified: Bool) {
+        let receipts = replyReceipts.values.flatMap { $0 }
+        let withdrawn = Set(receipts.filter { $0.root_id == id || $0.entry_id == id }.map(\.notification_id))
+        let revoked = Set(serverRows.filter {
+            (!repliesOnly || $0.kind == "reply_added") &&
+                ($0.root_id == id || $0.entry_id == id || (includeUnidentified && $0.root_id == nil))
+        }.map(\.id)).union(withdrawn)
+
         requestID = UUID()
-        cueRequestID = UUID()
+        replyRequestID = UUID()
         if refreshTask != nil { Self.log.notice("Refresh invalidated by access change") }
         refreshTask?.cancel()
         refreshTask = nil
         receivedRefreshSignal = false
         receivedRetry = false
-        // A redacted status may have no root key. Let the next authorized
-        // page restore those rows instead of keeping unidentified history.
-        let revoked = Set(serverRows.filter { $0.root_id == nil || $0.root_id == root || $0.entry_id == root }.map(\.id))
         serverRows.removeAll { revoked.contains($0.id) }
         // Batches are atomic. A batch containing a withdrawn receipt must
         // not be replayed against the old membership.
         pending.removeAll { $0.notificationIDs.contains(where: revoked.contains) }
         lastDismissal.removeAll(where: revoked.contains)
-        replyCues.removeValue(forKey: root)
+        replyReceipts = replyReceipts.mapValues { $0.filter { !withdrawn.contains($0.notification_id) } }
         state = serverRows.isEmpty ? .failed : .loaded
-        openedReminders.removeAll { $0.entryId == root }
+        if !repliesOnly { openedReminders.removeAll { $0.entryId == id } }
         persist(pending: pending)
     }
 
@@ -387,7 +409,7 @@ final class ActivityCenterStore: ObservableObject {
                 let ids = Set(change.notificationIDs)
                 serverRows = serverRows.map { ids.contains($0.id) ? change.applying(to: $0) : $0 }
                 if [.read, .dismiss, .snooze].contains(change.action) {
-                    replyCues = replyCues.filter { !ids.contains($0.value.notification_id) }
+                    replyReceipts = replyReceipts.mapValues { $0.filter { !ids.contains($0.notification_id) } }
                 }
             } catch {
                 guard (error as? PostgrestError)?.code == "PT404" else { return }

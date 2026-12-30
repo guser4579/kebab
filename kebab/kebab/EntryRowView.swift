@@ -48,8 +48,7 @@ struct EntryRowView: View {
     private static let collapseLineLimit = 8
     @State private var locallyExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.activityCenterStore) private var activityCenter
-    @Environment(\.openActivityReplyCue) private var openReplyCue
+    var unreadMeaningfulActivity = 0
 
     private var isBodyExpanded: Bool { feedExpansion?.isExpanded ?? locallyExpanded }
 
@@ -125,6 +124,13 @@ struct EntryRowView: View {
             }
 
             EntryProfileRail(entry: entry) { insets in
+                if entry.share_context_id != nil, !entry.isTombstone, unreadMeaningfulActivity > 0 {
+                    Text("New activity · \(unreadMeaningfulActivity)")
+                        .font(Style.Typography.meta().weight(.medium))
+                        .foregroundStyle(Style.Color.linkAccent)
+                        .padding(.bottom, 2)
+                        .accessibilityIdentifier("shared-entry-activity-overline")
+                }
                 headerRow
                     // zIndex(1) ensures the header's extended tap area sits above the card
                     // in hit-testing order when a link-only entry has no text buffer below it.
@@ -207,21 +213,6 @@ struct EntryRowView: View {
                 EntryIdentityHeader(entry: entry, relativeTime: true)
                     .allowsHitTesting(false)
                 EntryReminderMetadata(reminder: reminder, canDeliver: remindersCanDeliver, onTap: onReminderTapped)
-                if showsCollectionProvenance, entry.share_context_id != nil, !entry.isTombstone,
-                   let cue = activityCenter?.cue(for: entry.id), let openReplyCue {
-                    Button {
-                        Task { await openReplyCue(cue) }
-                    } label: {
-                        Text("New reply")
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.linkAccent)
-                            .frame(minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens the new reply in this thread")
-                    .accessibilityIdentifier("shared-entry-reply-cue")
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

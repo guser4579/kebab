@@ -12,6 +12,11 @@ nonisolated struct FeedPageRow: Decodable {
 
     private enum RawKeys: String, CodingKey { case feed_order_at }
 
+    init(entry: Entry, feedOrderAtRaw: String) {
+        self.entry = entry
+        self.feedOrderAtRaw = feedOrderAtRaw
+    }
+
     init(from decoder: Decoder) throws {
         entry = try Entry(from: decoder)
         let c = try decoder.container(keyedBy: RawKeys.self)
@@ -86,6 +91,16 @@ final class FeedStore: ObservableObject {
     }
 
     private var loadedIds: Set<UUID> = []
+    private var activityOrder: [UUID: String] = [:]
+    private var accessInvalidationRevision: [UUID: Int] = [:]
+    private var provisionalReplies: [UUID: UUID] = [:]
+    private var provisionalRoots: [UUID] = []
+    private var confirmedReplies: [UUID: UUID] = [:]
+    private var isManipulatingFeed = false
+    private var refreshAgain = false
+
+    var usesActivityOrder: Bool { multiplayerEnabled && scope == .all }
+    private var canSettleActivity: Bool { isAtLiveEdge && !isManipulatingFeed }
     /// Cursor of the oldest loaded row: verbatim (feed_order_at, id).
     private var oldestCursor: (raw: String, id: UUID)?
     private var isRevalidating = false
@@ -124,6 +139,9 @@ final class FeedStore: ObservableObject {
            !cached.isEmpty || scope != .all || !multiplayerEnabled,
            cached.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) {
             entries = cached
+            if usesActivityOrder {
+                activityOrder = LocalStore.load([UUID: String].self, from: cacheKey + ".activity-order") ?? [:]
+            }
             loadedIds = Set(cached.map(\.id))
             hasLoadedOnce = true
             // Cache holds only the newest page — cursors come from the network.
@@ -135,10 +153,11 @@ final class FeedStore: ObservableObject {
 
     private func fetchPage(limit: Int, before: (raw: String, id: UUID)?) async throws -> [FeedPageRow] {
         guard belongsToSession else { throw CancellationError() }
+        let requestRevision = localRevision
         let protect = entryWrites?.protectPage()
         let rows: [FeedPageRow]
         if multiplayerEnabled && scope == .all {
-            rows = try await supabase.rpc("multiplayer_feed_page_102", params: MultiplayerPageParams(
+            rows = try await supabase.rpc("multiplayer_feed_page_130", params: MultiplayerPageParams(
                 p_limit: limit, p_before_order_at: before?.raw, p_before_id: before?.id
             )).execute().value
         } else {
@@ -156,7 +175,8 @@ final class FeedStore: ObservableObject {
         guard belongsToSession, !Task.isCancelled else { throw CancellationError() }
         let current = Dictionary((entries + pendingArrivals).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return rows.compactMap { row in
-            guard !deletedIds.contains(row.entry.id) else { return nil }
+            guard !deletedIds.contains(row.entry.id),
+                  (accessInvalidationRevision[row.entry.id] ?? 0) <= requestRevision else { return nil }
             var pageRow = row
             if let loaded = current[row.entry.id], row.entry.share_context_id != nil, loaded.revision > row.entry.revision {
                 pageRow.entry = loaded
@@ -172,17 +192,38 @@ final class FeedStore: ObservableObject {
     /// buffer; known ids are patched in place; resurfaced ids become
     /// move-to-live-edge events.
     func revalidateNewest() async {
-        guard !isRevalidating else { return }
+        guard !isRevalidating else {
+            if usesActivityOrder { refreshAgain = true }
+            return
+        }
         isRevalidating = true
         initialLoadFailed = false
         let revision = localRevision
         let known = loadedIds.union(pendingArrivals.map(\.id))
-        defer { isRevalidating = false }
+        let acknowledged = Set(confirmedReplies.keys)
+        defer {
+            isRevalidating = false
+            if refreshAgain {
+                refreshAgain = false
+                Task { await revalidateNewest() }
+            }
+        }
 
         do {
             let rows = try await fetchPage(limit: initialPageSize, before: nil)
             hasLoadedOnce = true
-            if entries.isEmpty && isAtLiveEdge {
+            if usesActivityOrder {
+                let firstPage = oldestCursor == nil
+                let returned = Set(rows.map(\.entry.id))
+                // Only a response requested after the outbox confirmation can
+                // release its provisional placement.
+                confirmedReplies = confirmedReplies.filter { !acknowledged.contains($0.key) || !returned.contains($0.value) }
+                mergeActivityPage(rows, isHistory: false)
+                if firstPage {
+                    oldestCursor = rows.last.map { ($0.feedOrderAtRaw, $0.entry.id) }
+                    hasMoreHistory = rows.count == initialPageSize
+                }
+            } else if entries.isEmpty && isAtLiveEdge {
                 entries = rows.map(\.entry)
                 loadedIds = Set(entries.map(\.id))
                 oldestCursor = rows.last.map { ($0.feedOrderAtRaw, $0.entry.id) }
@@ -266,9 +307,14 @@ final class FeedStore: ObservableObject {
 
     private func removeMissing(_ ids: Set<UUID>) {
         let gone = ids.filter { membershipIsPending?($0) != true }
+        if usesActivityOrder, !gone.isEmpty {
+            localRevision += 1
+            for id in gone { accessInvalidationRevision[id] = localRevision }
+        }
         entries.removeAll { gone.contains($0.id) }
         pendingArrivals.removeAll { gone.contains($0.id) }
         loadedIds.subtract(gone)
+        forgetActivity(for: Set(gone))
     }
 
     /// Inserts arrivals at the live edge (index 0 side of newest-first),
@@ -311,6 +357,10 @@ final class FeedStore: ObservableObject {
                 oldestCursor = (last.feedOrderAtRaw, last.entry.id)
             }
             hasMoreHistory = rows.count == Self.olderPageSize
+            if usesActivityOrder {
+                mergeActivityPage(rows, isHistory: true)
+                return
+            }
             let buffered = arrivalIDs
             let newOnes = rows.map(\.entry).filter { !loadedIds.contains($0.id) && !buffered.contains($0.id) }
             guard !newOnes.isEmpty else { return }
@@ -335,6 +385,10 @@ final class FeedStore: ObservableObject {
     /// moved (resurfaced) known rows — is buffered as an unseen arrival.
     /// Nothing already rendered changes position under the user.
     private func mergeNewestPage(_ rows: [FeedPageRow]) {
+        if usesActivityOrder {
+            mergeActivityPage(rows, isHistory: false)
+            return
+        }
         if isAtLiveEdge {
             var window: [Entry] = []
             for row in rows {
@@ -401,11 +455,115 @@ final class FeedStore: ObservableObject {
         saveCache()
     }
 
+    /// PostgREST returns UTC timestamps with the same offset. Comparing the
+    /// verbatim representation retains the fractional precision of the cursor.
+    func mergeActivityPage(_ rows: [FeedPageRow], isHistory: Bool) {
+        var displayed = entries
+        var buffered = Dictionary(pendingArrivals.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        var indices = Dictionary(uniqueKeysWithValues: displayed.enumerated().map { ($0.element.id, $0.offset) })
+        for row in rows {
+            let id = row.entry.id
+            let oldOrder = activityOrder[id]
+            if let oldOrder, oldOrder > row.feedOrderAtRaw { continue }
+            activityOrder[id] = row.feedOrderAtRaw
+            if let index = indices[id] {
+                displayed[index] = row.entry
+                if buffered[id] != nil || (oldOrder != nil && oldOrder != row.feedOrderAtRaw) {
+                    buffered[id] = row.entry
+                }
+            } else if isHistory && buffered[id] == nil {
+                indices[id] = displayed.count
+                displayed.append(row.entry)
+            } else {
+                buffered[id] = row.entry
+            }
+        }
+        loadedIds = Set(displayed.map(\.id))
+        if entries != displayed { entries = displayed }
+        let staged = buffered.values.sorted { activityPrecedes($0, $1) }
+        if pendingArrivals != staged { pendingArrivals = staged }
+        if canSettleActivity { settleActivity() }
+    }
+
+    private func activityPrecedes(_ a: Entry, _ b: Entry) -> Bool {
+        let first = activityOrder[a.id] ?? Self.utcCursor(a.created_at)
+        let second = activityOrder[b.id] ?? Self.utcCursor(b.created_at)
+        return first == second ? a.id.uuidString > b.id.uuidString : first > second
+    }
+
+    private static func utcCursor(_ date: Date) -> String {
+        String(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)).dropLast()) + "+00:00"
+    }
+
+    private func settleActivity() {
+        guard !activityOrder.isEmpty || !provisionalRoots.isEmpty else { return }
+        let provisional = Set(provisionalReplies.values).union(confirmedReplies.values)
+        let byID = Dictionary((entries + pendingArrivals).map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        // A local reply can put its existing root at the front while offline.
+        // The outbox's order is provisional and never enters the server cursor.
+        provisionalRoots.removeAll { !provisional.contains($0) }
+        let optimistic = provisionalRoots.compactMap { byID[$0] }
+        let ordered = optimistic + byID.values.filter { !provisional.contains($0.id) }.sorted { activityPrecedes($0, $1) }
+        if entries != ordered { entries = ordered }
+        loadedIds = Set(ordered.map(\.id))
+        if !pendingArrivals.isEmpty { pendingArrivals.removeAll() }
+        saveCache()
+    }
+
+    func updatePendingSharedReplies(_ replies: [Entry]) {
+        guard usesActivityOrder else { return }
+        let pending = replies.filter { $0.share_context_id != nil && !$0.pendingFailed }.compactMap { reply in
+            reply.root_id.map { (reply.id, $0) }
+        }
+        let next = Dictionary(uniqueKeysWithValues: pending)
+        guard next != provisionalReplies else { return }
+        for (reply, root) in pending where provisionalReplies[reply] == nil {
+            provisionalRoots.removeAll { $0 == root }
+            provisionalRoots.insert(root, at: 0)
+        }
+        provisionalReplies = next
+        if canSettleActivity {
+            settleActivity()
+        } else {
+            let buffered = Set(pendingArrivals.map(\.id))
+            let staged = Set(provisionalRoots).subtracting(buffered)
+            pendingArrivals.append(contentsOf: entries.filter { staged.contains($0.id) })
+        }
+    }
+
+    func confirmSharedReply(_ reply: Entry) {
+        if usesActivityOrder, let root = provisionalReplies[reply.id] {
+            confirmedReplies[reply.id] = root
+        }
+    }
+
+    private func forgetActivity(for roots: Set<UUID>) {
+        guard usesActivityOrder, !roots.isEmpty else { return }
+        activityOrder = activityOrder.filter { !roots.contains($0.key) }
+        provisionalReplies = provisionalReplies.filter { !roots.contains($0.value) }
+        confirmedReplies = confirmedReplies.filter { !roots.contains($0.value) }
+        provisionalRoots.removeAll(where: roots.contains)
+    }
+
+    func setFeedManipulating(_ manipulating: Bool) {
+        guard usesActivityOrder, isManipulatingFeed != manipulating else { return }
+        isManipulatingFeed = manipulating
+        if canSettleActivity { didReachLiveEdge() }
+    }
+
     // MARK: - Live-edge transitions
 
     /// The user reached the live edge (manually or via the FAB): reveal
     /// buffered arrivals and clear the unseen state.
     func didReachLiveEdge() {
+        if usesActivityOrder {
+            isAtLiveEdge = true
+            guard !isManipulatingFeed else { return }
+            settleActivity()
+            displayedPendingIDs.removeAll()
+            heldPendingIds.removeAll()
+            return
+        }
         if !pendingArrivals.isEmpty {
             // Reveal new arrivals in server order ahead of the previously shown slots.
             let shown = Set(displayedPendingIDs)
@@ -478,11 +636,13 @@ final class FeedStore: ObservableObject {
 
     func remove(id: UUID) {
         localRevision += 1
+        if usesActivityOrder { accessInvalidationRevision[id] = localRevision }
         entries.removeAll { $0.id == id }
         if pendingArrivals.contains(where: { $0.id == id }) {
             pendingArrivals.removeAll { $0.id == id }
         }
         loadedIds.remove(id)
+        forgetActivity(for: [id])
         saveCache()
     }
 
@@ -559,8 +719,15 @@ final class FeedStore: ObservableObject {
     private func saveCache() {
         guard belongsToSession, let owner else { return }
         // The server must authorize shared content again after a cold start.
-        LocalStore.save(Array(entries.lazy.filter { $0.share_context_id == nil && $0.user_id == owner }
-            .prefix(initialPageSize)), as: cacheKey)
+        let personal = Array(entries.lazy.filter { $0.share_context_id == nil && $0.user_id == owner }
+            .prefix(initialPageSize))
+        LocalStore.save(personal, as: cacheKey)
+        if usesActivityOrder {
+            let keys = Dictionary(uniqueKeysWithValues: personal.compactMap { row in
+                activityOrder[row.id].map { (row.id, $0) }
+            })
+            LocalStore.save(keys, as: cacheKey + ".activity-order")
+        }
     }
 }
 

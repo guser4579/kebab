@@ -18,6 +18,7 @@ import { runActivityAuthorizationGate } from "./multiplayer_activity_authorizati
 import { runActivityCenterContract } from "./multiplayer_activity_center_test.mjs";
 import { runReactionsActivity127, runReactionsNative127 } from "./reactions_activity_127_test.mjs";
 
+import { runSharedFeedActivity130 } from "./shared_feed_activity_130_test.mjs";
 import { runReminderActivity128 } from "./reminder_activity_128_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
@@ -544,7 +545,9 @@ async function runComposer107() {
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--client-119")) {
+  if (process.argv.includes("--shared-activity-130")) {
+    await runSharedFeedActivity130({ request, signIn, onStage: label => { stage = label; } });
+  } else if (process.argv.includes("--client-119")) {
     stage = "legacy invitation and Storage copy";
     const jpeg = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
     const video = Buffer.from("00000018667479706d703432000000006d70343269736f6d", "hex");

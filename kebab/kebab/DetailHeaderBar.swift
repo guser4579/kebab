@@ -8,17 +8,37 @@ import SwiftUI
 /// The pushed-screen header: a centred title with the back chevron on the
 /// leading edge, closed by the 1pt rule. Shared by Entry and the Explore lens
 /// lists so they stay identical.
-struct DetailHeaderBar: View {
+struct DetailHeaderBar<Context: View>: View {
 
     let title: String
     let onBack: () -> Void
+    var context: Context?
+
+    init(title: String, onBack: @escaping () -> Void) where Context == EmptyView {
+        self.title = title
+        self.onBack = onBack
+    }
+
+    init(onBack: @escaping () -> Void, @ViewBuilder context: () -> Context) {
+        self.title = ""
+        self.onBack = onBack
+        self.context = context()
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
                 .frame(height: 60)
 
-            topBar
+            if let context {
+                HStack(alignment: .center, spacing: Style.Spacing.x4) {
+                    backButton
+                    context
+                }
+                .padding(.horizontal, Style.Spacing.x4)
+            } else {
+                topBar
+            }
 
             Color.clear
                 .frame(height: 12)
@@ -39,17 +59,7 @@ struct DetailHeaderBar: View {
                 .foregroundColor(Style.Color.primaryText)
 
             HStack {
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(width: 24, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back")
+                backButton
 
                 Spacer(minLength: 0)
             }
@@ -57,5 +67,156 @@ struct DetailHeaderBar: View {
             .frame(height: 24, alignment: .center)
         }
         .frame(height: 24)
+    }
+
+    private var backButton: some View {
+        Button(action: onBack) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundColor(Style.Color.secondary)
+                .frame(width: 24, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Back")
+    }
+}
+
+struct SharedEntryDetailHeader: View {
+    let entry: Entry
+    let repository: MultiplayerRepository
+    let onBack: () -> Void
+    @Environment(\.partialSheets) private var partialSheets
+    @Environment(\.sharedPeopleRevision) private var peopleRevision
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var people: [EntryIdentity.Person]?
+
+    private struct LoadKey: Equatable {
+        let entryID: UUID
+        let revision: Int
+        let active: Bool
+    }
+
+    var body: some View {
+        DetailHeaderBar(onBack: onBack) {
+            HStack(alignment: .center, spacing: Style.Spacing.x3) {
+                Button(action: showPeople) {
+                    VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                        if let people, !people.isEmpty {
+                            ViewThatFits(in: .horizontal) {
+                                avatarStack(people)
+                                Color.clear.frame(width: 0, height: 0)
+                            }
+                        }
+                        Text(entry.identity.map { "\($0.author.name)’s shared entry" } ?? "Shared entry")
+                            .font(Style.Typography.body().weight(.semibold))
+                            .foregroundStyle(Style.Color.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let people {
+                            Text(people.count == 1 ? "1 person in this entry" : "\(people.count) people in this entry")
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows people in this entry")
+                .accessibilityIdentifier("shared-entry-people")
+                Text("SHARED")
+                    .font(Style.Typography.meta().weight(.semibold))
+                    .foregroundStyle(Style.Color.linkAccent)
+                    .padding(.horizontal, Style.Spacing.x2)
+                    .padding(.vertical, Style.Spacing.base)
+                    .background(Style.Color.linkAccent.opacity(0.12), in: Capsule())
+                    .fixedSize()
+                    .accessibilityIdentifier("shared-entry-status")
+            }
+        }
+        .task(id: LoadKey(entryID: entry.id, revision: peopleRevision, active: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
+            do {
+                let current = try await repository.participants(for: entry.id)
+                if !Task.isCancelled { people = current }
+            } catch {
+                if !Task.isCancelled { people = nil }
+            }
+        }
+    }
+
+    private func avatarStack(_ people: [EntryIdentity.Person]) -> some View {
+        HStack(spacing: -4) {
+            ForEach(Array(people.prefix(3).enumerated()), id: \.offset) { _, person in
+                IdentityAvatar(person: person, diameter: 22)
+                    .overlay { Circle().strokeBorder(Style.Color.background, lineWidth: 1) }
+            }
+            if people.count > 3 {
+                Text("+\(people.count - 3)")
+                    .font(Style.Typography.face(11, .medium))
+                    .foregroundStyle(Style.Color.secondary)
+                    .padding(.horizontal, Style.Spacing.x2)
+                    .frame(minWidth: 22, minHeight: 22)
+                    .background(Style.Color.composerBackground, in: Capsule())
+            }
+        }
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+
+    private func showPeople() {
+        partialSheets?.present { actions in
+            SharedEntryPeopleSheet(entryID: entry.id, repository: repository, dismiss: { actions.dismiss() })
+        }
+    }
+}
+
+private struct SharedEntryPeopleSheet: View {
+    let entryID: UUID
+    let repository: MultiplayerRepository
+    let dismiss: () -> Void
+    @Environment(\.sharedPeopleRevision) private var peopleRevision
+    @State private var people: [EntryIdentity.Person]?
+    @State private var failed = false
+    @State private var reload = 0
+
+    var body: some View {
+        EntryPartialSheet(onDismiss: dismiss) {
+            VStack(alignment: .leading, spacing: Style.Spacing.x3) {
+                Text("People in this entry")
+                    .font(Style.Typography.meta().weight(.semibold))
+                    .foregroundStyle(Style.Color.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                if let people {
+                    ForEach(Array(people.enumerated()), id: \.offset) { _, person in
+                        ProfileRail(person: person, alignment: .center) {
+                            Text(person.name).font(Style.Typography.body())
+                        }
+                    }
+                } else if failed {
+                    Button("Retry loading people") { reload &+= 1 }.frame(minHeight: 44)
+                } else {
+                    ProgressView("Loading people")
+                }
+            }
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.top, Style.Spacing.x3)
+            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+            .accessibilityIdentifier("shared-entry-people-sheet")
+        }
+        .task(id: [peopleRevision, reload]) {
+            people = nil
+            failed = false
+            do {
+                let current = try await repository.participants(for: entryID)
+                guard !Task.isCancelled else { return }
+                if let current { people = current } else { dismiss() }
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
     }
 }

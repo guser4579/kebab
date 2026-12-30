@@ -166,8 +166,12 @@ struct MultiplayerRepository {
         return try await supabase.rpc("multiplayer_activity_page_127", params: parameters).execute().value
     }
 
-    func activityReplyCues() async throws -> [ActivityReplyCue] {
-        try await supabase.rpc("multiplayer_activity_reply_cues_125").execute().value
+    func activityReplyReceipts() async throws -> [ActivityReplyReceipt] {
+        try await supabase.rpc("multiplayer_activity_reply_receipts_130").execute().value
+    }
+
+    func participants(for entryID: UUID) async throws -> [EntryIdentity.Person]? {
+        try await supabase.rpc("multiplayer_entry_people_130", params: ["p_entry_id": entryID]).execute().value
     }
 
     func markReminderOpened(_ occurrence: ReminderOccurrence) async throws -> UUID? {

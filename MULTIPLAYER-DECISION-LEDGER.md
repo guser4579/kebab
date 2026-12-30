@@ -28,6 +28,23 @@
 - Activity events are immutable; notifications are per-user projections containing identifiers and generic category copy, never content snippets or attachment URLs.
 - The release branch, production data/policies/configuration, and existing default-off single-player path are out of scope for mutation.
 
+## Build 130 shared activity
+
+- All orders canonical roots by the latest server time of creation, a shared
+  reply, or explicit resurface. Descending entry ID breaks timestamp ties.
+  Receipt changes and reactions do not change order. Per-viewer resurface
+  keeps its existing scope and does not notify collaborators.
+- Existing reply receipts drive both the Activity Center and the All-feed
+  activity count. Opening an Activity item acknowledges its target. Reading
+  through a thread acknowledges replies after sustained viewport exposure.
+- All uses the ordinary entry surface. Collaboration status and current
+  membership belong in detail. The participant count includes the owner
+  and active, authorized members and does not express online presence.
+- During a gesture or while the viewer reads history, pending feed movement
+  waits for the stable live edge. Local replies can provisionally move the
+  root while their durable outbox write awaits the server chronology.
+  Shared read projections stay memory-only.
+
 ## Historical mock defaults
 
 These defaults describe the original lab. The direct-share decision above

@@ -77,6 +77,9 @@ struct ScopeFeedView: View {
     /// or fired anywhere re-renders the affected row — and nothing else.
     @ObservedObject var reminderStore: ReminderStore
 
+    @Environment(\.activityCenterStore) private var activityCenter
+    @State private var heldUnreadCounts: [UUID: Int]?
+    @State private var scrolling = false
     @State private var scrollToLiveEdgeSignal = 0
     /// Whether the user is more than one screen back from the live edge — the
     /// only thing this view ever needed from the scroll distance. Deliberately
@@ -94,6 +97,7 @@ struct ScopeFeedView: View {
 
     var body: some View {
         let entries = displayEntries
+        let unreadCounts = store.usesActivityOrder ? heldUnreadCounts ?? activityCenter?.unreadReplyCounts ?? [:] : [:]
         Group {
             if entries.isEmpty {
                 if store.initialLoadFailed {
@@ -117,6 +121,7 @@ struct ScopeFeedView: View {
                     bottomClearance: bottomClearance,
                     onLiveEdgeChange: { live in
                         if live {
+                            if !scrolling { heldUnreadCounts = nil }
                             var transaction = Transaction()
                             transaction.disablesAnimations = true
                             withTransaction(transaction) { store.didReachLiveEdge() }
@@ -125,6 +130,17 @@ struct ScopeFeedView: View {
                         }
                     },
                     historyDistance: containerHeight,
+                    onScrollActivity: { moving in
+                        if store.usesActivityOrder {
+                            scrolling = moving
+                            if moving {
+                                heldUnreadCounts = heldUnreadCounts ?? activityCenter?.unreadReplyCounts
+                            } else if store.isAtLiveEdge {
+                                heldUnreadCounts = nil
+                            }
+                            store.setFeedManipulating(moving)
+                        }
+                    },
                     onBeyondOneScreen: { isBeyondOneScreen = $0 },
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
@@ -151,7 +167,8 @@ struct ScopeFeedView: View {
                         // collection scopes already are that context.
                         showsCollectionProvenance: store.scope == .all,
                         onCollectionTapped: store.scope == .all
-                            ? entry.collection_id.flatMap(collectionDestination) : nil
+                            ? entry.collection_id.flatMap(collectionDestination) : nil,
+                        unreadMeaningfulActivity: unreadCounts[entry.id] ?? 0
                     )
                     .overlay {
                         if isExpanded && tracksExpandedVisibility {
@@ -174,6 +191,7 @@ struct ScopeFeedView: View {
                 }
             }
         }
+        .onDisappear { heldUnreadCounts = nil }
         .overlay(alignment: .top) { fab }
         .overlay(alignment: .bottom) {
             if store.olderLoadFailed {

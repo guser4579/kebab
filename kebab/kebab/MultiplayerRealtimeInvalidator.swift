@@ -9,6 +9,8 @@ struct MultiplayerRealtimeInvalidator {
         case checklist(UUID)
         case reaction(UUID)
         case accessChanged(UUID)
+        case roster
+        case replyReceipt
         case general(UUID?)
     }
 
@@ -58,6 +60,14 @@ struct MultiplayerRealtimeInvalidator {
                 }
                 if let target, event.record["reaction_only"]?.boolValue == true {
                     onInvalidation(.reaction(target))
+                    continue
+                }
+                if event.record["roster_only"]?.boolValue == true {
+                    onInvalidation(.roster)
+                    continue
+                }
+                if event.record["reply_receipt_only"]?.boolValue == true {
+                    onInvalidation(.replyReceipt)
                     continue
                 }
                 let subject = kind == "content_changed" ? target : nil

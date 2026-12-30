@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { call, createEntry, login } from "./multiplayer_live_test.mjs";
+
+export async function runSharedFeedActivity130({ request, signIn, onStage = () => {} }) {
+  const suffix = randomUUID();
+  const [owner, member, third, outsider] = await Promise.all(
+    ["owner", "member", "third", "outsider"].map(role => signIn(`${role}-130-${suffix}@kebab.example`))
+  );
+  const rpc = (user, name, body = {}, status) =>
+    request(`/rest/v1/rpc/${name}`, { jwt: user?.jwt, method: "POST", body, status });
+  const feed = user => rpc(user, "multiplayer_feed_page_130");
+  const receipts = user => rpc(user, "multiplayer_activity_reply_receipts_130");
+  const inbox = user => rpc(user, "multiplayer_activity_page_127");
+  const bell = user => rpc(user, "multiplayer_activity_has_unread_127");
+  const older = await createEntry(request, owner, "Personal before the share");
+  const shared = await createEntry(request, owner, "Canonical shared root");
+  const newer = await createEntry(request, owner, "Personal after the share");
+  const target = { p_entry_id: shared };
+  const share = user => rpc(owner, "multiplayer_share_with_email", {
+    ...target, p_email: user.email, p_opaque_token: randomBytes(32).toString("base64url"), p_mutation_id: randomUUID()
+  });
+  const { context_id } = await share(member);
+  await share(third);
+  const roster = user => rpc(user, "multiplayer_entry_people_130", target);
+  const filterIDs = page => page.map(r => r.id).filter(id => [newer, shared, older].includes(id));
+  const args = (parent, content) => ({
+    p_context_id: context_id, p_parent_id: parent, p_entry_id: randomUUID(), p_mutation_id: randomUUID(), p_content: content
+  });
+  const write = (user, reply) => rpc(user, "multiplayer_append_reply", reply);
+  const unread = async user => (await receipts(user)).filter(r => r.root_id === shared);
+  const touch = (user, ids) => rpc(user, "multiplayer_set_activity_state_127", {
+    p_notification_ids: ids, p_action: "read", p_mutation_id: randomUUID()
+  });
+
+  onStage("roster authorization, initial creation order, exact keyset");
+  assert.deepEqual(await roster(outsider), null);
+  const people = await roster(member);
+  assert.equal(people[0].person_id, owner.id);
+  assert.deepEqual(new Set(people.map(p => p.person_id)), new Set([owner.id, member.id, third.id]));
+  assert.deepEqual(filterIDs(await feed(owner)), [newer, shared, older]);
+  assert.deepEqual(await unread(owner), []);
+  const fetchOlder = (user, row) => rpc(user, "multiplayer_feed_page_130", {
+    p_limit: 50, p_before_order_at: row.feed_order_at, p_before_id: row.id
+  });
+  const preActivity = (await feed(owner)).find(row => row.id === newer);
+  assert(filterIDs(await fetchOlder(owner, preActivity)).includes(shared));
+
+  onStage("canonical movement, immutable replay, no duplicates, precise receipts and read stability");
+  const first = args(shared, "A meaningful collaborator reply");
+  await write(member, first);
+  await write(member, first);
+  const firstMove = (await feed(owner)).find(row => row.id === shared);
+  const firstReceipt = (await unread(owner))[0];
+  assert.equal(firstReceipt.entry_id, first.p_entry_id);
+  assert.deepEqual(await unread(member), []);
+  assert.deepEqual(filterIDs(await feed(owner)), [shared, newer, older]);
+  assert(!filterIDs(await fetchOlder(owner, preActivity)).includes(shared));
+  const nested = args(first.p_entry_id, "A meaningful nested reply");
+  await write(third, nested);
+  const laterPage = await feed(owner);
+  const moved = laterPage.find(row => row.id === shared);
+  assert.deepEqual(filterIDs(laterPage), [shared, newer, older]);
+  assert.equal(moved.created_at, firstMove.created_at);
+  assert(moved.feed_order_at > firstMove.feed_order_at);
+  assert.equal((await unread(owner)).length, 2);
+  assert.deepEqual(new Set((await inbox(owner)).filter(row => row.kind === "reply_added").map(row => row.id)),
+    new Set((await unread(owner)).map(row => row.notification_id)));
+  assert.equal(await bell(owner), true);
+  await touch(owner, [firstReceipt.notification_id]);
+  await touch(owner, [firstReceipt.notification_id]);
+  assert.equal((await inbox(owner)).find(row => row.id === firstReceipt.notification_id).entry_id, first.p_entry_id);
+  assert((await inbox(owner)).find(row => row.id === firstReceipt.notification_id).read_at);
+  const [remaining] = await unread(owner);
+  assert.equal(remaining.entry_id, nested.p_entry_id);
+  await touch(owner, [remaining.notification_id]);
+  assert.equal(await bell(owner), false);
+  assert.deepEqual(await unread(owner), []);
+  assert.equal((await feed(owner)).find(row => row.id === shared).feed_order_at, moved.feed_order_at);
+
+  onStage("reaction independence and explicit viewer resurface");
+  const newest = await createEntry(request, owner, "Chronological checkpoint");
+  await rpc(owner, "set_entry_reaction_127", {
+    ...target, p_emoji: "💡", p_active: true, p_mutation_id: randomUUID()
+  });
+  assert.equal((await feed(owner))[0].id, newest);
+  assert.equal((await feed(owner)).find(row => row.id === shared).feed_order_at, moved.feed_order_at);
+  await rpc(owner, "multiplayer_resurface_102", { ...target, p_mutation_id: randomUUID() });
+  assert.equal((await feed(owner))[0].id, shared);
+  assert.equal((await feed(owner)).filter(row => row.id === shared).length, 1);
+  assert.deepEqual(await unread(owner), []);
+  assert.equal(await bell(owner), false);
+  const ownReply = args(shared, "My own meaningful reply");
+  await write(owner, ownReply);
+  assert.deepEqual(await unread(owner), []);
+  assert((await unread(member)).some(row => row.entry_id === ownReply.p_entry_id));
+
+  onStage("hide, deletion, revocation and outsider isolation");
+  await rpc(owner, "multiplayer_set_hidden", { p_context_id: context_id, p_hidden: true, p_mutation_id: randomUUID() });
+  assert.deepEqual(await roster(owner), null);
+  assert.deepEqual(await unread(owner), []);
+  assert(!(await feed(owner)).some(row => row.id === shared));
+  assert(!(await inbox(owner)).some(row => row.kind === "reply_added" && row.root_id === shared));
+  await rpc(owner, "multiplayer_set_hidden", { p_context_id: context_id, p_hidden: false, p_mutation_id: randomUUID() });
+  await rpc(owner, "multiplayer_revoke_member", {
+    p_context_id: context_id, p_user_id: member.id, p_mutation_id: randomUUID()
+  });
+  assert.deepEqual(await roster(member), null);
+  assert.deepEqual(await unread(member), []);
+  assert(!(await feed(member)).some(row => row.id === shared));
+  assert(!(await inbox(member)).some(row => row.root_id === shared));
+  assert(!(await roster(owner)).some(person => person.person_id === member.id));
+  assert.deepEqual(await feed(outsider), []);
+  assert.deepEqual(await unread(outsider), []);
+  await write(third, args(shared, "Activity after revocation"));
+  assert.deepEqual(await unread(member), []);
+  const revision = (await feed(owner)).find(row => row.id === shared).revision;
+  await rpc(owner, "multiplayer_delete_entry", {
+    ...target, p_expected_revision: revision, p_mutation_id: randomUUID()
+  });
+  assert.deepEqual(await roster(owner), null);
+  assert.deepEqual(await unread(owner), []);
+  assert(!(await inbox(owner)).some(row => row.kind === "reply_added" && row.root_id === shared));
+  console.log("Build 130 chronological feed, receipt and roster contracts passed.");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await runSharedFeedActivity130({ request: call, signIn: login, onStage: console.log });
+}

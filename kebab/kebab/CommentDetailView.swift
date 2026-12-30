@@ -7,6 +7,7 @@ import Combine
 import SwiftUI
 
 struct CommentDetailView: View {
+    @Environment(\.activityOpenedThread) private var activityOpenedThread
     @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
     let comment: Entry
@@ -163,7 +164,12 @@ struct CommentDetailView: View {
     var body: some View {
         GeometryReader { geometry in
             VStack(spacing: 0) {
-                DetailHeaderBar(title: "Comment", onBack: { dismiss() })
+                if let root = contextRoot, root.share_context_id != nil, !root.isTombstone,
+                   let repository = feedViewModel.multiplayer {
+                    SharedEntryDetailHeader(entry: root, repository: repository, onBack: { dismiss() })
+                } else {
+                    DetailHeaderBar(title: "Comment", onBack: { dismiss() })
+                }
 
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -207,6 +213,8 @@ struct CommentDetailView: View {
                         }
                         .coordinateSpace(name: threadContentSpace)
                     }
+                    .environment(\.replyActivityExposureEnabled, !activityOpenedThread && scenePhase == .active &&
+                                 partialSheets?.isPresented != true && !isReplyEditorOpen && fullScreenEditEntry == nil)
                     .scrollDismissesKeyboard(.interactively)
                     .frame(maxWidth: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {

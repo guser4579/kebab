@@ -74,6 +74,7 @@ private struct EntryActionsHost: ViewModifier {
     let onEntryMoved: (() -> Void)?
 
     @Environment(\.partialSheets) private var partialSheets
+    @Environment(\.discardReplyActivity) private var discardReplyActivity
     @Environment(\.accessibilityReduceMotion) private var reduceEditorMotion
     @EnvironmentObject private var scopeCoordinator: FeedScopeCoordinator
     @EnvironmentObject private var noticeCenter: TransientNoticeCenter
@@ -196,6 +197,7 @@ private struct EntryActionsHost: ViewModifier {
                 else { try await repository.hide(contextID) }
                 _ = searchCorpusStore.invalidateSharedThread(entry.id)
                 scopeCoordinator.removeEverywhere(id: entry.id)
+                discardReplyActivity?(entry.id)
             } catch {
                 noticeCenter.show("Couldn’t update sharing")
             }
