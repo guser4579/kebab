@@ -97,9 +97,19 @@ Build **1.0 (131)** was archived and exported from
 `f07cf29480a3fdfd224327e797c1715104815fd9` using Apple Distribution team
 `CPAS7LJ7Q5`. The archive and IPA passed strict signature verification.
 The IPA uses hosted multiplayer and excludes the debug auth bootstrap.
-TestFlight distribution was outside this follow-up.
 
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/Kebab-1.0-131.xcarchive) ·
 [Exported IPA](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/export/kebab.ipa) ·
 [Verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/ipa-verification.json) ·
 [Checksum](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/ipa-sha256.txt).
+
+## TestFlight
+
+Apple accepted the existing signed icon revision at **2:02:07 p.m. ET**
+on December 30, 2026. The external group was added through TestFlight Beta
+App Review with automatic tester notification enabled. Each group's Builds
+page showed **1.0 (131)** as **Testing** at **2:06 p.m. ET**.
+
+[Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+[External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+[Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/upload.log).

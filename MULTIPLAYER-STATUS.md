@@ -36,9 +36,15 @@ The signed source for 1.0 (131) is
   [Debug results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Debug.xcresult) ·
   [Release results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Release.xcresult) ·
   [Hosted contract](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/hosted-contract.log).
-- The Apple Distribution archive and IPA exported and passed strict signature
-  verification under team `CPAS7LJ7Q5`. TestFlight distribution was outside
-  the scope of this follow-up.
+- The Apple Distribution archive and IPA passed strict signature verification
+  under team `CPAS7LJ7Q5`. Apple accepted the signed icon revision at
+  **2:02:07 p.m. ET** on December 30, 2026. App Store Connect independently
+  listed **1.0 (131)** as **Testing** in `kebab-beta` and `kebab-beta-ext`
+  at **2:06 p.m. ET**. The external group was added through TestFlight
+  Beta App Review with automatic tester notification enabled.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/upload.log) ·
   [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/Kebab-1.0-131.xcarchive) ·
   [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/ipa-verification.json) ·
   [Implementation and visual audit](SHARED-ACTIVITY-131-AUDIT.md).
