@@ -11,9 +11,9 @@
   at rest, expires in seven days, and routes to the entry after sign-in.
 - The normal feed, thread, composer, and Activity Center are the product
   surfaces. The former mock launch path and participant switcher are retired.
-- V1 shares text and typed Kebab references. Existing attachments stay private
-  until server-bounded storage delivery is validated. Shared feed/thread rows
-  are memory-only and shared content is excluded from the offline search index.
+- Shared feed/thread rows stay memory-only and out of the offline search
+  index. Attachment access follows the deployed server's media delivery
+  rules. The initial text-only slice is recorded under historical staging.
 - The share glyph occupies the existing action row beside resurface. Flame UI
   is hidden while the underlying counts and backend methods are retained.
 
@@ -79,7 +79,10 @@ supersedes its manual acceptance and mock-only behavior.
 - Approved domain, web authentication, deferred install continuation, and authenticated web reading.
 - Immediate revocation mechanism for already-issued attachment URLs.
 
-## Staging readiness
+## Historical staging readiness
+
+These notes record the initial rollout gates. Later Build entries and the
+[deployment record](MULTIPLAYER-STATUS.md) describe the deployed behavior.
 
 - The Swift client now calls the migration’s actual RPCs and has been validated
   against disposable local services. Approved staging still needs schema
@@ -149,3 +152,21 @@ supersedes its manual acceptance and mock-only behavior.
   See the [component inventory](INFRASTRUCTURE-AUDIT.md) and
   [migration plan](INFRASTRUCTURE-PLAN.md) for the contract and remaining
   approval decisions.
+
+## Repository guidance and evidence
+
+- [Repository instructions](AGENTS.md) lead to the
+  [engineering guide](KEBAB-ENGINEERING-GUIDE.md) and
+  [verification runbook](kebab/verification/README.md). Current approved
+  decisions govern intent. Current code and release evidence establish
+  observed behavior. Label older rollout notes and reconcile disagreements
+  through the owner before changing product or access semantics.
+- Persisted Activity projections and freshly authorized previews have
+  different lifecycles. Eligible reaction activity reaches the exact
+  content author in app. Reminder occurrence activity stays private to
+  its owner. These rules follow the later
+  [reaction and reminder rollout](REACTIONS-ACTIVITY-AUDIT.md).
+- Shared Back evidence pairs a visual capture with XCTest's label,
+  hit geometry and route assertions. Maintain signed source, simulator
+  evidence, owner-reported device checks and group availability as distinct
+  release evidence. Workflow-only work uses the existing signed source.

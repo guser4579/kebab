@@ -81,9 +81,11 @@ distributed TestFlight build.
 [Signing verification](/Users/seanforquer/Documents/Codex/Kebab-Infrastructure-133-Evidence/Delivery/ipa-verification.json) ·
 [SHA-256](/Users/seanforquer/Documents/Codex/Kebab-Infrastructure-133-Evidence/Delivery/ipa-sha256.txt).
 
-- Spoken VoiceOver traversal, haptic feel, and physical-device layout remain
-  unverified for Build 133. Simulator assertions cover accessibility metadata
-  and the presentation regression covers the entrance trigger.
+- Sean subsequently confirmed completion of physical-device verification for
+  Build 133. This archive record's simulator assertions cover accessibility
+  metadata and the entrance trigger. The device report did not itemize
+  spoken VoiceOver traversal. See the
+  [autonomy pilot verification](AUTONOMY-PILOT-VERIFICATION.md).
 - The intermittent scroll-to-top new-entry count remains tracked for the
   separate bug audit. Count semantics, touch geometry, stale-state policy,
   and Markdown round-trip boundaries are listed in the migration plan.

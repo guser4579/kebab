@@ -13,7 +13,9 @@ threaded collaboration, per-user hide and leave, and deletion tombstones.
 
 The signed source for the local 1.0 (133) candidate is
 `1fa899471d70bdacca6c23e07c23a70dad7ec900` on
-`codex/infrastructure-133`. Build 132 remains the distributed TestFlight build.
+`codex/infrastructure-133`. Sean confirmed Build 133 physical-device
+verification complete. Build 132 remains the recorded TestFlight build in
+both groups.
 
 - Shared tokens, Back controls, protected sheet lookup states, motion roles
   and exact reply receipt logic carry forward the Build 132 presentation and
@@ -28,6 +30,11 @@ The signed source for the local 1.0 (133) candidate is
 - Apple Distribution signing and local IPA validation passed.
   [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Infrastructure-133-Evidence/Delivery/Kebab-1.0-133.xcarchive) ·
   [Export validation](/Users/seanforquer/Documents/Codex/Kebab-Infrastructure-133-Evidence/Delivery/ipa-verification.json).
+- `codex/autonomy-foundation` adds the engineering guide, repeatable native
+  evidence collection and Back regression coverage. It leaves the runtime
+  and signed source intact. The pilot reran **343 Debug tests**, **342
+  Release tests** and **10 native scenarios**, plus local authorization and
+  hosted Realtime contracts. [Autonomy verification](AUTONOMY-PILOT-VERIFICATION.md).
 
 ## Client 132
 
