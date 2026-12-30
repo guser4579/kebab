@@ -9,6 +9,70 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 128
+
+Build 128 hardens Activity Center recovery, reminder receipts, reaction
+spacing, and the contextual sheet entrance haptic. The signed source is
+`9a0392ffffe4e7ae89700b5001f32b025a4c5b4f` on `codex/activity-polish-128`.
+
+- Native Build 127 reproduced the missing rows during an interrupted first
+  load. Build 128 reached Retry and rendered both rows after one tap under
+  the same scenario. The store coalesces requests, bounds individual page
+  requests to 12 seconds, retains valid snapshots, and rejects stale
+  account and access responses. The scroll viewport stays sized while the
+  first page loads.
+  [Before recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-Before-ColdForeground.mp4) ·
+  [After recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-Large-Scroll.mp4) ·
+  [Recovered inbox](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/after-reproduced-and-retried.png).
+- The hosted cutoff is December 30, 2026, at **8:48:22 a.m. ET**
+  (`2026-12-30T13:48:22Z`). Only due times after the cutoff qualify.
+  The hosted migration is `20261230150521`, applying
+  `20270101000000_reminder_activity_cutover_128.sql`. Older stored
+  schedules and receipts were retained. Newly scheduled iOS notifications
+  identify the same private receipt as Activity Center. Notes lead when
+  present, with the entry preview as context. Older delivered notifications
+  contain only the entry ID and cannot identify an exact receipt.
+  [Audit](/Users/seanforquer/Documents/Codex/Kebab-Activity-128/ACTIVITY-128-AUDIT.md) ·
+  [Hosted migration](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/hosted-migration.json) ·
+  [Hosted inventory](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/hosted-inventory-final.json).
+- The hosted reminder contract, Build 127 reaction contract, Build 125
+  Activity Center contract, and multiplayer regression passed. Coverage
+  included idempotency, access loss, Realtime isolation, account retirement,
+  reversible inbox actions, and private media. The runs verified cleanup
+  for all 13 temporary accounts.
+  [Reminder contract](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/hosted-128.log) ·
+  [Reactions](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/hosted-127-regression.log) ·
+  [Activity](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/hosted-activity-125-regression.log) ·
+  [Multiplayer](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/hosted-multiplayer-regression.log).
+- Debug passed **327** tests and Release passed **326** tests, each across
+  30 suites. Native iPhone 17 Pro Max and iPhone SE verification covered
+  timed-out and malformed requests, a confirmed empty inbox, offline
+  relaunch, note-first and no-note reminders, entry photos, multiline
+  comment reactions, Dark Mode, Accessibility Large, and Reduce Motion.
+  The exact-comment Activity push and Back restored the tested row
+  position. Native controls exposed 44-point reaction targets and the established
+  Add reaction accessibility label. The supplied `emoji.svg` was imported
+  byte for byte. Simulator tests checked a single soft impact at 0.80 on
+  sheet entry. Physical haptic feel, spoken VoiceOver, and an iOS
+  Notification Center tap on hardware await device verification.
+  [Debug](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Debug-Scroll.xcresult) ·
+  [Release](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Release-Scroll.xcresult) ·
+  [Native large iPhone](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-Large-Scroll.xcresult) ·
+  [Native Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-SE-Dark-Scroll.xcresult) ·
+  [Native empty](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-SE-Empty.xcresult) ·
+  [Exact comment and Back](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-Exact-Comment-Back.xcresult) ·
+  [Native Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Activity-Reduce-Motion-Viewport.xcresult).
+- The signed Release archive and exported Apple Distribution IPA passed
+  strict signature, hosted multiplayer, team, and external TestFlight
+  eligibility validation.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/Kebab-1.0-128.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/ipa-sha256.txt).
+- Apple accepted 1.0 (128) at 10:27:24 a.m. ET on December 30, 2026.
+  App Store Connect confirmed the build was processing. Group verification
+  continues after processing.
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/upload.log).
+
 ## Client 127
 
 Build 127 adds emoji reactions to entries and comments, and brings due private
