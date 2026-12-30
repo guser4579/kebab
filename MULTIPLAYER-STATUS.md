@@ -9,6 +9,64 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 122
+
+Build 122 corrects the Show Less presentation from Build 121. The expanded
+feed previously applied bottom padding outside a clipped scroll view, which
+ended the viewport above the floating controls. That clearance now scrolls
+after the last row. The feed viewport extends through the bottom safe area
+to the display edge, and the composer continues to avoid the keyboard in
+its own layer.
+
+- Show Less sits 12 points above the existing composer. It fades out when
+  the expanded row leaves the viewport and reappears when 12 points of the
+  row are visible again. The small return threshold prevents edge flicker.
+  Navigation hides the pill and measures the same expanded row when the
+  feed comes back onscreen. Tapping Show Less collapses its row. When
+  several rows are expanded, the pill targets the most recently expanded
+  visible row.
+- Native recordings show text and separators moving behind and around the
+  two controls, through the gap, and below the composer on iPhone 17.
+  At rest and while expanded, the viewport bottom measured 874 pt on iPhone
+  17 and 667 pt on iPhone SE, matching the bottom of each display.
+  The final collection row and its comment action were reachable above
+  both controls. The keyboard scenario kept the full-height feed viewport.
+  [iPhone 17 light recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/iPhone17-Light-Scrolling.mp4) ·
+  [iPhone SE dark recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/iPhoneSE-Dark-Scrolling.mp4) ·
+  [Light frames](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/Light-Review.png) ·
+  [Dark frames](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/Dark-Review.png) ·
+  [Last entry and keyboard](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/Last-Entry-Verified-Frames).
+- Debug passed 312 tests and Release passed 311 tests across 26 suites
+  each. Eight native checks passed across light mode, dark mode, Reduce
+  Motion, Accessibility Large, both quick-top scenarios, the last entry
+  with the keyboard, and the compact composer’s paste and Send behavior.
+  The light scenario verified that the pill stays past the former timer,
+  hides on leaving, returns on scrolling or navigating back, and collapses
+  only on activation. The last-row check uses the fixture’s loopback
+  `--extended-activity --client-122` option.
+  [Debug results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Debug-Final.xcresult) ·
+  [Release results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Release-Final.xcresult) ·
+  [Light native results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/Acceptance-Light.xcresult) ·
+  [Dark native results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/Acceptance-Dark.xcresult) ·
+  [Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Visual/Reduce-Motion.xcresult) ·
+  [Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Accessibility-Large.xcresult) ·
+  [Quick top](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Quick-Top-Final.xcresult) ·
+  [Composer regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Composer-Regression.xcresult) ·
+  [Last-entry native results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Last-Entry-Geometry.xcresult).
+- Signed source `963abe448c9637910f4bf915a8f496692fe866ef` on
+  `codex/polish-122`. The Release package was validated for version
+  `1.0 (122)`, bundle `com.sean.kebab`, team `CPAS7LJ7Q5`, and internal
+  and external TestFlight eligibility. This was a client-only correction.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/Kebab-1.0-122.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/ipa-sha256.txt).
+- Apple accepted the upload on December 29, 2026 at 7:00:57 p.m. ET and
+  began processing. App Store Connect requires fresh Apple authentication
+  to verify `kebab-beta` and assign and verify `kebab-beta-ext`.
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-122-Evidence.olcyeh/upload.log) ·
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
+
 ## Client 121
 
 Client-only follow-up to Build 120 source

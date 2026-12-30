@@ -36,6 +36,7 @@ const offers = Object.fromEntries(await Promise.all([
   create("expiry", "Expired invitation fixture")
 ]));
 const extendedActivity = process.argv.includes("--extended-activity");
+const client122 = process.argv.includes("--client-122");
 const collectionFixtureID = randomUUID();
 if (extendedActivity) {
   // Real inbox rows let the native test scroll before pushing and popping.
@@ -44,6 +45,18 @@ if (extendedActivity) {
     input: "insert into public.collections(id, name, created_by) values (:'id'::uuid, 'Sheet fixture', :'owner'::uuid);",
     stdio: ["pipe", "ignore", "ignore"]
   });
+  if (client122) {
+    const body = ["End of feed clearance fixture", ...Array.from({ length: 20 }, (_, index) =>
+      `Line ${index + 1} remains readable here.`)].join("\n");
+    const entry = await createEntry(call, author, body);
+    execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
+      "-U", "postgres", "-d", "postgres", "-v", `owner=${author.id}`, "-v", `id=${collectionFixtureID}`,
+      "-v", `entry=${entry}`], {
+      input: `insert into public.collection_members(collection_id, user_id) values (:'id'::uuid, :'owner'::uuid);
+        insert into public.collection_entries(collection_id, entry_id) values (:'id'::uuid, :'entry'::uuid);`,
+      stdio: ["pipe", "ignore", "ignore"]
+    });
+  }
   for (let index = 0; index < 28; index++) {
     const root = await createEntry(call, author, `Activity navigation fixture ${index}`);
     await call("/rest/v1/rpc/multiplayer_share_with_email", {
@@ -185,7 +198,7 @@ const server = createServer(async (req, res) => {
       const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
       const rows = viewer.id === author.id ? [{
         id: collectionFixtureID, name: "Sheet fixture", parent_id: null,
-        item_count: 0, updated_at: new Date().toISOString()
+        item_count: client122 ? 1 : 0, updated_at: new Date().toISOString()
       }] : [];
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify(rows));
