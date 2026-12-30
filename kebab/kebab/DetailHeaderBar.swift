@@ -200,8 +200,10 @@ struct SharedEntryDetailHeader: View {
     private func avatarStack(_ people: [EntryIdentity.Person], visible: Int) -> some View {
         let remaining = people.count - visible
         return HStack(spacing: -avatarOverlap) {
-            ForEach(Array(people.prefix(visible).enumerated()), id: \.offset) { _, person in
-                IdentityAvatar(person: person, diameter: avatarDiameter)
+            ForEach(Array(people.prefix(visible).enumerated()), id: \.offset) { index, person in
+                let overlapsNext = index + 1 < visible || remaining > 0
+                IdentityAvatar(person: person, diameter: avatarDiameter,
+                               initialsOffset: overlapsNext ? -avatarOverlap / 2 : 0)
                     .overlay { Circle().strokeBorder(Style.Color.background, lineWidth: 1) }
             }
             if remaining > 0 {

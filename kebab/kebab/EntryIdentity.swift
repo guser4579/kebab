@@ -307,6 +307,7 @@ struct EntryReminderMetadata: View {
 struct IdentityAvatar: View {
     let person: EntryIdentity.Person?
     let diameter: CGFloat
+    var initialsOffset: CGFloat = 0
     @Environment(\.supabase) private var client
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.profileAvatars) private var registry
@@ -335,6 +336,7 @@ struct IdentityAvatar: View {
                     .padding(.horizontal, min(5, diameter * 0.12))
                     .foregroundStyle(Style.Color.secondary)
                     .lineLimit(1)
+                    .offset(x: initialsOffset)
             }
         }
         .frame(width: diameter, height: diameter)
