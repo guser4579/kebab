@@ -1231,6 +1231,13 @@ final class NativeProbeTests: XCTestCase {
         capture("130-feed-read-synchronized-to-activity")
     }
 
+    func testSharedActivity130HorizontalHeaderLight() throws {
+        try launch(as: "avery", gateway: 55582, fixture: "shared-130", appearance: "light")
+        let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
+        scrollToBody(root, scrollWhileOffscreen: true)
+        try verifySharedHeader(root: root, count: 5, captureName: "130-horizontal-large-light")
+    }
+
     func testSharedActivity130DarkAccessibilityHeader() throws {
         try verifySharedHeader130OnDarkDevice(person: "blake", evidence: "130-SE-dark-accessibility")
     }
