@@ -1275,6 +1275,8 @@ final class NativeProbeTests: XCTestCase {
         let prior = exact.frame
         tap(exact)
         XCTAssertTrue(app.staticTexts["Casey’s exact nested reply"].waitForExistence(timeout: 12))
+        assertLeadingBackButton()
+        capture("autonomy-back-light-detail")
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.007, dy: 0.47))
         let destination = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.47))
         edge.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -1555,6 +1557,21 @@ final class NativeProbeTests: XCTestCase {
         scrollToBody(blake, scrollWhileOffscreen: true)
         capture("132-dark-accessibility-multiline-preview")
         XCTAssertEqual(try sharedActivityReceipts(fixture: .groupedPreviews, viewer: "devon").count, 2)
+        assertLeadingBackButton()
+        capture("autonomy-back-dark-accessibility")
+        tap(app.buttons["Back"])
+        XCTAssertTrue(app.buttons["notifications-bell"].waitForExistence(timeout: 10))
+    }
+
+    private func assertLeadingBackButton(file: StaticString = #filePath, line: UInt = #line) {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "Back"))
+        let back = matches.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 6), file: file, line: line)
+        XCTAssertEqual(matches.count, 1, file: file, line: line)
+        XCTAssertTrue(back.isEnabled && back.isHittable, file: file, line: line)
+        XCTAssertEqual(back.frame.width, 24, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(back.frame.height, 44, accuracy: 1, file: file, line: line)
+        XCTAssertLessThan(back.frame.midX, app.frame.width / 4, file: file, line: line)
     }
 
     func testActivityPreviews132ReduceMotion() throws {
