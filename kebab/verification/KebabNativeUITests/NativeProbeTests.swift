@@ -1232,17 +1232,17 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSharedActivity130DarkAccessibilityHeader() throws {
-        try verifySharedHeader130OnDarkDevice(evidence: "130-SE-dark-accessibility")
+        try verifySharedHeader130OnDarkDevice(person: "blake", evidence: "130-SE-dark-accessibility")
     }
 
     func testSharedActivity130DarkReduceMotionHeader() throws {
         try withReduceMotion {
-            try verifySharedHeader130OnDarkDevice(evidence: "130-dark-reduce-motion")
+            try verifySharedHeader130OnDarkDevice(person: "avery", evidence: "130-dark-reduce-motion")
         }
     }
 
-    private func verifySharedHeader130OnDarkDevice(evidence: String) throws {
-        try launch(as: "avery", gateway: 55582, fixture: "shared-130", appearance: "dark")
+    private func verifySharedHeader130OnDarkDevice(person: String, evidence: String) throws {
+        try launch(as: person, gateway: 55582, fixture: "shared-130", appearance: "dark")
         let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
         scrollToBody(root, scrollWhileOffscreen: true)
         try verifySharedHeader(root: root, count: 5, captureName: evidence)

@@ -41,12 +41,13 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
 
     @State private var isAtLiveEdge = true
     private enum FeedAnchor: Hashable { case newest }
-    @State private var lastRequestedHistoryHeight: CGFloat?
+    @State private var isNearHistory = false
+    @State private var lastPrefetchedItemCount: Int?
 
     private struct Thresholds: Equatable {
         var live: Bool
         var beyondScreen: Bool
-        var historyHeight: CGFloat?
+        var nearHistory: Bool
     }
 
     var body: some View {
@@ -74,17 +75,18 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
                 let remaining = geometry.contentSize.height - (geometry.contentOffset.y + geometry.containerSize.height)
                 let nearHistory = remaining < geometry.containerSize.height * prefetchScreens
                 return Thresholds(live: distance <= liveEdgeTolerance, beyondScreen: distance > historyDistance,
-                                  historyHeight: nearHistory ? geometry.contentSize.height : nil)
+                                  nearHistory: nearHistory)
             } action: { old, new in
                 if old.live != new.live {
                     isAtLiveEdge = new.live
                     onLiveEdgeChange?(new.live)
                 }
                 if old.beyondScreen != new.beyondScreen { onBeyondOneScreen?(new.beyondScreen) }
-                if lastRequestedHistoryHeight != new.historyHeight {
-                    lastRequestedHistoryHeight = new.historyHeight
-                    if new.historyHeight != nil { onApproachHistoryEnd?() }
-                }
+                if isNearHistory != new.nearHistory { isNearHistory = new.nearHistory }
+                requestHistoryIfNeeded()
+            }
+            .onChange(of: items.count) { _, _ in
+                requestHistoryIfNeeded()
             }
             .onScrollPhaseChange { _, phase in
                 onScrollActivity?(phase != .idle)
@@ -102,4 +104,14 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
             }
         }
     }
+
+    private func requestHistoryIfNeeded() {
+        // A lazy stack can change its estimated height on each layout pass.
+        // Prefetch when the viewport approaches history or another page
+        // appears, without writing back every transient height estimate.
+        guard isNearHistory, lastPrefetchedItemCount != items.count else { return }
+        lastPrefetchedItemCount = items.count
+        onApproachHistoryEnd?()
+    }
+
 }
