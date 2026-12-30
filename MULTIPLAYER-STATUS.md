@@ -9,6 +9,28 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 135 candidate
+
+Version **1.0 (135)** signed from
+`b13edf233378b10151913b437dc45acb7fd06bad` on `codex/notification-delivery-135`.
+
+- Activity now uses actor/action/preview copy, with exact-target previews,
+  named reminders and join receipts projected from active membership.
+  Collaborative delivery has a staged 45-second grouping window and rechecks
+  current authorization before local alert presentation.
+- Debug passed **356** tests and Release passed **355**, each in **34**
+  suites. **Five** native scenarios passed. Hosted baseline authorization
+  and Realtime passed with **seven** synthetic accounts cleaned up across
+  both runs. The candidate migration was exercised on loopback.
+- The signed archive and exported IPA passed local signature and metadata
+  verification. Production schema and dispatcher activation, physical APNs
+  verification and TestFlight distribution remain pending. Build 134 is the
+  last verified build in both TestFlight groups.
+
+[Discovery](NOTIFICATION-DISCOVERY.md) ·
+[Verification and recordings](NOTIFICATION-DELIVERY-135-VERIFICATION.md) ·
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Delivery/Kebab-1.0-135.xcarchive).
+
 ## Client 134
 
 The signed source for 1.0 (134) is
