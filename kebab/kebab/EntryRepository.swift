@@ -42,6 +42,21 @@ final class EntryRepository {
         return entries.first
     }
 
+    /// Fetch only the exact authorized entries requested by the caller.
+    func fetchEntries(ids: [UUID]) async throws -> [Entry] {
+        var entries: [Entry] = []
+        for start in stride(from: 0, to: ids.count, by: 50) {
+            try Task.checkCancellation()
+            let batch = ids[start..<min(start + 50, ids.count)]
+            let rows: [Entry] = try await supabase.from(readTable)
+                .select(columns)
+                .in("id", values: batch.map(\.uuidString))
+                .execute().value
+            entries.append(contentsOf: rows)
+        }
+        return entries
+    }
+
     func fetchComments(rootId: UUID) async throws -> [Entry] {
         // Preserve the server's timestamp precision in the keyset cursor.
         struct Row: Decodable {

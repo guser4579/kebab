@@ -23,10 +23,14 @@ struct CommentRowView: View {
     var onMoreTapped: (() -> Void)?
     var onReplyTapped: (() -> Void)? = nil
     @Environment(\.activityCenterStore) private var activityCenter
+    @State private var unreadDotHoldEndsAt: ContinuousClock.Instant?
+
+    private var showsReplyActivity: Bool {
+        comment.share_context_id != nil && !comment.isTombstone && !comment.isContentHidden
+    }
 
     private var hasUnreadActivity: Bool {
-        guard let root = comment.root_id, comment.share_context_id != nil,
-              !comment.isTombstone, !comment.isContentHidden else { return false }
+        guard showsReplyActivity, let root = comment.root_id else { return false }
         return activityCenter?.unreadReplyIDs(root: root, target: comment.id).isEmpty == false
     }
 
@@ -54,7 +58,8 @@ struct CommentRowView: View {
                     }
                 }
 
-                EntryProfileRail(entry: comment, inThread: inHistory, unread: hasUnreadActivity) { insets in
+                EntryProfileRail(entry: comment, inThread: inHistory,
+                                 unread: showsReplyActivity && (hasUnreadActivity || unreadDotHoldEndsAt != nil)) { insets in
                     headerRow
 
                     Color.clear
@@ -87,7 +92,15 @@ struct CommentRowView: View {
                 .frame(height: 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ReplyActivityExposure(reply: comment))
+        .modifier(ReplyActivityExposure(reply: comment) {
+            unreadDotHoldEndsAt = ContinuousClock().now.advanced(by: ReplyActivityVisibility.dotPresentationDuration)
+        })
+        .task(id: unreadDotHoldEndsAt) {
+            guard let end = unreadDotHoldEndsAt else { return }
+            do { try await ContinuousClock().sleep(until: end) } catch { return }
+            guard !Task.isCancelled, unreadDotHoldEndsAt == end else { return }
+            unreadDotHoldEndsAt = nil
+        }
     }
 
     private var headerRow: some View {
@@ -176,6 +189,7 @@ extension EnvironmentValues {
 
 private struct ReplyActivityExposure: ViewModifier {
     let reply: Entry
+    let onExposure: () -> Void
     @Environment(\.replyActivityExposureEnabled) private var enabled
     @Environment(\.activityCenterStore) private var activity
     @Environment(\.focusedActivityReplyID) private var focusedActivityReplyID
@@ -196,6 +210,7 @@ private struct ReplyActivityExposure: ViewModifier {
                 .onDisappear { hasExposure = false }
                 .task(id: receipts) {
                     guard !receipts.isEmpty else { return }
+                    onExposure()
                     do { try await Task.sleep(for: ReplyActivityVisibility.acknowledgementDelay) } catch { return }
                     guard !Task.isCancelled, hasExposure else { return }
                     await acknowledge?(root, reply.id)
@@ -208,6 +223,7 @@ private struct ReplyActivityExposure: ViewModifier {
 
 nonisolated enum ReplyActivityVisibility {
     static let acknowledgementDelay: Duration = .milliseconds(450)
+    static let dotPresentationDuration = acknowledgementDelay * 2
 
     static func isMeaningful(row: CGRect, viewport: CGRect) -> Bool {
         let visible = row.intersection(viewport)

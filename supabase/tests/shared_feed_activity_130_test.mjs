@@ -29,6 +29,10 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
     p_context_id: context_id, p_parent_id: parent, p_entry_id: randomUUID(), p_mutation_id: randomUUID(), p_content: content
   });
   const write = (user, reply) => rpc(user, "multiplayer_append_reply", reply);
+  const exactReplies = (user, ids) => request(
+    `/rest/v1/multiplayer_entries_102?select=id,parent_id,root_id,content&id=in.(${ids.join(",")})`,
+    { jwt: user.jwt }
+  );
   const unread = async user => (await receipts(user)).filter(r => r.root_id === shared);
   const touch = (user, ids) => rpc(user, "multiplayer_set_activity_state_127", {
     p_notification_ids: ids, p_action: "read", p_mutation_id: randomUUID()
@@ -70,6 +74,17 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   assert.deepEqual(new Set((await inbox(owner)).filter(row => row.kind === "reply_added").map(row => row.id)),
     new Set((await unread(owner)).map(row => row.notification_id)));
   assert.equal(await bell(owner), true);
+  onStage("authorized exact reply previews and three independent receipts");
+  const targets = [first.p_entry_id, nested.p_entry_id];
+  const ownerReplies = new Map((await exactReplies(owner, targets)).map(row => [row.id, row]));
+  assert.equal(ownerReplies.get(first.p_entry_id).content, first.p_content);
+  assert.equal(ownerReplies.get(nested.p_entry_id).content, nested.p_content);
+  assert.equal(ownerReplies.get(nested.p_entry_id).parent_id, first.p_entry_id);
+  assert.equal(ownerReplies.get(nested.p_entry_id).root_id, shared);
+  assert.deepEqual(await exactReplies(outsider, targets), []);
+  const memberNested = (await unread(member)).find(row => row.entry_id === nested.p_entry_id);
+  assert(memberNested);
+  assert(!(await unread(third)).some(row => row.entry_id === nested.p_entry_id));
   const seeRead = await observeSignal?.({ recipient: owner, outsider, marker: "reply_receipt_only" });
   const thirdFirst = (await unread(third)).find(row => row.entry_id === first.p_entry_id);
   assert(thirdFirst && thirdFirst.notification_id !== firstReceipt.notification_id);
@@ -86,6 +101,7 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   await touch(owner, [remaining.notification_id]);
   assert.equal(await bell(owner), false);
   assert.deepEqual(await unread(owner), []);
+  assert((await unread(member)).some(row => row.notification_id === memberNested.notification_id));
   assert.equal((await feed(owner)).find(row => row.id === shared).feed_order_at, moved.feed_order_at);
 
   onStage("reaction independence and explicit viewer resurface");
@@ -118,6 +134,7 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   });
   await seeRoster?.();
   assert.deepEqual(await roster(member), null);
+  assert.deepEqual(await exactReplies(member, [nested.p_entry_id]), []);
   assert.deepEqual(await unread(member), []);
   assert(!(await feed(member)).some(row => row.id === shared));
   assert(!(await inbox(member)).some(row => row.root_id === shared));

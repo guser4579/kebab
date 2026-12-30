@@ -235,6 +235,10 @@ struct MultiplayerActivityView: View {
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var decision: MultiplayerActivity?
     @State private var showsDecision = false
+    @State private var replyPreviewLabels: [UUID: String] = [:]
+    @State private var replyPreviewViewer: UUID?
+    @State private var replyPreviewRetry = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     private var groups: [ActivityGroup] {
         ActivityGroup.groups(activity.rows, scope: .inbox, at: .now,
@@ -246,7 +250,18 @@ struct MultiplayerActivityView: View {
             !accessRequests.isEmpty || !linkRequests.isEmpty || savedInvitation != nil
     }
 
+    private var replyPreviewRequest: ActivityReplyPreview.Request {
+        ActivityReplyPreview.Request(
+            viewer: scenePhase == .active ? repository.supabase.auth.currentSession?.user.id : nil,
+            targets: Set(groups.lazy.filter { expanded.contains($0.id) && $0.id.family == "replies" }
+                .flatMap(\.rows).compactMap(ActivityReplyPreview.Target.init)),
+            refresh: refreshRevision,
+            retry: replyPreviewRetry
+        )
+    }
+
     var body: some View {
+        let previewRequest = replyPreviewRequest
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             ScrollView {
@@ -267,7 +282,11 @@ struct MultiplayerActivityView: View {
                 // A first page has no previous row position to preserve.
                 if !hadContent && hasContent { scrollPosition.scrollTo(edge: .top) }
             }
-            .refreshable { await refresh(retrying: true) }
+            .refreshable {
+                replyPreviewLabels.removeAll()
+                replyPreviewRetry &+= 1
+                await refresh(retrying: true)
+            }
         }
         .ignoresSafeArea(edges: .top)
         .background(Style.Color.background.ignoresSafeArea())
@@ -278,6 +297,9 @@ struct MultiplayerActivityView: View {
             let followingSignal = refreshedRevision != nil && refreshedRevision != refreshRevision
             refreshedRevision = refreshRevision
             await refresh(followingSignal: followingSignal)
+        }
+        .task(id: previewRequest) {
+            await loadReplyPreviews(previewRequest)
         }
         .navigationDestination(isPresented: $showsDecision) {
             if let decision { decisionDestination(decision) }
@@ -423,7 +445,7 @@ struct MultiplayerActivityView: View {
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
                     }
-                    if !isReminder, let label = row.root_label {
+                    if !isReminder, let label = previewLabel(for: row, indented: indented) {
                         Text(label)
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
@@ -438,6 +460,31 @@ struct MultiplayerActivityView: View {
         .padding(.trailing, Style.Layout.entryContentPadding)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private func previewLabel(for row: MultiplayerActivity, indented: Bool) -> String? {
+        guard indented, row.kind == "reply_added" else { return row.root_label }
+        guard scenePhase == .active, replyPreviewViewer == repository.supabase.auth.currentSession?.user.id else {
+            return ActivityReplyPreview.unavailable
+        }
+        return replyPreviewLabels[row.id] ?? ActivityReplyPreview.unavailable
+    }
+
+    private func loadReplyPreviews(_ request: ActivityReplyPreview.Request) async {
+        guard !Task.isCancelled else { return }
+        if replyPreviewViewer != request.viewer {
+            replyPreviewLabels.removeAll()
+            replyPreviewViewer = request.viewer
+        }
+        let retained = Set(request.targets.map(\.notificationID))
+        replyPreviewLabels = replyPreviewLabels.filter { retained.contains($0.key) }
+        guard let viewer = request.viewer, !request.targets.isEmpty else { return }
+
+        let entries = EntryRepository(supabase: repository.supabase, multiplayerEnabled: true)
+        let ids = Set(request.targets.map(\.entryID)).sorted { $0.uuidString < $1.uuidString }
+        let replies = try? await entries.fetchEntries(ids: ids)
+        guard !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == viewer else { return }
+        replyPreviewLabels = ActivityReplyPreview.labels(for: request.targets, from: replies ?? [])
     }
 
     private func groupTitle(_ group: ActivityGroup) -> String {

@@ -4,8 +4,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
-const followUp = process.argv.includes("--follow-up");
-const port = followUp ? 55583 : 55582;
+const previews = process.argv.includes("--reply-previews");
+const followUp = previews || process.argv.includes("--follow-up");
+const port = previews ? 55584 : followUp ? 55583 : 55582;
+const build = previews ? 132 : followUp ? 131 : 130;
 const suffix = randomUUID();
 const names = [
   ["avery", "Avery Carter — Design Research and Collaboration"],
@@ -15,7 +17,7 @@ const names = [
   ["evan", "Evan Park"]
 ];
 const people = await Promise.all(names.map(async ([role, display_name]) => {
-  const user = await login(`${role}-shared-${followUp ? 131 : 130}-${suffix}@kebab.example`);
+  const user = await login(`${role}-shared-${build}-${suffix}@kebab.example`);
   await call("/rest/v1/profiles?on_conflict=id", {
     jwt: user.jwt, method: "POST", body: { id: user.id, display_name }
   });
@@ -72,6 +74,9 @@ if (followUp) {
     p_opaque_token: token, p_mutation_id: randomUUID()
   });
 }
+const firstBody = previews ? "Blake’s exact first reply\n**Bring the draft on Tuesday.**" : "Blake’s exact first reply";
+const nestedBody = previews ? "Casey’s exact nested reply\nWe can review the figures together. " +
+  "Add one final paragraph for the launch follow-up. ".repeat(8) : "Casey’s exact nested reply";
 const replyIDs = new Map();
 let online = true;
 let offlineFixtureSeeded = false;
@@ -91,11 +96,11 @@ const server = createServer(async (req, res) => {
   if (pathname.startsWith("/__test/")) {
     try {
       if (pathname.endsWith("/first")) {
-        await addReply(blake, "first", "Blake’s exact first reply");
+        await addReply(blake, "first", firstBody);
       } else if (pathname.endsWith("/second")) {
-        await addReply(casey, "second", "Casey’s exact nested reply", replyIDs.get("first"));
+        await addReply(casey, "second", nestedBody, replyIDs.get("first"));
       } else if (pathname.endsWith("/during-drag")) {
-        setTimeout(() => addReply(blake, "first", "Blake’s exact first reply").catch(err => console.error(err.message)), 750);
+        setTimeout(() => addReply(blake, "first", firstBody).catch(err => console.error(err.message)), 750);
       } else if (pathname.endsWith("/revoke")) {
         await rpc(avery, "revoke_member", { p_context_id: context_id, p_user_id: evan.id, p_mutation_id: randomUUID() });
       } else if (pathname.endsWith("/offline-setup")) {
@@ -111,7 +116,8 @@ const server = createServer(async (req, res) => {
         online = true;
       } else if (pathname.endsWith("/receipts")) {
         const viewer = (new URL(req.url, `http://127.0.0.1:${port}`)).searchParams.get("viewer");
-        const receipts = await rpc(viewer === "devon" ? devon : avery, "activity_reply_receipts_130", {});
+        const account = { avery, blake, casey, devon, evan }[viewer] ?? avery;
+        const receipts = await rpc(account, "activity_reply_receipts_130", {});
         return answer(receipts);
       }
       return answer({ ok: true });

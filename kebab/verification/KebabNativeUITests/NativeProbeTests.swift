@@ -1363,10 +1363,10 @@ final class NativeProbeTests: XCTestCase {
         return try JSONDecoder().decode([[String: String]].self, from: Data(contentsOf: url))
     }
 
-    private func waitForUnreads(_ count: Int) throws -> Bool {
+    private func waitForUnreads(_ count: Int, port: Int = 55583) throws -> Bool {
         let deadline = Date().addingTimeInterval(12)
         repeat {
-            if try sharedActivityReceipts(port: 55583).count == count { return true }
+            if try sharedActivityReceipts(port: port).count == count { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         } while Date() < deadline
         return false
@@ -1448,6 +1448,98 @@ final class NativeProbeTests: XCTestCase {
         capture("131-native-markdown-share")
         tap(copy)
         XCTAssertTrue(app.buttons["Share entry"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testActivityPreviews132ExactTargetsAndIndependentReads() throws {
+        try launch(as: "avery", gateway: 55584, fixture: "shared-132", appearance: "light")
+        try sharedActivityFixture("first", port: 55584)
+        try sharedActivityFixture("second", port: 55584)
+
+        let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
+        let unread = app.descendants(matching: .any).matching(identifier: "shared-entry-activity-overline")
+            .matching(NSPredicate(format: "label == %@", "New activity · 2")).firstMatch
+        XCTAssertTrue(unread.waitForExistence(timeout: 22))
+        tap(root)
+        XCTAssertEqual(try sharedActivityReceipts(port: 55584).count, 2)
+        capture("132-feed-root-leaves-offscreen-replies-unread")
+        tap(app.buttons["Back"].firstMatch)
+
+        let (parent, blake, casey) = openExactPreviewGroup132()
+        capture("132-distinct-grouped-previews")
+        let caseyY = casey.frame.minY
+        tap(casey)
+        let nested = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Casey’s exact nested reply")).firstMatch
+        XCTAssertTrue(nested.waitForExistence(timeout: 10))
+        XCTAssertTrue(nested.isHittable)
+        XCTAssertTrue(try waitForUnreads(1, port: 55584))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "entry-identity")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Blake Morgan")).firstMatch.value as? String, "Unread reply")
+        capture("132-exact-nested-target")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(casey.waitForExistence(timeout: 10))
+        XCTAssertEqual(casey.frame.minY, caseyY, accuracy: 2)
+        XCTAssertEqual(casey.value as? String, "Read")
+        XCTAssertEqual(blake.value as? String, "Unread")
+
+        tap(blake)
+        let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Blake’s exact first reply")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(first.isHittable)
+        XCTAssertTrue(try waitForUnreads(0, port: 55584))
+        capture("132-exact-first-target")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(parent.waitForExistence(timeout: 10))
+        XCTAssertEqual(parent.value as? String, "Read")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(unread.waitForNonExistence(timeout: 10))
+        let active = app.descendants(matching: .any).matching(identifier: "shared-entry-activity-overline")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Active")).firstMatch
+        XCTAssertTrue(active.exists)
+        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "devon").count, 2)
+        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "blake").count, 1)
+        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "casey").count, 1)
+        capture("132-feed-and-inbox-synchronized")
+    }
+
+    func testActivityPreviews132DarkAccessibility() throws {
+        try launch(as: "devon", gateway: 55584, fixture: "shared-132", appearance: "dark")
+        let (_, blake, casey) = openExactPreviewGroup132()
+        scrollToBody(casey, scrollWhileOffscreen: true)
+        capture("132-dark-accessibility-nested-preview")
+        scrollToBody(blake, scrollWhileOffscreen: true)
+        capture("132-dark-accessibility-multiline-preview")
+        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "devon").count, 2)
+    }
+
+    func testActivityPreviews132ReduceMotion() throws {
+        try withReduceMotion {
+            try launch(as: "avery", gateway: 55584, fixture: "shared-132", appearance: "light")
+            _ = openExactPreviewGroup132()
+            capture("132-reduce-motion-grouped-previews")
+        }
+    }
+
+    private func openExactPreviewGroup132() -> (XCUIElement, XCUIElement, XCUIElement) {
+        tap(app.buttons["notifications-bell"])
+        let group = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "2 replies on a shared entry")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 15))
+        XCTAssertTrue(group.label.contains("130 Shared conversation"))
+        scrollToBody(group, scrollWhileOffscreen: true)
+        tap(group)
+
+        let items = app.buttons.matching(identifier: "activity-group-item")
+        let blake = items.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                             "Blake Morgan", "Bring the draft on Tuesday.")).firstMatch
+        let casey = items.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                             "Casey Ellis", "Casey’s exact nested reply")).firstMatch
+        XCTAssertTrue(blake.waitForExistence(timeout: 12))
+        XCTAssertTrue(casey.waitForExistence(timeout: 12))
+        for reply in [casey, blake] {
+            XCTAssertTrue(reply.label.contains("New comment on a shared entry"))
+            XCTAssertFalse(reply.label.contains("130 Shared conversation"))
+        }
+        return (group, blake, casey)
     }
 
     func testPolish129ActivityFailurePullRecoveryAndRead() throws {
