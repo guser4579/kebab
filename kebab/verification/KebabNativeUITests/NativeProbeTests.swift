@@ -1622,6 +1622,39 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertLessThan(back.frame.midX, app.frame.width / 4, file: file, line: line)
     }
 
+    func testNotificationDelivery135JoinAndReminderCopy() throws {
+        try launchSharedActivity(as: "devon", fixture: .groupedPreviews, appearance: "light")
+        tap(app.buttons["notifications-bell"])
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        let join = rows.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                             "Evan Park", "Joined a shared entry")).firstMatch
+        XCTAssertTrue(join.waitForExistence(timeout: 15))
+        scrollToBody(join, scrollWhileOffscreen: true)
+        XCTAssertTrue(join.label.contains("130 Shared conversation"))
+        capture("135-join-actor-action-preview")
+        tap(join)
+        let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+        XCTAssertTrue(root.isHittable)
+        capture("135-join-opens-shared-entry")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(join.waitForExistence(timeout: 10))
+
+        let reminder = rows.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                 "Reminder for Devon Rivera", "Return to this decision")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 15))
+        scrollToBody(reminder, scrollWhileOffscreen: true)
+        capture("135-reminder-name-and-note")
+        tap(reminder)
+        let reminderBody = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+                                                                "131 Reminder to review the design")).firstMatch
+        XCTAssertTrue(reminderBody.waitForExistence(timeout: 10))
+        XCTAssertTrue(reminderBody.isHittable)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(reminder.waitForExistence(timeout: 10))
+        XCTAssertEqual(reminder.value as? String, "Read")
+    }
+
     func testActivityPreviews132ReduceMotion() throws {
         try withReduceMotion {
             try launchSharedActivity(as: "avery", fixture: .groupedPreviews, appearance: "light")
