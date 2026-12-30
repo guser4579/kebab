@@ -1228,19 +1228,9 @@ final class NativeProbeTests: XCTestCase {
 
     private func verifyPolish129Reactions(appearance: String, evidence: String? = nil) throws {
         try launch(as: "avery", gateway: 55581, fixture: "polish-129", appearance: appearance)
-        let single = app.staticTexts["129 single reaction"].firstMatch
-        scrollToBody(single)
-        tap(single)
         let chips = app.descendants(matching: .any).matching(identifier: "entry-reaction-chip")
-        XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 10))
-        XCTAssertEqual(chips.count, 1)
-        XCTAssertGreaterThanOrEqual(chips.firstMatch.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(chips.firstMatch.frame.height, 44)
-        capture("129-\(evidence ?? appearance)-single-pill")
-        tap(app.buttons["Back"])
-
         let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 attachment and wrapped reactions")).firstMatch
-        scrollToBody(root)
+        scrollToBody(root, scrollWhileOffscreen: true)
         tap(root)
         let comment = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 multiline comment")).firstMatch
         XCTAssertTrue(chips.element(boundBy: 9).waitForExistence(timeout: 10))
@@ -1253,6 +1243,16 @@ final class NativeProbeTests: XCTestCase {
         let adds = app.buttons.matching(identifier: "add-entry-reaction")
         XCTAssertTrue(adds.matching(NSPredicate(format: "label == %@", "Add reaction to comment")).firstMatch.exists)
         capture("129-\(evidence ?? appearance)-multiline-comment")
+        tap(app.buttons["Back"])
+
+        let single = app.staticTexts["129 single reaction"].firstMatch
+        scrollToBody(single, scrollWhileOffscreen: true)
+        tap(single)
+        XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(chips.count, 1)
+        XCTAssertGreaterThanOrEqual(chips.firstMatch.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(chips.firstMatch.frame.height, 44)
+        capture("129-\(evidence ?? appearance)-single-pill")
     }
 
     func testPolish129CollectionEditContinuity() throws {
