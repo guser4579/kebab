@@ -38,12 +38,41 @@ struct PartialSheetPresenterTests {
         presenter.beginEntrance(replacement, height: 0)
         #expect(presenter.isDisplaying(replacement))
         #expect(!presenter.isAtRest)
+        #expect(presenter.entranceFeedbackSequence == 0)
 
         presenter.beginEntrance(replacement, height: 280)
         #expect(presenter.isAtRest)
+        #expect(presenter.entranceFeedbackSequence == 1)
         presenter.dismiss(replacement)
         #expect(!presenter.isAtRest)
         #expect(!presenter.isPresented)
+        #expect(presenter.entranceFeedbackSequence == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func feedbackChangesOnlyAtTheStartOfEachEntrance(reduceMotion: Bool) {
+        let presenter = PartialSheetPresenter()
+        presenter.reduceMotion = reduceMotion
+        let id = UUID()
+
+        presenter.present(id: id) { _ in EmptyView() }
+        #expect(presenter.entranceFeedbackSequence == 0)
+        presenter.beginEntrance(id, height: 240)
+        #expect(presenter.isAtRest)
+        #expect(presenter.entranceFeedbackSequence == 1)
+
+        // A rerender or keyboard-driven resize can report a new height.
+        presenter.beginEntrance(id, height: 320)
+        presenter.present(id: id) { _ in EmptyView() }
+        #expect(presenter.entranceFeedbackSequence == 1)
+        presenter.dismiss(id)
+        presenter.beginEntrance(id, height: 240)
+        #expect(presenter.entranceFeedbackSequence == 1)
+
+        presenter.present(id: id) { _ in EmptyView() }
+        #expect(presenter.entranceFeedbackSequence == 1)
+        presenter.beginEntrance(id, height: 240)
+        #expect(presenter.entranceFeedbackSequence == 2)
     }
 
     @Test func dismissalRunsItsHandoffOnceAfterTheSlotIsCleared() {

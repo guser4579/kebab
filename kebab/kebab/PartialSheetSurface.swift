@@ -28,6 +28,7 @@ final class PartialSheetPresenter {
     private(set) var isVisible = false
     private(set) var isAtRest = false
     private(set) var entranceHeight: CGFloat?
+    private(set) var entranceFeedbackSequence = 0
     var reduceMotion = false
 
     private var motion: Animation {
@@ -63,6 +64,7 @@ final class PartialSheetPresenter {
         entranceHeight = height
         withAnimation(motion, completionCriteria: .removed) {
             isAtRest = true
+            entranceFeedbackSequence &+= 1
         } completion: { [weak self] in
             guard let self, isDisplaying(id), isAtRest else { return }
             entranceHeight = nil
@@ -179,6 +181,9 @@ private struct PartialSheetHost: ViewModifier {
         }
         .environment(\.partialSheets, presenter)
         .environment(\.sheetDisplayEdge, displayEdge)
+        // The entrance transaction owns the feedback event. SwiftUI leaves
+        // delivery to iOS, including its haptics and vibration settings.
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: presenter.entranceFeedbackSequence)
         .onChange(of: reduceMotion, initial: true) { _, enabled in
             presenter.reduceMotion = enabled
         }
