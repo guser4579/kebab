@@ -106,6 +106,7 @@ final class ActivityCenterStore {
     private(set) var hasMore = true
     private(set) var stale = false
     private(set) var actionError: String?
+    private(set) var lastDismissal: [UUID] = []
     private var syncing = false
     private var requestID = UUID()
     private var cueRequestID = UUID()
@@ -164,6 +165,7 @@ final class ActivityCenterStore {
         // Batches are atomic. A batch containing a withdrawn receipt must
         // not be replayed against the old membership.
         pending.removeAll { $0.notificationIDs.contains(where: revoked.contains) }
+        lastDismissal.removeAll(where: revoked.contains)
         replyCues.removeValue(forKey: root)
         persist(pending: pending)
     }
@@ -225,6 +227,8 @@ final class ActivityCenterStore {
         }
         actionError = nil
         pending = next
+        if action == .dismiss { lastDismissal = uniqueIDs }
+        if action == .restore { lastDismissal.removeAll(where: uniqueIDs.contains) }
         return true
     }
 

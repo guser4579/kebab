@@ -3754,8 +3754,13 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "viewer", gateway: 55576, fixture: "activity-125-\(fixture)", appearance: appearance)
         let cue = app.buttons["shared-entry-reply-cue"].firstMatch
         XCTAssertTrue(cue.waitForExistence(timeout: 15))
-        for _ in 0..<6 where !cue.isHittable { app.swipeUp() }
-        XCTAssertTrue(cue.isHittable)
+        func cueIsOnscreen() -> Bool {
+            let frame = cue.frame
+            let viewport = app.frame.insetBy(dx: 0, dy: 100)
+            return !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+        for _ in 0..<6 where !cueIsOnscreen() { app.swipeUp() }
+        XCTAssertTrue(cueIsOnscreen())
         XCTAssertEqual(cue.label, "New reply")
         capture("125-\(fixture)-feed-cue")
         tap(cue)
@@ -3791,32 +3796,46 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(child.exists)
         XCTAssertEqual(child.frame.minY, before.minY, accuracy: 4)
 
-        func actions(for row: XCUIElement) throws {
-            for _ in 0..<5 where !row.isHittable { app.swipeUp() }
-            XCTAssertTrue(row.isHittable)
-            let options = app.buttons.matching(identifier: "activity-row-actions").allElementsBoundByIndex
-            let match = options.filter(\.isHittable).min {
-                abs($0.frame.midY - row.frame.midY) < abs($1.frame.midY - row.frame.midY)
+        func actions() {
+            let menu = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "activity-group-actions-replies-")).firstMatch
+            let viewport = app.frame.insetBy(dx: 0, dy: 100)
+            let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.43))
+            let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.68))
+            for _ in 0..<9 {
+                let frame = menu.frame
+                if !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) { break }
+                let earlier = frame.isEmpty || frame.midY < viewport.minY
+                let start = earlier ? upper : lower
+                let end = earlier ? lower : upper
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
             }
-            tap(try XCTUnwrap(match))
+            XCTAssertTrue(viewport.contains(CGPoint(x: menu.frame.midX, y: menu.frame.midY)))
+            tap(menu)
         }
 
-        try actions(for: replyGroup)
-        tap(app.buttons["Mark read"].firstMatch)
+        func action(_ title: String) {
+            let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 6))
+            tap(item)
+        }
+
+        actions()
+        action("Mark read")
         waitFor(replyGroup, value: "Read")
-        try actions(for: replyGroup)
-        tap(app.buttons["Snooze until tomorrow"].firstMatch)
+        actions()
+        action("Snooze until tomorrow")
         XCTAssertTrue(replyGroup.waitForNonExistence(timeout: 8))
         let snoozed = app.buttons["Snoozed"]
         for _ in 0..<6 where !snoozed.isHittable { app.swipeDown() }
         tap(snoozed)
         XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
         capture("125-\(fixture)-snoozed")
-        try actions(for: replyGroup)
-        tap(app.buttons["Unsnooze"].firstMatch)
+        actions()
+        action("Unsnooze")
         tap(app.buttons["Show inbox"].firstMatch)
-        try actions(for: replyGroup)
-        tap(app.buttons["Dismiss"].firstMatch)
+        actions()
+        action("Dismiss")
         XCTAssertTrue(replyGroup.waitForNonExistence(timeout: 8))
         let undo = app.buttons["Undo"].firstMatch
         for _ in 0..<5 where !undo.isHittable { app.swipeDown() }

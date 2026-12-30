@@ -205,7 +205,6 @@ struct MultiplayerActivityView: View {
     @State private var scope = ActivityGroup.Scope.inbox
     @State private var expanded: Set<ActivityGroup.ID> = []
     @State private var scrollAnchor: ActivityGroup.ID?
-    @State private var undoDismissal: [UUID] = []
     @State private var decision: MultiplayerActivity?
     @State private var showsDecision = false
 
@@ -217,6 +216,7 @@ struct MultiplayerActivityView: View {
     var body: some View {
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
+            if !activity.lastDismissal.isEmpty { dismissalUndo }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     inboxStatus
@@ -314,7 +314,7 @@ struct MultiplayerActivityView: View {
                     .accessibilityHint(group.rows.count > 1
                         ? (expanded.contains(group.id) ? "Collapses the updates" : "Shows the individual updates")
                         : (row.entry_id != nil ? "Opens the entry or reply" : "Shows the update status"))
-                    rowActions(group.rows)
+                    rowActions(group.rows, identifier: "activity-group-actions-\(group.id.family)-\(group.id.source)")
                 }
                 if expanded.contains(group.id), group.rows.count > 1 {
                     ForEach(group.rows) { item in
@@ -329,7 +329,7 @@ struct MultiplayerActivityView: View {
                             .accessibilityIdentifier("activity-group-item")
                             .accessibilityValue(item.read_at == nil ? "Unread" : "Read")
                             .accessibilityHint("Opens this update")
-                            rowActions([item])
+                            rowActions([item], identifier: "activity-item-actions-\(item.id)")
                         }
                     }
                 }
@@ -405,7 +405,7 @@ struct MultiplayerActivityView: View {
         return names.count > 2 ? "Also from \(visible) and others" : "Also from \(visible)"
     }
 
-    private func rowActions(_ rows: [MultiplayerActivity]) -> some View {
+    private func rowActions(_ rows: [MultiplayerActivity], identifier: String) -> some View {
         Menu {
             if scope != .dismissed && rows.contains(where: { $0.read_at == nil }) {
                 Button("Mark read", systemImage: "checkmark") { apply(.read, rows: rows) }
@@ -426,14 +426,13 @@ struct MultiplayerActivityView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Activity actions")
-        .accessibilityIdentifier("activity-row-actions")
+        .accessibilityIdentifier(identifier)
         .padding(.trailing, Style.Spacing.x2)
     }
 
     private func apply(_ action: ActivityChange.Action, rows: [MultiplayerActivity]) {
         let ids = rows.map(\.id)
         guard activity.enqueue(action, ids: ids) else { return }
-        if action == .dismiss { undoDismissal = ids }
         Task { await saveActivityChanges() }
     }
 
@@ -492,20 +491,11 @@ struct MultiplayerActivityView: View {
     }
 
     private var inboxStatus: some View {
-        VStack(alignment: .leading, spacing: Style.Spacing.base) {
-            if !undoDismissal.isEmpty {
-                HStack {
-                    Text("Activity dismissed")
-                    Spacer()
-                    Button("Undo") {
-                        if activity.enqueue(.restore, ids: undoDismissal) {
-                            undoDismissal = []
-                            Task { await saveActivityChanges() }
-                        }
-                    }
-                    .frame(minHeight: 44)
-                }
-            }
+        let isEmpty = groups.isEmpty && !activity.hasMore && accessRequests.isEmpty &&
+            linkRequests.isEmpty && savedInvitation == nil
+        let showsStatus = requestError != nil || activity.actionError != nil ||
+            activity.stale || requestsFailed || !activity.hasLoaded || isEmpty || !activity.pending.isEmpty
+        return VStack(alignment: .leading, spacing: Style.Spacing.base) {
             if let error = requestError ?? activity.actionError { Text(error) }
             if activity.stale || requestsFailed {
                 Text(activity.hasLoaded ? "Showing last synced activity" : "Couldn’t load activity")
@@ -515,8 +505,7 @@ struct MultiplayerActivityView: View {
                     .accessibilityLabel("Retry loading activity")
             } else if !activity.hasLoaded {
                 ProgressView("Loading activity…")
-            } else if groups.isEmpty && !activity.hasMore && accessRequests.isEmpty &&
-                        linkRequests.isEmpty && savedInvitation == nil {
+            } else if isEmpty {
                 Text("No sharing activity yet")
             }
             if !activity.pending.isEmpty {
@@ -525,7 +514,25 @@ struct MultiplayerActivityView: View {
         }
         .font(Style.Typography.meta())
         .foregroundStyle(Style.Color.secondary)
-        .padding(Style.Layout.entryContentPadding)
+        .padding(.horizontal, Style.Layout.entryContentPadding)
+        .padding(.vertical, showsStatus ? Style.Layout.entryContentPadding : 0)
+    }
+
+    private var dismissalUndo: some View {
+        HStack(spacing: Style.Spacing.x2) {
+            Text("Activity dismissed")
+                .foregroundStyle(Style.Color.secondary)
+            Spacer()
+            Button("Undo") {
+                if activity.enqueue(.restore, ids: activity.lastDismissal) {
+                    Task { await saveActivityChanges() }
+                }
+            }
+            .foregroundStyle(Style.Color.linkAccent)
+            .frame(minWidth: 44, minHeight: 44)
+        }
+        .font(Style.Typography.meta())
+        .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
     private func refresh() async {
