@@ -68,7 +68,10 @@ nonisolated struct ActivityGroup: Identifiable, Equatable {
                 row.request_id.map { !pendingRequests.contains($0) } != false)
         }
         let grouped = Dictionary(grouping: eligible) { row in
-            switch (row.root_id, row.kind) {
+            if row.kind == "reaction_added", let target = row.entry_id {
+                return ID(source: target, family: "reactions")
+            }
+            return switch (row.root_id, row.kind) {
             case (let root?, "reply_added"): ID(source: root, family: "replies")
             case (let root?, "entry_shared"), (let root?, "invite_accepted"): ID(source: root, family: "sharing")
             default: ID(source: row.id, family: row.kind)
@@ -263,6 +266,8 @@ final class ActivityCenterStore {
             var redacted = $0
             redacted.actor = nil
             redacted.root_label = nil
+            redacted.reminder_note = nil
+            redacted.emoji = nil
             return redacted
         }
         return LocalStore.save(Snapshot(rows: safeRows, pending: pending,

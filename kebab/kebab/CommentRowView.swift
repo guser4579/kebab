@@ -63,6 +63,8 @@ struct CommentRowView: View {
                         }
                     }
 
+                    if delivery == nil { EntryReactionChips(entry: comment) }
+
                     if showsReplyAffordance {
                         Color.clear
                             .frame(height: 12)
@@ -124,7 +126,10 @@ struct CommentRowView: View {
                         .accessibilityHint("Send this saved reply")
                 }
             case nil:
-                commentActionLink
+                HStack(spacing: Style.Spacing.x4) {
+                    commentActionLink
+                    AddEntryReactionButton(entry: comment)
+                }
             }
         }
         .font(Style.Typography.meta())

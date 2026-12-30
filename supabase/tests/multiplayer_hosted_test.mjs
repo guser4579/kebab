@@ -16,6 +16,7 @@ import { runLegacyInvitation119 } from "./multiplayer_legacy_invitation_119_test
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 import { runActivityAuthorizationGate } from "./multiplayer_activity_authorization_test.mjs";
 import { runActivityCenterContract } from "./multiplayer_activity_center_test.mjs";
+import { runReactionsActivity127, runReactionsNative127 } from "./reactions_activity_127_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -221,7 +222,7 @@ async function verifyPrivateMixedPost({ writer, outsider, jpeg, video }) {
   console.log("Private mixed post retained exact JPEG and MP4 bytes after partial transfer failure and retry.");
 }
 
-async function observeShare({ recipient, outsider, subjectID, checklistOnly = false, outsiderOwnSignals = false }) {
+async function observeShare({ recipient, outsider, subjectID, checklistOnly = false, reactionOnly = false, outsiderOwnSignals = false }) {
   stage = "user-scoped Realtime subscription";
   function subscribe(user, filterUser = recipient) {
     const url = new URL(origin.replace("https:", "wss:") + "/realtime/v1/websocket");
@@ -275,7 +276,8 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
         if (event === "postgres_changes") {
           const record = payload.data?.record ?? payload.record;
           if ((!subjectID || (record?.subject_id === subjectID && record.kind === "content_changed")) &&
-              (!checklistOnly || record?.checklist_only === true)) signalCount++;
+              (!checklistOnly || record?.checklist_only === true) &&
+              (!reactionOnly || record?.reaction_only === true)) signalCount++;
         }
       });
     });
@@ -745,6 +747,11 @@ try {
       onStage: (value) => { stage = value; },
       native: process.argv.includes("--activity-authorization-native") ? { origin, publishable: keys.publishable } : undefined
     });
+  } else if (process.argv.includes("--reactions-127-native")) {
+    stage = "native live reaction delivery";
+    await runReactionsNative127({ request, signIn, observeShare, origin, publishable: keys.publishable });
+  } else if (process.argv.includes("--reactions-127")) {
+    await runReactionsActivity127({ request, signIn, observeShare: checkRealtime ? observeShare : undefined, onStage: value => { stage = value; } });
   } else if (process.argv.includes("--activity-center")) {
     await runActivityCenterContract({ request, signIn, onStage: value => { stage = value; } });
   } else {

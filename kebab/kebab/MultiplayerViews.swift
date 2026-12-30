@@ -298,25 +298,26 @@ struct MultiplayerActivityView: View {
                 if scope == .inbox && firstNew == group.id { heading("New") }
                 if scope == .inbox && firstEarlier == group.id { heading("Earlier") }
                 let row = group.latest
+                let canExpand = group.rows.count > 1 && group.id.family != "reactions"
                 HStack(spacing: 0) {
                     Button {
-                        if group.rows.count == 1 { Task { await openActivity(row) } }
+                        if !canExpand { Task { await openActivity(row, group: group.rows) } }
                         else if expanded.contains(group.id) { expanded.remove(group.id) }
                         else { expanded.insert(group.id) }
                     } label: {
                         activityLabel(row, title: groupTitle(group), unread: group.unread,
-                                      disclosure: group.rows.count > 1 ? expanded.contains(group.id) : nil,
+                                      disclosure: canExpand ? expanded.contains(group.id) : nil,
                                       additionalActors: additionalActors(in: group))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("multiplayer-activity-row")
                     .accessibilityValue(group.unread ? "Unread" : "Read")
-                    .accessibilityHint(group.rows.count > 1
+                    .accessibilityHint(canExpand
                         ? (expanded.contains(group.id) ? "Collapses the updates" : "Shows the individual updates")
                         : (row.entry_id != nil ? "Opens the entry or reply" : "Shows the update status"))
                     rowActions(group.rows, identifier: "activity-group-actions-\(group.id.family)-\(group.id.source)")
                 }
-                if expanded.contains(group.id), group.rows.count > 1 {
+                if canExpand, expanded.contains(group.id) {
                     ForEach(group.rows) { item in
                         HStack(spacing: 0) {
                             Button {
@@ -352,17 +353,20 @@ struct MultiplayerActivityView: View {
                 .frame(width: 7, height: 7)
                 .padding(.top, 7)
                 .accessibilityHidden(true)
-            ProfileRail(person: row.actor ?? .init(name: "Kebab")) {
+            ProfileRail(person: row.actor ?? .init(name: "Kebab"),
+                        symbol: row.kind == "reminder_due" ? "clock-01" : nil) {
                 VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                    IdentityMetadata(person: row.actor ?? .init(name: "Kebab"),
+                    IdentityMetadata(person: row.actor ?? .init(name: row.kind == "reminder_due" ? "Reminder" : "Kebab"),
                                      metadata: Style.Timestamp.absolute(for: row.created_at))
-                    HStack(spacing: Style.Spacing.x2) {
-                        Text(title).font(Style.Typography.body())
-                        if let disclosure {
-                            Image(systemName: disclosure ? "chevron.up" : "chevron.down")
-                                .font(Style.Typography.meta())
-                                .foregroundStyle(Style.Color.secondary)
-                                .accessibilityHidden(true)
+                    if row.kind != "reminder_due" {
+                        HStack(spacing: Style.Spacing.x2) {
+                            Text(title).font(Style.Typography.body())
+                            if let disclosure {
+                                Image(systemName: disclosure ? "chevron.up" : "chevron.down")
+                                    .font(Style.Typography.meta())
+                                    .foregroundStyle(Style.Color.secondary)
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
                     if let additionalActors {
@@ -375,6 +379,12 @@ struct MultiplayerActivityView: View {
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
                             .lineLimit(2)
+                    }
+                    if let note = row.reminder_note, !note.isEmpty {
+                        Text(note)
+                            .font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.secondary)
+                            .lineLimit(3)
                     }
                     if scope == .snoozed, let until = row.snoozed_until {
                         Text("Until \(Style.Timestamp.absolute(for: until))")
@@ -392,6 +402,13 @@ struct MultiplayerActivityView: View {
     }
 
     private func groupTitle(_ group: ActivityGroup) -> String {
+        if group.id.family == "reactions", group.rows.count > 1 {
+            var seen = Set<String>()
+            let emojis = group.rows.compactMap(\.emoji).filter { seen.insert($0).inserted }
+            let preview = emojis.prefix(3).joined(separator: " ")
+            let target = group.latest.is_reply == true ? "comment" : "entry"
+            return "\(group.rows.count) reactions to your \(target) \(preview)"
+        }
         if group.rows.count == 1 { return group.latest.title(viewer: repository.supabase.auth.currentSession?.user.id) }
         if group.id.family == "replies" { return "\(group.rows.count) replies on a shared entry" }
         return "\(group.rows.count) sharing updates"
@@ -469,7 +486,7 @@ struct MultiplayerActivityView: View {
         }
     }
 
-    private func openActivity(_ row: MultiplayerActivity) async {
+    private func openActivity(_ row: MultiplayerActivity, group: [MultiplayerActivity]? = nil) async {
         guard !isOpeningEntry else { return }
         isOpeningEntry = true
         defer { isOpeningEntry = false }
@@ -483,7 +500,8 @@ struct MultiplayerActivityView: View {
             decision = row
             showsDecision = true
         }
-        if row.read_at == nil { apply(.read, rows: [row]) }
+        let unread = (group ?? [row]).filter { $0.read_at == nil }
+        if !unread.isEmpty { apply(.read, rows: unread) }
     }
 
     private func decisionDestination(_ row: MultiplayerActivity) -> some View {
@@ -506,7 +524,7 @@ struct MultiplayerActivityView: View {
             } else if !activity.hasLoaded {
                 ProgressView("Loading activity…")
             } else if isEmpty {
-                Text("No sharing activity yet")
+                Text("No activity yet")
             }
             if !activity.pending.isEmpty {
                 Text("Activity changes will sync when connected.")

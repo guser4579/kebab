@@ -84,6 +84,8 @@ struct EntryRootActionRow: View {
                 .entryActionButton()
                 .accessibilityLabel("Share entry")
             }
+
+            AddEntryReactionButton(entry: entry)
         }
         .frame(minHeight: 24, alignment: .leading)
         .onChange(of: entry.resurface_count) {

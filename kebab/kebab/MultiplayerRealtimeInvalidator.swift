@@ -7,11 +7,13 @@ struct MultiplayerRealtimeInvalidator {
     let supabase: SupabaseClient
     enum Signal {
         case checklist(UUID)
+        case reaction(UUID)
         case accessChanged(UUID)
         case general(UUID?)
     }
 
-    func run(userID: UUID, onInvalidation: @escaping @MainActor (Signal) -> Void) async {
+    func run(userID: UUID, onConnectionChange: @escaping @MainActor (Bool) -> Void = { _ in },
+             onInvalidation: @escaping @MainActor (Signal) -> Void) async {
         guard supabase.auth.currentSession?.user.id == userID else { return }
 
         // A user-specific topic prevents a channel configured for an old
@@ -23,6 +25,18 @@ struct MultiplayerRealtimeInvalidator {
             table: "multiplayer_realtime_signals",
             filter: .eq("user_id", value: userID)
         )
+
+        let status = channel.statusChange
+        let monitor = Task {
+            for await value in status {
+                guard !Task.isCancelled, supabase.auth.currentSession?.user.id == userID else { break }
+                onConnectionChange(value == .subscribed)
+            }
+        }
+        defer {
+            monitor.cancel()
+            onConnectionChange(false)
+        }
 
         do {
             try await channel.subscribeWithError()
@@ -40,6 +54,10 @@ struct MultiplayerRealtimeInvalidator {
                 let target = event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:))
                 if kind == "membership_changed", let target {
                     onInvalidation(.accessChanged(target))
+                    continue
+                }
+                if let target, event.record["reaction_only"]?.boolValue == true {
+                    onInvalidation(.reaction(target))
                     continue
                 }
                 let subject = kind == "content_changed" ? target : nil

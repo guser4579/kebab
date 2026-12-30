@@ -540,6 +540,9 @@ enum EntryPartialSheetMetrics {
 
 struct EntryPartialSheet<SheetContent: View>: View {
     var title: String? = nil
+    /// Editors with their own scroll view keep the same input mounted when
+    /// the keyboard changes the space available to the sheet.
+    var contentHandlesScrolling = false
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> SheetContent
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -572,10 +575,14 @@ struct EntryPartialSheet<SheetContent: View>: View {
                     .accessibilityAddTraits(.isHeader)
             }
 
-            ViewThatFits(in: .vertical) {
-                content().fixedSize(horizontal: false, vertical: true)
-                ScrollView { content() }
-                    .scrollBounceBehavior(.basedOnSize)
+            if contentHandlesScrolling {
+                content()
+            } else {
+                ViewThatFits(in: .vertical) {
+                    content().fixedSize(horizontal: false, vertical: true)
+                    ScrollView { content() }
+                        .scrollBounceBehavior(.basedOnSize)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

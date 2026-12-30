@@ -168,6 +168,7 @@ struct EntryRowView: View {
                 // Rendered identically from the moment of posting so promotion
                 // never changes the row's height (the post-submit jiggle).
                 // Only interactivity waits for the server row to exist.
+                EntryReactionChips(entry: entry)
                 actionRow
                     .allowsHitTesting(!entry.isPending)
 

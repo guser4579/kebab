@@ -1085,6 +1085,226 @@ final class NativeProbeTests: XCTestCase {
         try scenario()
     }
 
+    func testReactions127PickerReminderAndOfflineRecovery() throws {
+        try verifyReactions127Author(appearance: "light")
+    }
+
+    func testReactions127AccessibilityLarge() throws {
+        try verifyReactions127Author(appearance: "dark", exerciseOffline: false)
+    }
+
+    private func verifyReactions127Author(appearance: String, exerciseOffline: Bool = true) throws {
+        try launch(as: "avery", gateway: 55568, fixture: "reactions-127", appearance: appearance)
+        let personal = app.staticTexts["Reaction 127 personal thought"]
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        tap(personal)
+        let add = app.buttons.matching(identifier: "add-entry-reaction").firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        let initialHeart = reactionChip127("red heart")
+        if initialHeart.waitForExistence(timeout: 2), initialHeart.isSelected {
+            tap(initialHeart)
+            XCTAssertTrue(initialHeart.waitForNonExistence(timeout: 8))
+        }
+        tap(add)
+        let heart = app.buttons.matching(identifier: "reaction-emoji-option")
+            .matching(NSPredicate(format: "label == %@", "red heart")).firstMatch
+        XCTAssertTrue(heart.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        capture("127-quick-picker-\(appearance)")
+        tap(heart)
+        let heartChip = reactionChip127("red heart")
+        XCTAssertTrue(heartChip.waitForExistence(timeout: 8))
+        XCTAssertEqual(heartChip.value as? String, "1 reaction")
+        XCTAssertTrue(heartChip.isSelected)
+        capture("127-first-reaction-\(appearance)")
+
+        tap(add)
+        let browse = app.buttons["browse-reaction-emoji"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 8))
+        tap(browse)
+        let search = app.textFields["reaction-emoji-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        capture("127-full-picker-\(appearance)")
+        tap(search)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        search.typeText("partying face")
+        let party = app.buttons.matching(identifier: "reaction-emoji-option")
+            .matching(NSPredicate(format: "label == %@", "partying face")).firstMatch
+        XCTAssertTrue(party.waitForExistence(timeout: 8))
+        capture("127-picker-search-\(appearance)")
+        tap(party)
+        XCTAssertTrue(reactionChip127("partying face").waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        heartChip.press(forDuration: 0.6)
+        XCTAssertTrue(app.staticTexts["❤️ Reactions"].waitForExistence(timeout: 8))
+        capture("127-attribution-\(appearance)")
+        tap(app.descendants(matching: .any)["sheet-grabber"].firstMatch)
+        if app.staticTexts["❤️ Reactions"].exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        }
+        XCTAssertTrue(app.staticTexts["❤️ Reactions"].waitForNonExistence(timeout: 8))
+        tap(heartChip)
+        XCTAssertTrue(heartChip.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Entry"].exists)
+        XCTAssertTrue(reactionChip127("partying face").exists)
+        tap(app.buttons["Back"].firstMatch)
+
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        let reminder = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Read the first sentence again.")).firstMatch
+        XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        capture("127-due-reminder-\(appearance)")
+        tap(reminder)
+        XCTAssertTrue(personal.waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        XCTAssertTrue(reminder.exists)
+        tap(app.buttons["Back"].firstMatch)
+
+        guard exerciseOffline else { return }
+        try setVisual103("network/down", port: 55568)
+        defer { try? setVisual103("network/up", port: 55568) }
+        XCTAssertTrue(personal.waitForExistence(timeout: 8))
+        tap(personal)
+        tap(app.buttons.matching(identifier: "add-entry-reaction").firstMatch)
+        let raised = app.buttons.matching(identifier: "reaction-emoji-option")
+            .matching(NSPredicate(format: "label == %@", "raising hands")).firstMatch
+        // The recent tray can displace one default after two selections.
+        if raised.exists { tap(raised) }
+        else {
+            tap(app.buttons["browse-reaction-emoji"])
+            let input = app.textFields["reaction-emoji-search"]
+            tap(input)
+            input.typeText("raising hands")
+            tap(raised)
+        }
+        XCTAssertTrue(reactionChip127("raising hands").waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(personal.waitForExistence(timeout: 10))
+        tap(personal)
+        XCTAssertTrue(reactionChip127("raising hands").waitForExistence(timeout: 8))
+        capture("127-offline-relaunch")
+        try setVisual103("network/up", port: 55568)
+    }
+
+    func testReactions127SharedExactComment() throws {
+        try launch(as: "blake", gateway: 55568, fixture: "reactions-127", appearance: "dark")
+        let shared = app.staticTexts["Reaction 127 shared thought"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 10))
+        tap(shared)
+        let comment = app.staticTexts["Reaction 127 exact comment"]
+        XCTAssertTrue(comment.waitForExistence(timeout: 8))
+        tap(comment)
+        let focus = app.staticTexts["Comment"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 8))
+        let add = app.buttons.matching(identifier: "add-entry-reaction")
+            .allElementsBoundByIndex.last
+        tap(try XCTUnwrap(add))
+        let emoji = app.buttons.matching(identifier: "reaction-emoji-option")
+            .matching(NSPredicate(format: "label == %@", "light bulb")).firstMatch
+        XCTAssertTrue(emoji.waitForExistence(timeout: 8))
+        tap(emoji)
+        XCTAssertTrue(reactionChip127("light bulb").waitForExistence(timeout: 8))
+        XCTAssertTrue(focus.exists)
+        capture("127-exact-comment-reaction")
+    }
+
+    func testReactions127ReduceMotion() throws {
+        try withReduceMotion { try verifyReactions127Author(appearance: "dark", exerciseOffline: false) }
+    }
+
+    func testReactions127ExactActivityAndWrap() throws {
+        try launch(as: "avery", gateway: 55568, fixture: "reactions-127", appearance: "light")
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        let received = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                  "Reacted 💡 to your comment", "Reaction 127 exact comment")).firstMatch
+        XCTAssertTrue(received.waitForExistence(timeout: 8))
+        let originalPosition = received.frame.minY
+        capture("127-reaction-activity")
+        tap(received)
+        XCTAssertTrue(app.staticTexts["Comment"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Reaction 127 exact comment"].exists)
+        capture("127-activity-exact-comment")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        XCTAssertTrue(received.waitForExistence(timeout: 8))
+        XCTAssertEqual(received.frame.minY, originalPosition, accuracy: 2)
+        XCTAssertEqual(received.value as? String, "Read")
+        tap(app.buttons["Back"].firstMatch)
+        let body = app.staticTexts["Reaction 127 personal thought"]
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+        tap(body)
+        let chips = app.descendants(matching: .any).matching(identifier: "entry-reaction-chip")
+        XCTAssertTrue(chips.element(boundBy: 8).waitForExistence(timeout: 8))
+        let positions = Set(chips.allElementsBoundByIndex.map { $0.frame.midY })
+        XCTAssertGreaterThan(positions.count, 1)
+        capture("127-many-reactions-wrapped")
+    }
+
+    func testHostedReactions127WhileScrolling() throws {
+        continueAfterFailure = false
+        let bridge = URL(string: "http://127.0.0.1:55578")!
+        let session = try JSONDecoder().decode(FocusSession.self,
+            from: Data(contentsOf: bridge.appendingPathComponent("session")))
+        func send(_ action: String) {
+            let finished = expectation(description: action)
+            Task {
+                defer { finished.fulfill() }
+                do {
+                    var request = URLRequest(url: bridge.appendingPathComponent(action), timeoutInterval: 10)
+                    request.httpMethod = "POST"
+                    let (_, response) = try await URLSession.shared.data(for: request)
+                    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                } catch { XCTFail("Hosted fixture action failed") }
+            }
+            wait(for: [finished], timeout: 12)
+        }
+
+        app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+        app.launchArguments = ["-multiplayer_v1", "YES", "-multiplayer_production_qa", "YES",
+                               "-multiplayer_realtime_v1", "YES", "-kebab.appearance", "dark"]
+        app.launchEnvironment = [
+            "KEBAB_MULTIPLAYER_SUPABASE_URL": session.origin,
+            "KEBAB_MULTIPLAYER_SUPABASE_KEY": session.publishable,
+            "KEBAB_MULTIPLAYER_QA_EMAIL": session.email,
+            "KEBAB_MULTIPLAYER_QA_OTP": session.otp
+        ]
+        app.launch()
+        let root = app.staticTexts["Hosted 127 live reaction"]
+        XCTAssertTrue(root.waitForExistence(timeout: 30))
+        let rocket = reactionChip127("rocket")
+        XCTAssertFalse(rocket.exists)
+        capture("127-hosted-feed-before")
+        send("react")
+
+        let viewport = app.scrollViews["feed-viewport"].firstMatch
+        let y = root.frame.minY
+        let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.76))
+        let after = start.withOffset(CGVector(dx: 0, dy: -38))
+        start.press(forDuration: 0.05, thenDragTo: after, withVelocity: .slow, thenHoldForDuration: 2.0)
+        if root.frame.minY < viewport.frame.minY + 14 {
+            viewport.swipeDown(velocity: .slow)
+        }
+        let settled = root.frame.minY
+        XCTAssertTrue(rocket.waitForExistence(timeout: 6))
+        XCTAssertFalse(rocket.isSelected)
+        XCTAssertEqual(rocket.value as? String, "1 reaction")
+        XCTAssertEqual(root.frame.minY, settled, accuracy: 1)
+        XCTAssertLessThan(y - settled, 125)
+        capture("127-hosted-feed-after")
+        send("finish")
+    }
+
+    private func reactionChip127(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "entry-reaction-chip")
+            .matching(NSPredicate(format: "label == %@", name)).firstMatch
+    }
+
     func testCollection126NavigationLight() throws {
         try verifyCollectionNavigation(appearance: "light")
     }

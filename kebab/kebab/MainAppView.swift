@@ -81,6 +81,7 @@ struct MainAppView: View {
     /// Local-only resume stack behind Search's resting state.
     @StateObject private var recentActivityStore = RecentActivityStore()
     @State private var activityStore: ActivityCenterStore
+    @State private var reactionStore: EntryReactionStore
     @StateObject private var recentSearchesStore = RecentSearchesStore()
     @State private var avatarRegistry = ProfileAvatarRegistry()
     @StateObject private var profileStore: ProfileStore
@@ -142,6 +143,7 @@ struct MainAppView: View {
          onboarding: Binding<PendingInvitation?> = .constant(nil),
          sharedLink: Binding<SharedEntryLink?> = .constant(nil)) {
         self.supabase = supabase
+        _reactionStore = State(initialValue: EntryReactionStore(supabase: supabase, viewer: authViewModel.currentUserId))
         _activityStore = State(initialValue: ActivityCenterStore(
             repository: multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil,
             viewer: authViewModel.currentUserId))
@@ -554,6 +556,8 @@ struct MainAppView: View {
                   !Task.isCancelled, authViewModel.currentUserId == user else { return }
             reconciledRevocations.insert(rootID)
             activityStore.evict(root: rootID)
+            reactionStore.evict(root: rootID)
+            reminderStore.handleAccessLoss(entryId: rootID)
             let removed = searchCorpusStore.invalidateSharedThread(rootID)
             feedViewModel.evictDownloadedAttachments(from: removed)
             scopeCoordinator.removeEverywhere(id: rootID)
@@ -836,6 +840,7 @@ struct MainAppView: View {
                         composerSelection.configureAttachments(owner: authViewModel.currentUserId)
                     }
                     .task {
+                        reactionStore.onError = { [weak noticeCenter] in noticeCenter?.show($0) }
                         composerPhotos.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         composerFiles.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         // Search infrastructure: per-user stores plus the
@@ -1227,12 +1232,16 @@ struct MainAppView: View {
             }
             .task(id: scenePhase) {
                 guard feedViewModel.multiplayer != nil, scenePhase == .active else { return }
+                reactionStore.refreshVisible()
+                await reminderStore.refresh()
                 await replayInvitationAccessChanges()
                 await activityStore.sync()
                 await activityStore.refreshCues()
                 await refreshActivityBell()
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    reactionStore.reconcile()
+                    await reminderStore.retryPendingActivityWrites()
                     await activityStore.sync()
                     await activityStore.refreshCues()
                     await refreshActivityBell()
@@ -1303,8 +1312,16 @@ struct MainAppView: View {
                   MultiplayerFeatureFlag.usesRealtimeInvalidation,
                   feedViewModel.multiplayer != nil,
                   let userID = authViewModel.currentUserId else { return }
-            await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID) { signal in
+            await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID, onConnectionChange: {
+                reactionStore.updateConnection($0)
+            }) { signal in
                 guard authViewModel.currentUserId == userID else { return }
+                if case let .reaction(id) = signal {
+                    reactionStore.receiveSignal(for: id)
+                    multiplayerActivityRefreshRevision &+= 1
+                    Task { await refreshActivityBell() }
+                    return
+                }
                 if case let .checklist(id) = signal {
                     Task { await feedViewModel.sharedChecklist?.receiveSignal(for: id) }
                     return
@@ -1314,6 +1331,7 @@ struct MainAppView: View {
                     searchCorpusStore.markStale()
                     Task {
                         await reconcileInvitationAccess(rootID)
+                        if !reconciledRevocations.contains(rootID) { reactionStore.allowAgain(root: rootID) }
                         if isSearchActive { await searchCorpusStore.refreshIfNeeded() }
                     }
                     return
@@ -1351,6 +1369,12 @@ struct MainAppView: View {
         }
         .environment(\.ownEntryProfile, profileStore.entryProfile)
         .environment(\.profileAvatars, avatarRegistry)
+        .onChange(of: reminderStore.clockTick) { _, _ in
+            guard scenePhase == .active else { return }
+            if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
+            Task { await refreshActivityBell() }
+        }
+        .environment(\.entryReactions, reactionStore)
         .environment(\.activityCenterStore, activityStore)
         .environment(\.openActivityReplyCue, openActivityReplyCue)
         // Shared collections model for every screen in this stack (including

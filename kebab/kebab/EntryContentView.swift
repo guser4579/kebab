@@ -84,6 +84,7 @@ struct EntryContentView: View {
                     .frame(height: 12)
             }
 
+            EntryReactionChips(entry: entry)
             EntryRootActionRow(
                 entry: entry,
                 feedViewModel: sharingViewModel,

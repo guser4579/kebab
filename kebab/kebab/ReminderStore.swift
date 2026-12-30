@@ -5,15 +5,26 @@
 
 import Combine
 import Foundation
+import Supabase
 
 /// Server persistence for reminders, abstracted for tests.
 protocol ReminderSyncing: AnyObject {
     func fetchAll() async throws -> [EntryReminder]
     func upsert(_ reminder: EntryReminder) async throws
     func delete(entryId: UUID) async throws
+    func upsert(_ reminder: EntryReminder, changedAt: Date, scheduleChange: Bool) async throws
+    func delete(entryId: UUID, changedAt: Date) async throws
 }
 
-extension ReminderRepository: ReminderSyncing {}
+extension ReminderSyncing {
+    func upsert(_ reminder: EntryReminder, changedAt: Date, scheduleChange: Bool) async throws {
+        try await upsert(reminder)
+    }
+
+    func delete(entryId: UUID, changedAt: Date) async throws {
+        try await delete(entryId: entryId)
+    }
+}
 
 /// Disk mirror of the reminder set, abstracted for tests.
 protocol ReminderPersisting: AnyObject {
@@ -29,6 +40,8 @@ nonisolated struct ReminderMirror: Codable, Equatable {
     var pendingSyncIds: [UUID] = []
     var pendingDeleteIds: [UUID] = []
     var bodies: [String: String] = [:]
+    var pendingDates: [UUID: Date]?
+    var pendingScheduleIds: [UUID]?
 }
 
 final class LocalStoreReminderPersistence: ReminderPersisting {
@@ -94,6 +107,11 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     private var userId: UUID?
     private var pendingSyncIds: Set<UUID> = []
     private var pendingDeleteIds: Set<UUID> = []
+    private var pendingDates: [UUID: Date] = [:]
+    private var pendingScheduleIds: Set<UUID> = []
+    private var pendingRevisions: [UUID: UUID] = [:]
+    private var flushTask: Task<Void, Never>?
+    private var refreshSequence = 0
     private var bodies: [UUID: String] = [:]
 
     private var storageKey: String {
@@ -132,6 +150,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         )
         pendingSyncIds = Set(mirror.pendingSyncIds)
         pendingDeleteIds = Set(mirror.pendingDeleteIds)
+        pendingDates = mirror.pendingDates ?? [:]
+        pendingScheduleIds = Set(mirror.pendingScheduleIds ?? mirror.pendingSyncIds)
+        pendingRevisions = Dictionary(uniqueKeysWithValues: pendingSyncIds.union(pendingDeleteIds).map { ($0, UUID()) })
         bodies = Dictionary(
             mirror.bodies.compactMap { key, value in
                 UUID(uuidString: key).map { ($0, value) }
@@ -148,7 +169,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             bodies: Dictionary(
                 bodies.map { ($0.key.uuidString, $0.value) },
                 uniquingKeysWith: { first, _ in first }
-            )
+            ),
+            pendingDates: pendingDates,
+            pendingScheduleIds: Array(pendingScheduleIds)
         )
         persistence.save(mirror, key: storageKey)
     }
@@ -229,10 +252,12 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         bodies[entry.id] = ReminderNotificationContent.body(for: entry, note: reminder.trimmedNote)
         pendingDeleteIds.remove(entry.id)
         pendingSyncIds.insert(entry.id)
+        pendingScheduleIds.insert(entry.id)
+        markWrite(for: entry.id)
         persist()
 
         await scheduleDelivery(for: reminder)
-        await pushUpsert(reminder)
+        await flushPendingWrites()
         return .saved(reminder)
     }
 
@@ -243,12 +268,14 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         reminders[entryId] = nil
         bodies[entryId] = nil
         pendingSyncIds.remove(entryId)
+        pendingScheduleIds.remove(entryId)
         pendingDeleteIds.insert(entryId)
+        markWrite(for: entryId)
         if foregroundDelivery?.entryId == entryId { foregroundDelivery = nil }
         persist()
 
         await scheduler.cancel(entryIds: [entryId])
-        await pushDelete(entryId: entryId)
+        await flushPendingWrites()
     }
 
     /// The user revisited a delivered entry — the unread state ends here.
@@ -258,9 +285,10 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         reminder.acknowledgedAt = now()
         reminders[entryId] = reminder
         pendingSyncIds.insert(entryId)
+        markWrite(for: entryId)
         if foregroundDelivery?.entryId == entryId { foregroundDelivery = nil }
         persist()
-        Task { await pushUpsert(reminder) }
+        Task { await flushPendingWrites() }
     }
 
     /// The user dismissed the delivered note banner — the last piece of
@@ -270,8 +298,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         reminder.noteDismissedAt = now()
         reminders[entryId] = reminder
         pendingSyncIds.insert(entryId)
+        markWrite(for: entryId)
         persist()
-        Task { await pushUpsert(reminder) }
+        Task { await flushPendingWrites() }
     }
 
     /// Entry deletion cleanup: cancel delivery, drop the metadata, and
@@ -286,13 +315,15 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         reminders[id] = nil
         bodies[id] = nil
         pendingSyncIds.remove(id)
+        pendingScheduleIds.remove(id)
         pendingDeleteIds.insert(id)
+        markWrite(for: id)
         if deepLinkEntryId == id { deepLinkEntryId = nil }
         if foregroundDelivery?.entryId == id { foregroundDelivery = nil }
         persist()
         Task {
             await scheduler.cancel(entryIds: [id])
-            await pushDelete(entryId: id)
+            await flushPendingWrites()
         }
     }
 
@@ -303,11 +334,14 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// authoritative).
     func refresh() async {
         guard userId != nil else { return }
+        refreshSequence += 1
+        let request = refreshSequence
         await refreshAuthorization()
         await flushPendingWrites()
 
         do {
             let serverRows = try await repository.fetchAll()
+            guard request == refreshSequence else { return }
             var merged: [UUID: EntryReminder] = [:]
             for row in serverRows where !pendingDeleteIds.contains(row.entryId) {
                 merged[row.entryId] = row
@@ -329,47 +363,69 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         await reconcileScheduling()
     }
 
+    func retryPendingActivityWrites() async {
+        await flushPendingWrites()
+    }
+
+    func handleAccessLoss(entryId: UUID) {
+        refreshSequence += 1
+        reminders[entryId] = nil
+        bodies[entryId] = nil
+        pendingSyncIds.remove(entryId)
+        pendingScheduleIds.remove(entryId)
+        pendingDeleteIds.remove(entryId)
+        pendingDates.removeValue(forKey: entryId)
+        pendingRevisions.removeValue(forKey: entryId)
+        if deepLinkEntryId == entryId { deepLinkEntryId = nil }
+        if foregroundDelivery?.entryId == entryId { foregroundDelivery = nil }
+        persist()
+        Task { await scheduler.cancel(entryIds: [entryId]) }
+    }
+
+    private func markWrite(for id: UUID) {
+        refreshSequence += 1
+        pendingDates[id] = now()
+        pendingRevisions[id] = UUID()
+    }
+
     private func flushPendingWrites() async {
-        for id in pendingDeleteIds {
-            do {
-                try await repository.delete(entryId: id)
-                pendingDeleteIds.remove(id)
-            } catch {
-                // Retried on the next refresh.
-            }
+        if let flushTask {
+            await flushTask.value
+            return
         }
-        for id in pendingSyncIds {
-            guard let reminder = reminders[id] else {
-                pendingSyncIds.remove(id)
+        let task = Task { [weak self] in
+            if let self { await self.processWrites() }
+        }
+        flushTask = task
+        await task.value
+        flushTask = nil
+    }
+
+    private func processWrites() async {
+        var attempted = Set<UUID>()
+        while let (id, revision) = pendingRevisions.first(where: { !attempted.contains($0.value) }) {
+            attempted.insert(revision)
+            let date = pendingDates[id] ?? now()
+            do {
+                if pendingDeleteIds.contains(id) {
+                    try await repository.delete(entryId: id, changedAt: date)
+                } else if let reminder = reminders[id] {
+                    try await repository.upsert(reminder, changedAt: date, scheduleChange: pendingScheduleIds.contains(id))
+                }
+            } catch {
+                if (error as? PostgrestError)?.code == "PT404", pendingRevisions[id] == revision {
+                    handleAccessLoss(entryId: id)
+                }
                 continue
             }
-            do {
-                try await repository.upsert(reminder)
-                pendingSyncIds.remove(id)
-            } catch {
-                // Retried on the next refresh.
-            }
-        }
-        persist()
-    }
-
-    private func pushUpsert(_ reminder: EntryReminder) async {
-        do {
-            try await repository.upsert(reminder)
-            pendingSyncIds.remove(reminder.entryId)
+            // An edit or clear made during a write must stay pending.
+            guard pendingRevisions[id] == revision else { continue }
+            pendingSyncIds.remove(id)
+            pendingScheduleIds.remove(id)
+            pendingDeleteIds.remove(id)
+            pendingDates.removeValue(forKey: id)
+            pendingRevisions.removeValue(forKey: id)
             persist()
-        } catch {
-            // Stays queued; the next refresh retries.
-        }
-    }
-
-    private func pushDelete(entryId: UUID) async {
-        do {
-            try await repository.delete(entryId: entryId)
-            pendingDeleteIds.remove(entryId)
-            persist()
-        } catch {
-            // Stays queued; the next refresh retries.
         }
     }
 

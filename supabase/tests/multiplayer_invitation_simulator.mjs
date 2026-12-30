@@ -8,8 +8,9 @@ import { call, login, createEntry } from "./multiplayer_live_test.mjs";
 import { buildShareEmailHandler } from "../functions/multiplayer-share-email/handler.mjs";
 
 const collectionNavigation = process.argv.includes("--collection-navigation");
-const port = collectionNavigation ? 55567 : 55566;
-const fixtureName = collectionNavigation ? "collection-126" : "invitation-114";
+const reactionActivity = process.argv.includes("--reactions-127");
+const port = reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
+const fixtureName = reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
 const backend = "http://127.0.0.1:55540";
 const mail = "http://127.0.0.1:55543";
 const suffix = randomUUID();
@@ -102,6 +103,30 @@ if (collectionNavigation) {
   const longParent = seedCollection("Work Design and Technology Archive", null, longParentEntry);
   seedCollection("AI", longParent);
   seedCollection("Artificial Intelligence Planning Archive", longParent, longChildEntry);
+}
+if (reactionActivity) {
+  const shared = await createEntry(call, author, "Reaction 127 shared thought");
+  const { context_id: context } = await call("/rest/v1/rpc/multiplayer_share_with_email", {
+    method: "POST", jwt: author.jwt, body: {
+      p_entry_id: shared, p_email: recipient.email, p_mutation_id: randomUUID(),
+      p_opaque_token: randomBytes(32).toString("base64url")
+    }
+  });
+  const comment = randomUUID();
+  await call("/rest/v1/rpc/multiplayer_append_reply", {
+    method: "POST", jwt: author.jwt, body: {
+      p_entry_id: comment, p_context_id: context, p_parent_id: shared,
+      p_content: "Reaction 127 exact comment", p_mutation_id: comment
+    }
+  });
+  const personal = await createEntry(call, author, "Reaction 127 personal thought");
+  await call("/rest/v1/rpc/write_entry_reminder_127", {
+    method: "POST", jwt: author.jwt, body: {
+      p_entry_id: personal, p_changed_at: new Date().toISOString(),
+      p_reminder: { fire_at: new Date(Date.now() - 60_000).toISOString(), mode: "scheduled",
+        created_at: new Date(Date.now() - 600_000).toISOString(), note: "Read the first sentence again." }
+    }
+  });
 }
 const client118 = process.argv.includes("--client-118");
 if (client118) {

@@ -191,12 +191,20 @@ private struct EntryBodyLayout: Layout {
 struct ProfileRail<Content: View>: View {
     let person: EntryIdentity.Person?
     var alignment: VerticalAlignment = .top
+    var symbol: String? = nil
     @ViewBuilder let content: () -> Content
     private var dimensions = ProfileRailDimensions()
 
     var body: some View {
         HStack(alignment: alignment, spacing: Style.Spacing.x3) {
-            IdentityAvatar(person: person, diameter: dimensions.avatarDiameter)
+            if let symbol {
+                Icon(symbol)
+                    .foregroundStyle(Style.Color.secondary)
+                    .frame(width: dimensions.avatarDiameter, height: dimensions.avatarDiameter)
+                    .accessibilityHidden(true)
+            } else {
+                IdentityAvatar(person: person, diameter: dimensions.avatarDiameter)
+            }
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

@@ -13,12 +13,17 @@ nonisolated struct MultiplayerActivity: Codable, Equatable, Identifiable, Sendab
     var request_id: UUID?
     var dismissed_at: Date?
     var snoozed_until: Date?
+    var emoji: String?
+    var reminder_note: String?
+    var is_reply: Bool?
 
     func title(viewer: UUID?) -> String {
         switch kind {
         case "entry_shared": "An entry was shared with you"
         case "invite_accepted": actor?.person_id == viewer ? "You joined a shared entry" : "Your invitation was accepted"
         case "reply_added": "New comment on a shared entry"
+        case "reaction_added": "Reacted \(emoji ?? "") to your \(is_reply == true ? "comment" : "entry")"
+        case "reminder_due": "Reminder due"
         case "access_requested": "Someone requested access to a private reference"
         case "access_request_approved": "A private reference is now available"
         case "access_request_denied": "An access request was declined"
@@ -158,7 +163,7 @@ struct MultiplayerRepository {
 
     func activityPage(before: UUID? = nil) async throws -> [MultiplayerActivity] {
         let parameters = before.map { ["p_before_id": $0] } ?? [:]
-        return try await supabase.rpc("multiplayer_activity_page_125", params: parameters).execute().value
+        return try await supabase.rpc("multiplayer_activity_page_127", params: parameters).execute().value
     }
 
     func activityReplyCues() async throws -> [ActivityReplyCue] {
@@ -172,7 +177,7 @@ struct MultiplayerRepository {
             let p_mutation_id: UUID
             let p_snoozed_until: Date?
         }
-        _ = try await supabase.rpc("multiplayer_set_activity_state_125", params: Parameters(
+        _ = try await supabase.rpc("multiplayer_set_activity_state_127", params: Parameters(
             p_notification_ids: change.notificationIDs, p_action: change.action,
             p_mutation_id: change.id, p_snoozed_until: change.snoozedUntil
         )).execute()
@@ -296,7 +301,7 @@ struct MultiplayerRepository {
     }
 
     func hasUnread() async throws -> Bool {
-        try await supabase.rpc("multiplayer_activity_has_unread_125").execute().value
+        try await supabase.rpc("multiplayer_activity_has_unread_127").execute().value
     }
 
     private nonisolated struct LinkDecision: Encodable {
