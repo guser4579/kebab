@@ -175,8 +175,6 @@ struct SharedEntryDetailHeader: View {
                     .lineLimit(2)
             } else {
                 Text(title)
-                    .lineLimit(3)
-                    .truncationMode(.middle)
             }
         }
         .font(Style.Typography.body().weight(.semibold))
