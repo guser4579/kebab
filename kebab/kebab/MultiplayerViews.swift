@@ -187,7 +187,7 @@ struct SharedEntryLinkView: View {
 
 struct MultiplayerActivityView: View {
     let repository: MultiplayerRepository
-    let activity: ActivityCenterStore
+    @ObservedObject var activity: ActivityCenterStore
     var refreshRevision: Int = 0
     let open: (UUID, Date?) async -> Bool
     var onRead: () async -> Void = {}
@@ -214,6 +214,11 @@ struct MultiplayerActivityView: View {
                              pendingRequests: Set(accessRequests.map(\.id)))
     }
 
+    private var hasInboxContent: Bool {
+        !groups.isEmpty || activity.canLoadEarlier ||
+            (scope == .inbox && (!accessRequests.isEmpty || !linkRequests.isEmpty || savedInvitation != nil))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
@@ -233,6 +238,10 @@ struct MultiplayerActivityView: View {
                 if let scrollAnchor, !current.contains(scrollAnchor) { self.scrollAnchor = nil }
             }
             .refreshable { await refresh() }
+            // A pull on an empty viewport can leave SwiftUI's lazy layout
+            // anchored to no rows. Mount a new scroll view when content
+            // first arrives. Nonempty refreshes keep their existing view.
+            .id(hasInboxContent)
         }
         .ignoresSafeArea(edges: .top)
         .background(Style.Color.background.ignoresSafeArea())

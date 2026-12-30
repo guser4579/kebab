@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Observation
 import OSLog
@@ -92,7 +93,7 @@ nonisolated struct ActivityGroup: Identifiable, Equatable {
 }
 
 @MainActor @Observable
-final class ActivityCenterStore {
+final class ActivityCenterStore: ObservableObject {
     enum LoadState: Equatable {
         case initialLoading, loaded, confirmedEmpty, refreshing, failed
     }
@@ -113,10 +114,15 @@ final class ActivityCenterStore {
     private let generation: UUID
     private let currentViewer: () -> UUID?
     private let fetchPage: (UUID?) async throws -> [MultiplayerActivity]
-    private var serverRows: [MultiplayerActivity] = []
+    @ObservationIgnored let objectWillChange = ObservableObjectPublisher()
+    private var serverRows: [MultiplayerActivity] = [] {
+        willSet { objectWillChange.send() }
+    }
     private var replyCues: [UUID: ActivityReplyCue] = [:]
     private(set) var pending: [ActivityChange] = []
-    private(set) var state: LoadState = .initialLoading
+    private(set) var state: LoadState = .initialLoading {
+        willSet { if state != newValue { objectWillChange.send() } }
+    }
     private(set) var hasMore = false
     private(set) var hasAppliedPage = false
     private var hasSnapshot = false

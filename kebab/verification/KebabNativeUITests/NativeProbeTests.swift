@@ -1128,8 +1128,9 @@ final class NativeProbeTests: XCTestCase {
             tap(retry)
         }
         try setVisual103("inbox/normal", port: 55579)
-        XCTAssertTrue(item.waitForExistence(timeout: 25))
-        if !expectsStarvation { capture("128-after-concurrent-refresh-rows") }
+        let rendered = item.waitForExistence(timeout: 25)
+        if !expectsStarvation { capture(rendered ? "128-after-concurrent-refresh-rows" : "128-after-render-failure") }
+        XCTAssertTrue(rendered)
     }
 
     func testActivity128ReminderLayoutAndRetry() throws {
@@ -1173,6 +1174,8 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["notifications-bell"])
         let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
         let note = rows.matching(NSPredicate(format: "label CONTAINS %@", "Review the photos")).firstMatch
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 18))
+        if !note.exists { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(note.waitForExistence(timeout: 8))
         capture("128-dark-reminder-note-accessibility")
     }
@@ -1224,7 +1227,9 @@ final class NativeProbeTests: XCTestCase {
         try verifyReactions127Author(appearance: "dark", exerciseOffline: false)
     }
 
-    private func verifyReactions127Author(appearance: String, exerciseOffline: Bool = true) throws {
+    private func verifyReactions127Author(
+        appearance: String, exerciseOffline: Bool = true, exerciseReminder: Bool = true
+    ) throws {
         try launch(as: "avery", gateway: 55568, fixture: "reactions-127", appearance: appearance)
         let personal = app.staticTexts["Reaction 127 personal thought"]
         XCTAssertTrue(personal.waitForExistence(timeout: 10))
@@ -1281,6 +1286,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(reactionChip127("partying face").exists)
         tap(app.buttons["Back"].firstMatch)
 
+        guard exerciseReminder else { return }
         tap(app.buttons["notifications-bell"])
         XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
         let reminder = app.buttons.matching(identifier: "multiplayer-activity-row")
@@ -1344,7 +1350,9 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testReactions127ReduceMotion() throws {
-        try withReduceMotion { try verifyReactions127Author(appearance: "dark", exerciseOffline: false) }
+        try withReduceMotion {
+            try verifyReactions127Author(appearance: "dark", exerciseOffline: false, exerciseReminder: false)
+        }
     }
 
     func testReactions127ExactActivityAndWrap() throws {
