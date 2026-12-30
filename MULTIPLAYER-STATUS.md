@@ -9,6 +9,76 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 127
+
+Build 127 adds emoji reactions to entries and comments, and brings due private
+reminders into Activity Center. The signed source is
+`ba9ffe6aa68508efb44d07de82e134336f9714ac` on `codex/reactions-127`.
+
+- A shared quick picker, searchable Unicode catalog, wrapping chips, and
+  attribution serve entries and replies. The chip gesture also exposes an
+  accessibility action for attribution. A scoped Realtime signal refreshes
+  the affected content. The account-scoped write journal preserves optimistic
+  state through retries and relaunch.
+- Another user's reaction creates Activity for the content author. Groups link
+  to the exact entry or comment. A previously removed reaction can return to
+  the summary without creating a new unread receipt. Pending access decisions
+  retain their existing priority.
+- Due reminders are reconciled from the personal schedule and survive a missed
+  system notification. Activity Center uses its existing read, dismiss,
+  Undo, and snooze actions for both new types. Reminder notes stay private.
+- Hosted migration `20261230134822` applies repository migration
+  `20261231230000_reactions_activity_127.sql`. Post-verification inventory
+  showed 11 active accounts and 51 schedules after fixture cleanup. The
+  hosted contract verified audience, multi-user counts and Realtime,
+  unauthorized access, exact-content grouping, rescheduling, and
+  revocation. The Build 125 Activity contract and hosted multiplayer and
+  private media regression passed.
+  [Architecture and discovery](/Users/seanforquer/Documents/Codex/Kebab-Reactions-127/REACTIONS-ACTIVITY-AUDIT.md) ·
+  [Migration receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/hosted-migration-receipt.json) ·
+  [Hosted feature contract](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/hosted-reactions-contract.log) ·
+  [Hosted baseline Activity regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/hosted-activity-125-regression.log) ·
+  [Hosted multiplayer regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/hosted-multiplayer-regression.log).
+- Debug passed 319 tests and Release passed 318 tests in 28 suites. Native
+  tests exercised iPhone 17 Pro Max and iPhone SE in light and dark,
+  Accessibility Large, and Reduce Motion. They covered picker search,
+  keyboard focus and dismissal, contributor attribution, exact reply
+  reactions, wrapped chips, offline relaunch, missed reminders, and opening
+  Activity and returning with the previous position. The hosted native test
+  captured a collaborator's live reaction during scrolling with a stable
+  entry text anchor and an unread bell.
+  [Debug](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Debug-SignedSource.xcresult) ·
+  [Release](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Release-SignedSource.xcresult) ·
+  [Native author flow](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Author-Light-Verified.xcresult) ·
+  [Native shared reply](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Shared-Dark-Verified.xcresult) ·
+  [Native Activity and wrapping](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Activity-Wrap.xcresult) ·
+  [Native Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/AX-Keyboard-Verified.xcresult) ·
+  [Native Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Reduce-Motion.xcresult) ·
+  [Native hosted scrolling](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Hosted-Live-Scroll.xcresult).
+- Visual QA inspected native picker entrance and exit, one sheet during
+  search, keyboard continuity, attribution, wrapped chips, and the live
+  feed while scrolling.
+  [Author and offline recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Author-Light-Verified.mp4) ·
+  [Dark reply recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Shared-Dark-Verified.mp4) ·
+  [Activity and wrapped chips recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Activity-Wrap.mp4) ·
+  [Accessibility Large recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/AX-Keyboard-Verified.mp4) ·
+  [Reduce Motion recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Reduce-Motion.mp4) ·
+  [Hosted live scrolling recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Hosted-Live-Scroll.mp4).
+- Simulator accessibility labels, selection traits, and actions were
+  checked. Spoken VoiceOver and the felt sheet haptic await a physical
+  iPhone.
+- The signed archive and Apple Distribution IPA passed bundle, signature,
+  hosted configuration, and external TestFlight eligibility checks. App
+  Store Connect accepted 1.0 (127) at 9:01:41 a.m. ET on December 30, 2026
+  and reported processing.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/Kebab-1.0-127.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/ipa-sha256.txt) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-127-Evidence.0Ylpdy/upload.log).
+- App Store Connect asks for Apple sign-in in Safari. Build availability
+  in `kebab-beta` and assignment to `kebab-beta-ext` are pending.
+  [App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios).
+
 ## Client 126
 
 Build 126 is the collection-navigation and feed-interaction polish pass.
