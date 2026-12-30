@@ -9,13 +9,36 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 134
+
+The signed source for 1.0 (134) is
+`bc79932d0b9e18a469fadccd14754b57ec1fce5a` on `codex/bug-audit-134`.
+
+- The new-entry counter distinguishes genuine new roots above the visible
+  anchor from movement of existing roots. Optimistic removal clears every
+  feed copy. Database timestamps preserve their explicit offsets and compact
+  controls have the intended hit areas.
+- Debug passed **350** tests and Release passed **349**, each in **33**
+  suites. **22** native scenarios passed. Hosted authorization and Realtime
+  passed against the existing deployed schema, with **20** synthetic
+  accounts cleaned up across the successful runs.
+  [Audit](BUG-AUDIT.md) · [Verification and recordings](BUG-AUDIT-VERIFICATION.md).
+- Apple accepted the upload at **4:58:12 p.m. ET** on December 30, 2026.
+  App Store Connect showed **Testing** for **1.0 (134)** in both groups
+  at approximately **5:02 p.m. ET**. External distribution completed through
+  TestFlight Beta App Review with automatic tester notification.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) · [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/upload.log) ·
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/Kebab-1.0-134.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/ipa-verification.json).
+
 ## Client 133
 
 The signed source for the local 1.0 (133) candidate is
 `1fa899471d70bdacca6c23e07c23a70dad7ec900` on
 `codex/infrastructure-133`. Sean confirmed Build 133 physical-device
-verification complete. Build 132 remains the recorded TestFlight build in
-both groups.
+verification complete. Build 132 was the recorded TestFlight build at the
+end of this foundation pass.
 
 - Shared tokens, Back controls, protected sheet lookup states, motion roles
   and exact reply receipt logic carry forward the Build 132 presentation and

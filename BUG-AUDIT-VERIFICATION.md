@@ -12,7 +12,7 @@ existing schema. [Findings](BUG-AUDIT.md) · [Open decisions](BUG-AUDIT-DECISION
 | --- | --- |
 | Debug and Release | **350 Debug** and **349 Release** tests passed in **33 suites each**. [Debug](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Debug-Verified.xcresult) · [Release](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Release-Verified.xcresult). The first Release run exposed another test racing the initial reminder refresh. Awaiting the startup task made the cold-launch assertion deterministic without changing delivery. [Initial run](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/release-final.log). |
 | Counter and deletion regressions | The same tests recorded three failing assertions against the baseline. New coverage separates the visible anchor and arrival interval from chronology, and protects removal and access boundaries. [Baseline tests](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Baseline-Counter.xcresult). |
-| Local services | Shared chronology, four-account scope, independent reply receipts, reactions, private reminders and invitation expiry/reuse passed. [Shared activity](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-shared_feed_activity_130.log) · [Reactions](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-reactions_activity_127.log) · [Reminders](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-reminder_activity_128.log) · [Invitations](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-invitations-verified.log). |
+| Local services | Shared chronology, four-account scope, independent reply receipts, reactions, private reminders and invitation expiry/reuse passed. The 48 scoped local synthetic accounts were retired, with zero active afterward. [Shared activity](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-shared_feed_activity_130.log) · [Reactions](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-reactions_activity_127.log) · [Reminders](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-reminder_activity_128.log) · [Invitations](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-invitations-verified.log) · [Cleanup](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/local-fixture-cleanup-verified.log). |
 | Hosted services | Authorization and Realtime isolation, reactions, reminders, invitation preview, email, reuse and private signed media passed on tagged fixtures. The current device also lost its open entry and cached inbox on revocation. Each authorized Realtime check observed one delivery and the outsider observed zero. Cleanup was verified for all **20** synthetic accounts across the six successful runs. [Chronology](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/hosted-shared-activity.log) · [Authorization](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/hosted-activity-authorization.log) · [Native revoke](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/hosted-native-revocation.log) · [Reactions](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/hosted-reactions-127.log) · [Reminders](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/hosted-activity-polish-128.log) · [Invitations](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/hosted-invitations-verified.log). |
 
 ## Native, rendered and offline evidence
@@ -47,7 +47,7 @@ complete. Voice input review was limited to permissions and capture routing.
 This pass did not establish end-to-end microphone capture or device-wide
 memory and frame-time budgets.
 
-## Signed candidate
+## Signed release
 
 The archive and exported IPA validated as `com.sean.kebab` **1.0 (134)** under
 Apple Distribution team `CPAS7LJ7Q5`. The archive enables hosted multiplayer
@@ -55,3 +55,10 @@ with no Debug QA bootstrap or debugging entitlement.
 [Archive](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/Kebab-1.0-134.xcarchive) ·
 [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/ipa-verification.json) ·
 [IPA checksum](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/ipa-sha256.txt).
+
+Apple confirmed the upload at **4:58:12 p.m. ET** on December 30, 2026.
+App Store Connect showed **Testing** for 1.0 (134) in both groups at
+approximately **5:02 p.m. ET**. The internal group picked up the build
+automatically. The external group passed TestFlight Beta App Review with
+automatic tester notification enabled. [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Bug-Audit-134-Evidence/Delivery/upload.log) ·
+[kebab-beta Builds](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) · [kebab-beta-ext Builds](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds).
