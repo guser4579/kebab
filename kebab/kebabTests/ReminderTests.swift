@@ -841,7 +841,7 @@ struct ReminderTests {
         let second = Self.makeHarness(
             persistence: persistence, repository: repository, scheduler: scheduler
         )
-        await second.store.refresh()
+        await second.initialRefresh?.value
 
         #expect(scheduler.scheduled[entry.id]?.fireAt == fireAt)
         // The Random rule's cousin: reconciliation reschedules, never re-times.
