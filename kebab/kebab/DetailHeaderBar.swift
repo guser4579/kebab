@@ -36,6 +36,7 @@ struct DetailHeaderBar<Context: View>: View {
                     context
                 }
                 .padding(.horizontal, Style.Spacing.x4)
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 topBar
             }
@@ -88,6 +89,7 @@ struct SharedEntryDetailHeader: View {
     let onBack: () -> Void
     @Environment(\.partialSheets) private var partialSheets
     @Environment(\.sharedPeopleRevision) private var peopleRevision
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var people: [EntryIdentity.Person]?
 
@@ -97,25 +99,36 @@ struct SharedEntryDetailHeader: View {
         let active: Bool
     }
 
+    private var title: String {
+        entry.identity.map { "\($0.author.name)’s shared entry" } ?? "Shared entry"
+    }
+
+    private var subtitle: String? {
+        people.map { $0.count == 1 ? "1 person in this entry" : "\($0.count) people in this entry" }
+    }
+
     var body: some View {
         DetailHeaderBar(onBack: onBack) {
             HStack(alignment: .center, spacing: Style.Spacing.x3) {
                 Button(action: showPeople) {
                     VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                        if let people, !people.isEmpty {
+                        if !typeSize.isAccessibilitySize, let people, !people.isEmpty {
                             ViewThatFits(in: .horizontal) {
                                 avatarStack(people)
                                 Color.clear.frame(width: 0, height: 0)
                             }
                         }
-                        Text(entry.identity.map { "\($0.author.name)’s shared entry" } ?? "Shared entry")
+                        Text(title)
                             .font(Style.Typography.body().weight(.semibold))
                             .foregroundStyle(Style.Color.primaryText)
+                            .lineLimit(3)
+                            .truncationMode(.middle)
                             .fixedSize(horizontal: false, vertical: true)
-                        if let people {
-                            Text(people.count == 1 ? "1 person in this entry" : "\(people.count) people in this entry")
+                        if let subtitle {
+                            Text(subtitle)
                                 .font(Style.Typography.meta())
                                 .foregroundStyle(Style.Color.secondary)
+                                .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -125,6 +138,7 @@ struct SharedEntryDetailHeader: View {
                     .accessibilityElement(children: .combine)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityHint("Shows people in this entry")
                 .accessibilityIdentifier("shared-entry-people")
                 Text("SHARED")
@@ -134,6 +148,7 @@ struct SharedEntryDetailHeader: View {
                     .padding(.vertical, Style.Spacing.base)
                     .background(Style.Color.linkAccent.opacity(0.12), in: Capsule())
                     .fixedSize()
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .accessibilityIdentifier("shared-entry-status")
             }
         }

@@ -1302,6 +1302,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(header.label.contains("Avery Carter"))
         XCTAssertEqual(header.frame.midY, pill.frame.midY, accuracy: 1)
         XCTAssertLessThan(header.frame.maxX, pill.frame.minX)
+        XCTAssertGreaterThanOrEqual(header.frame.minY, 35)
+        XCTAssertLessThan(header.frame.maxY, app.frame.height * 0.45)
         XCTAssertFalse(app.buttons.matching(identifier: "More entry actions").allElementsBoundByIndex.contains {
             $0.frame.midY >= header.frame.minY && $0.frame.midY <= header.frame.maxY
         })

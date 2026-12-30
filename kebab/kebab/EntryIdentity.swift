@@ -330,9 +330,9 @@ struct IdentityAvatar: View {
                 Circle().fill(Style.Color.secondary.opacity(0.10))
             } else if let person {
                 Text(person.initials)
-                    .font(Style.Typography.face(13, .medium))
+                    .font(Style.Typography.face(min(13, diameter / 2), .medium))
                     .minimumScaleFactor(0.65)
-                    .padding(.horizontal, 5)
+                    .padding(.horizontal, min(5, diameter * 0.12))
                     .foregroundStyle(Style.Color.secondary)
                     .lineLimit(1)
             }
