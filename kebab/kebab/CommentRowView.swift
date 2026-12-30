@@ -66,10 +66,7 @@ struct CommentRowView: View {
                     }
 
                     if delivery == nil {
-                        let hasMedia = !comment.imageAttachments.isEmpty || !comment.visibleFileAttachments.isEmpty
-                        let mediaGap = showsMedia && hasMedia && !preservesMediaGap ? Style.Spacing.x2 : 0
-                        let actionGap = showsReplyAffordance ? Style.Spacing.x3 : 0
-                        EntryReactionChips(entry: comment, emptyGap: mediaGap + actionGap)
+                        EntryReactionChips(entry: comment, showsActions: showsReplyAffordance)
                     }
 
                     if showsReplyAffordance {

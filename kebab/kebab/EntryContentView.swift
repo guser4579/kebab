@@ -76,8 +76,7 @@ struct EntryContentView: View {
                 SourceCardView(attachment: link)
             }
 
-            EntryReactionChips(entry: entry, emptyGap:
-                    (!entry.isTombstone || entry.content.isEmpty) ? Style.Spacing.x3 : 0)
+            EntryReactionChips(entry: entry, showsActions: !entry.isTombstone || entry.content.isEmpty)
             EntryRootActionRow(
                 entry: entry,
                 feedViewModel: sharingViewModel,

@@ -721,23 +721,17 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(body.waitForNonExistence(timeout: 8))
     }
 
-    func testClient117ActivityFailureHasVisibleRetry() throws {
+    func testClient117ActivityFailureRecoversByPulling() throws {
         try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: "dark")
         try setVisual103("activity/slow-failure", port: 55566)
         defer { try? setVisual103("activity/normal", port: 55566) }
         tap(app.buttons["notifications-bell"])
-        XCTAssertTrue(app.staticTexts["Loading activity…"].waitForExistence(timeout: 3))
-        capture("117-activity-loading-dark")
-        let retry = app.buttons["Retry loading activity"]
-        XCTAssertTrue(retry.waitForExistence(timeout: 12))
-        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
-        capture("117-activity-retry-dark")
+        XCTAssertTrue(app.staticTexts["activity-load-failed"].waitForExistence(timeout: 12))
+        assertQuietActivity()
         try setVisual103("activity/normal", port: 55566)
-        tap(retry)
+        pullActivity()
         let row = app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        XCTAssertFalse(retry.exists)
-        capture("117-activity-recovered-dark")
     }
 
     func testClient117PostedPhotoFailureAndRecovery() throws {
@@ -1120,12 +1114,12 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertTrue(initial.exists)
             capture("128-before-foreground-starvation")
         } else if !item.exists {
-            let retry = app.buttons["Retry loading activity"]
-            XCTAssertTrue(retry.waitForExistence(timeout: 10))
+            let failure = app.staticTexts["activity-load-failed"]
+            XCTAssertTrue(failure.waitForExistence(timeout: 10))
             XCTAssertFalse(initial.exists)
             capture("128-after-interrupted-request-retry")
             try setVisual103("inbox/normal", port: 55579)
-            tap(retry)
+            pullActivity()
         }
         try setVisual103("inbox/normal", port: 55579)
         let rendered = item.waitForExistence(timeout: 25)
@@ -1133,40 +1127,194 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(rendered)
     }
 
-    func testActivity128ReminderLayoutAndRetry() throws {
-        try launch(as: "avery", gateway: 55579, fixture: "activity-128", appearance: "light")
-        try setVisual103("inbox/malformed", port: 55579)
-        defer { try? setVisual103("inbox/normal", port: 55579) }
+    private func pullActivity() {
+        let scroll = app.scrollViews["activity-inbox-scroll"].firstMatch
+        XCTAssertTrue(scroll.waitForExistence(timeout: 8))
+        let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.17))
+        let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.81))
+        start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
+    }
+
+    private func assertQuietActivity() {
+        for label in ["Refresh", "Retry", "Retry loading activity", "Snooze", "Snoozed", "Dismiss", "Dismissed", "Activity actions"] {
+            XCTAssertFalse(app.buttons[label].exists, "Unexpected Activity button: \(label)")
+        }
+        for label in ["Showing last synced activity", "Refreshing activity…", "Activity changes will sync when connected."] {
+            XCTAssertFalse(app.staticTexts[label].exists, "Unexpected refresh status: \(label)")
+        }
+        let menus = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@",
+            "activity-group-actions-", "activity-item-actions-"
+        ))
+        XCTAssertEqual(menus.count, 0)
+    }
+
+    func testPolish129ActivityFailurePullRecoveryAndRead() throws {
+        try launch(as: "avery", gateway: 55581, fixture: "polish-129", appearance: "light")
+        try setVisual103("inbox/malformed", port: 55581)
+        defer { try? setVisual103("inbox/normal", port: 55581) }
         tap(app.buttons["notifications-bell"])
-        let retry = app.buttons["Retry loading activity"]
-        XCTAssertTrue(retry.waitForExistence(timeout: 12))
-        capture("128-decode-failure-retry")
-        try setVisual103("inbox/normal", port: 55579)
-        tap(retry)
+        let failure = app.staticTexts["activity-load-failed"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["No activity yet"].exists)
+        assertQuietActivity()
+        capture("129-initial-failure-pull-instruction")
+        try setVisual103("inbox/normal", port: 55581)
+        pullActivity()
         let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
         let note = rows.matching(NSPredicate(format: "label CONTAINS %@", "Review the photos")).firstMatch
         let noNote = rows.matching(NSPredicate(format: "label CONTAINS %@", "128 candidate · no note")).firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertTrue(note.waitForExistence(timeout: 14))
         XCTAssertTrue(noNote.exists)
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 8))
         XCTAssertTrue(note.label.contains("128 candidate · with note"))
-        XCTAssertTrue(note.label.range(of: "Review the photos")!.lowerBound <
-                      note.label.range(of: "128 candidate · with note")!.lowerBound)
         XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "HISTORICAL NOTE")).firstMatch.exists)
         XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "FUTURE NOTE")).firstMatch.exists)
-        capture("128-light-reminder-note-and-preview")
+        assertQuietActivity()
+        capture("129-activity-recovered-centered-clocks")
         tap(note)
         XCTAssertTrue(app.staticTexts["128 candidate · with note"].waitForExistence(timeout: 12))
         tap(app.buttons["Back"])
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertEqual(note.value as? String, "Read")
-        try setVisual103("network/down", port: 55579)
-        defer { try? setVisual103("network/up", port: 55579) }
+
+        try setVisual103("network/down", port: 55581)
+        defer { try? setVisual103("network/up", port: 55581) }
         app.terminate()
         app.launch()
         tap(app.buttons["notifications-bell"])
-        XCTAssertTrue(retry.waitForExistence(timeout: 15))
+        XCTAssertTrue(failure.waitForExistence(timeout: 15))
         XCTAssertGreaterThan(rows.count, 0)
-        capture("128-offline-relaunch-stale-rows")
+        assertQuietActivity()
+        capture("129-offline-relaunch-retained-rows")
+        try setVisual103("network/up", port: 55581)
+        pullActivity()
+        XCTAssertTrue(note.waitForExistence(timeout: 14))
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 8))
+    }
+
+    func testPolish129ActivityDarkAccessibility() throws {
+        try launch(as: "avery", gateway: 55581, fixture: "polish-129", appearance: "dark")
+        tap(app.buttons["notifications-bell"])
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 16))
+        assertQuietActivity()
+        capture("129-dark-short-reminder")
+        let note = rows.matching(NSPredicate(format: "label CONTAINS %@", "Review the photos")).firstMatch
+        if !note.isHittable { app.scrollViews["activity-inbox-scroll"].swipeUp() }
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        capture("129-dark-multiline-reminder")
+    }
+
+    func testPolish129EmptyActivity() throws {
+        try launch(as: "blake", gateway: 55581, fixture: "polish-129", appearance: "dark")
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["No activity yet"].waitForExistence(timeout: 12))
+        assertQuietActivity()
+        capture("129-confirmed-empty")
+    }
+
+    func testPolish129ReactionRhythmLight() throws {
+        try verifyPolish129Reactions(appearance: "light")
+    }
+
+    func testPolish129ReactionRhythmDarkReduceMotion() throws {
+        try withReduceMotion { try verifyPolish129Reactions(appearance: "dark", evidence: "dark-reduce-motion") }
+    }
+
+    func testPolish129ReactionRhythmDarkAccessibility() throws {
+        try verifyPolish129Reactions(appearance: "dark", evidence: "dark-accessibility")
+    }
+
+    private func verifyPolish129Reactions(appearance: String, evidence: String? = nil) throws {
+        try launch(as: "avery", gateway: 55581, fixture: "polish-129", appearance: appearance)
+        let single = app.staticTexts["129 single reaction"].firstMatch
+        scrollToBody(single)
+        tap(single)
+        let chips = app.descendants(matching: .any).matching(identifier: "entry-reaction-chip")
+        XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(chips.count, 1)
+        XCTAssertGreaterThanOrEqual(chips.firstMatch.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(chips.firstMatch.frame.height, 44)
+        capture("129-\(evidence ?? appearance)-single-pill")
+        tap(app.buttons["Back"])
+
+        let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 attachment and wrapped reactions")).firstMatch
+        scrollToBody(root)
+        tap(root)
+        let comment = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 multiline comment")).firstMatch
+        XCTAssertTrue(chips.element(boundBy: 9).waitForExistence(timeout: 10))
+        let rootChips = chips.allElementsBoundByIndex.prefix(10)
+        XCTAssertGreaterThan(Set(rootChips.map { Int($0.frame.midY) }).count, 1)
+        XCTAssertTrue(rootChips.allSatisfy { $0.frame.width >= 44 && $0.frame.height >= 44 })
+        if !chips.firstMatch.isHittable { scrollToBody(chips.firstMatch, scrollWhileOffscreen: true) }
+        capture("129-\(evidence ?? appearance)-wrapped-entry-attachment")
+        scrollToBody(comment, scrollWhileOffscreen: true)
+        let adds = app.buttons.matching(identifier: "add-entry-reaction")
+        XCTAssertTrue(adds.matching(NSPredicate(format: "label == %@", "Add reaction to comment")).firstMatch.exists)
+        capture("129-\(evidence ?? appearance)-multiline-comment")
+    }
+
+    func testPolish129CollectionEditContinuity() throws {
+        try launch(as: "avery", gateway: 55581, fixture: "polish-129", appearance: "light")
+        let entries = app.buttons.matching(identifier: "entry-collection")
+        let parent = entries.matching(NSPredicate(format: "label == %@", "129 Research")).firstMatch
+        let child = entries.matching(NSPredicate(format: "label == %@", "129 Notes")).firstMatch
+        let parentBody = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 parent edit")).firstMatch
+        let childBody = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 child edit")).firstMatch
+        let marker = UUID().uuidString.prefix(5)
+        func save(_ row: XCUIElement, addition: String) throws {
+            scrollToBody(row)
+            tap(try XCTUnwrap(moreAction(above: row)))
+            let edit = app.buttons["Edit entry"].firstMatch
+            XCTAssertTrue(edit.waitForExistence(timeout: 8))
+            tap(edit)
+            let editor = app.textViews["full-screen-text-editor"].firstMatch
+            XCTAssertTrue(editor.waitForExistence(timeout: 8))
+            tap(editor)
+            editor.typeKey(.rightArrow, modifierFlags: .command)
+            editor.typeText(" " + addition)
+            tap(app.buttons["full-screen-editor-submit"])
+            XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        }
+
+        try setVisual103("editor/slow", port: 55581)
+        defer { try? setVisual103("editor/normal", port: 55581) }
+        try save(parentBody, addition: "parent-\(marker)")
+        XCTAssertTrue(parent.exists)
+        capture("129-collection-label-pending-parent-save")
+        let savedParent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "parent-\(marker)")).firstMatch
+        XCTAssertTrue(savedParent.waitForExistence(timeout: 16))
+        XCTAssertTrue(parent.exists)
+        capture("129-collection-label-confirmed-parent-save")
+        tap(savedParent)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        XCTAssertTrue(savedParent.exists)
+        tap(app.buttons["Back"])
+        try setVisual103("editor/normal", port: 55581)
+
+        scrollToBody(childBody)
+        XCTAssertTrue(child.exists)
+        try setVisual103("network/down", port: 55581)
+        defer { try? setVisual103("network/up", port: 55581) }
+        try save(childBody, addition: "child-\(marker)")
+        XCTAssertTrue(child.exists)
+        app.terminate()
+        app.launch()
+        scrollToBody(childBody)
+        XCTAssertTrue(child.exists)
+        capture("129-offline-collection-label-relaunch")
+        try setVisual103("network/up", port: 55581)
+        let savedChild = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "child-\(marker)")).firstMatch
+        scrollToBody(savedChild, timeout: 25)
+        XCTAssertTrue(child.exists)
+        XCTAssertTrue(app.staticTexts["129 retained source"].exists)
+        capture("129-subcollection-label-after-offline-save")
+        tap(child)
+        let active = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "129 Research", "129 Notes")).firstMatch
+        XCTAssertTrue(active.waitForExistence(timeout: 10))
+        XCTAssertTrue(savedChild.exists)
+        capture("129-edited-subcollection-destination")
     }
 
     func testActivity128DarkReminders() throws {
@@ -4307,52 +4455,9 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(child.exists)
         XCTAssertEqual(child.frame.minY, before.minY, accuracy: 4)
 
-        func actions() {
-            let menu = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "activity-group-actions-replies-")).firstMatch
-            let viewport = app.frame.insetBy(dx: 0, dy: 100)
-            let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.43))
-            let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.68))
-            for _ in 0..<9 {
-                let frame = menu.frame
-                if !frame.isEmpty && viewport.contains(CGPoint(x: frame.midX, y: frame.midY)) { break }
-                let earlier = frame.isEmpty || frame.midY < viewport.minY
-                let start = earlier ? upper : lower
-                let end = earlier ? lower : upper
-                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.12)
-            }
-            XCTAssertTrue(viewport.contains(CGPoint(x: menu.frame.midX, y: menu.frame.midY)))
-            tap(menu)
-        }
-
-        func action(_ title: String) {
-            let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", title)).firstMatch
-            XCTAssertTrue(item.waitForExistence(timeout: 6))
-            tap(item)
-        }
-
-        actions()
-        action("Mark read")
-        waitFor(replyGroup, value: "Read")
-        actions()
-        action("Snooze until tomorrow")
-        XCTAssertTrue(replyGroup.waitForNonExistence(timeout: 8))
-        let snoozed = app.buttons["Snoozed"]
-        for _ in 0..<6 where !snoozed.isHittable { app.swipeDown() }
-        tap(snoozed)
-        XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
-        capture("125-\(fixture)-snoozed")
-        actions()
-        action("Unsnooze")
-        tap(app.buttons["Show inbox"].firstMatch)
-        actions()
-        action("Dismiss")
-        XCTAssertTrue(replyGroup.waitForNonExistence(timeout: 8))
-        let undo = app.buttons["Undo"].firstMatch
-        for _ in 0..<5 where !undo.isHittable { app.swipeDown() }
-        tap(undo)
-        XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
-        capture("125-\(fixture)-dismiss-undo")
+        XCTAssertEqual(child.value as? String, "Read")
+        assertQuietActivity()
+        capture("125-\(fixture)-after-reading-exact-reply")
 
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(bell.waitForExistence(timeout: 8))
@@ -4370,14 +4475,13 @@ final class NativeProbeTests: XCTestCase {
         app.launch()
         XCTAssertTrue(bell.waitForExistence(timeout: 15))
         tap(bell)
-        XCTAssertTrue(app.staticTexts["Showing last synced activity"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["activity-load-failed"].waitForExistence(timeout: 12))
         XCTAssertTrue(replyGroup.waitForExistence(timeout: 8))
         capture("125-\(fixture)-offline-relaunch")
         try setNetwork("up")
-        let retry = app.buttons["Retry loading activity"].firstMatch
-        tap(retry)
+        pullActivity()
         XCTAssertTrue(priority.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Showing last synced activity"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["activity-load-failed"].waitForNonExistence(timeout: 10))
     }
 
     func testHostedActivityRevocationClearsOpenEntryAndInbox() throws {

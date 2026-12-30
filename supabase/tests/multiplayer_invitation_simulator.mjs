@@ -9,9 +9,10 @@ import { buildShareEmailHandler } from "../functions/multiplayer-share-email/han
 
 const collectionNavigation = process.argv.includes("--collection-navigation");
 const reactionActivity = process.argv.includes("--reactions-127");
-const activityPolish = process.argv.includes("--activity-128");
-const port = activityPolish ? 55579 : reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
-const fixtureName = activityPolish ? "activity-128" : reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
+const finalPolish = process.argv.includes("--polish-129");
+const activityPolish = finalPolish || process.argv.includes("--activity-128");
+const port = finalPolish ? 55581 : activityPolish ? 55579 : reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
+const fixtureName = finalPolish ? "polish-129" : activityPolish ? "activity-128" : reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
 const backend = "http://127.0.0.1:55540";
 const mail = "http://127.0.0.1:55543";
 const suffix = randomUUID();
@@ -72,7 +73,7 @@ if (extendedActivity) {
   }
 }
 const navigationCollections = [];
-if (collectionNavigation) {
+if (collectionNavigation || finalPolish) {
   const seedCollection = (name, parent, entry) => {
     const id = randomUUID();
     const parentID = parent?.id ?? null;
@@ -90,20 +91,30 @@ if (collectionNavigation) {
     navigationCollections.push(collection);
     return collection;
   };
-  const longParentEntry = await createEntry(call, author, "126 parent destination");
-  const longChildEntry = await createEntry(call, author, "126 long child destination");
-  const childEntry = await createEntry(call, author, "126 child destination");
-  const family = seedCollection("Family", null);
-  seedCollection("Calvin", family);
-  seedCollection("Jay", family, childEntry);
-  seedCollection("Vacation Planning for the Whole Family", family);
-  seedCollection("Inbox", null);
-  for (const name of ["Letters", "Maps", "Notes", "Places", "Recipes", "Reading", "Sites", "Tools", "Trips"]) {
-    seedCollection(name, null);
+  if (finalPolish) {
+    const parentEntry = await createEntry(call, author, "129 parent edit");
+    const childEntry = await createEntry(call, author, "129 child edit");
+    const parent = seedCollection("129 Research", null, parentEntry);
+    seedCollection("129 Notes", parent, childEntry);
+    await call(`/rest/v1/entries?id=eq.${childEntry}`, { jwt: author.jwt, method: "PATCH", body: {
+      attachments: [{ type: "link", url: "https://example.com/", title: "129 retained source" }]
+    }});
+  } else {
+    const longParentEntry = await createEntry(call, author, "126 parent destination");
+    const longChildEntry = await createEntry(call, author, "126 long child destination");
+    const childEntry = await createEntry(call, author, "126 child destination");
+    const family = seedCollection("Family", null);
+    seedCollection("Calvin", family);
+    seedCollection("Jay", family, childEntry);
+    seedCollection("Vacation Planning for the Whole Family", family);
+    seedCollection("Inbox", null);
+    for (const name of ["Letters", "Maps", "Notes", "Places", "Recipes", "Reading", "Sites", "Tools", "Trips"]) {
+      seedCollection(name, null);
+    }
+    const longParent = seedCollection("Work Design and Technology Archive", null, longParentEntry);
+    seedCollection("AI", longParent);
+    seedCollection("Artificial Intelligence Planning Archive", longParent, longChildEntry);
   }
-  const longParent = seedCollection("Work Design and Technology Archive", null, longParentEntry);
-  seedCollection("AI", longParent);
-  seedCollection("Artificial Intelligence Planning Archive", longParent, longChildEntry);
 }
 if (reactionActivity) {
   const shared = await createEntry(call, author, "Reaction 127 shared thought");
@@ -146,6 +157,24 @@ if (activityPolish) {
     });
   }
 }
+if (finalPolish) {
+  const single = await createEntry(call, author, "129 single reaction");
+  const root = await createEntry(call, author, "129 attachment and wrapped reactions\nTen reactions form a group with more than one row.");
+  const comment = await createEntry(call, author,
+    "129 multiline comment\nThe same reaction spacing works with multiple lines of text and a second sentence.", root);
+  await call(`/rest/v1/entries?id=eq.${root}`, { jwt: author.jwt, method: "PATCH", body: {
+    attachments: [{ type: "link", url: "https://example.com/", title: "129 reaction attachment" }]
+  }});
+  for (const [entry, symbols] of [[single, ["💡"]], [root, ["❤️", "👍", "😂", "🙌", "🤔", "👩🏽‍💻", "🎉", "✨", "👀", "🚀"]],
+    [comment, ["💡", "🙌", "❤️"]]]) {
+    for (const emoji of symbols) {
+      await call("/rest/v1/rpc/set_entry_reaction_127", { jwt: author.jwt, method: "POST", body: {
+        p_entry_id: entry, p_emoji: emoji, p_active: true, p_mutation_id: randomUUID()
+      }});
+    }
+  }
+}
+let editDelay = false;
 let activity128Response = "normal";
 let activity128Requests = 0;
 let activity128Aborts = 0;
@@ -247,6 +276,10 @@ const server = createServer(async (req, res) => {
       slowFeed = pathname.endsWith("/on");
       return res.end("OK");
     }
+    if (finalPolish && pathname.startsWith("/__test/editor/")) {
+      editDelay = pathname.endsWith("/slow");
+      return res.end("OK");
+    }
     if (activityPolish && pathname.startsWith("/__test/inbox/")) {
       const mode = pathname.split("/").at(-1);
       if (mode === "stats") return res.end(JSON.stringify({ requests: activity128Requests, aborts: activity128Aborts }));
@@ -283,6 +316,10 @@ const server = createServer(async (req, res) => {
       res.writeHead(503, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ code: "PGRST000", message: "Temporary fixture outage" }));
     }
+    if (finalPolish && editDelay && pathname === "/rest/v1/rpc/kebab_editor_update_107") {
+      await new Promise(resolve => setTimeout(resolve, 3200));
+      if (res.destroyed) return;
+    }
     let editorUpdate;
     if (extendedActivity && pathname === "/rest/v1/rpc/kebab_editor_update_107") {
       const chunks = [];
@@ -293,7 +330,7 @@ const server = createServer(async (req, res) => {
         return res.end(JSON.stringify({ code: "PT409", message: "Fixture revision conflict" }));
       }
     }
-    if ((extendedActivity || collectionNavigation) && pathname === "/rest/v1/rpc/get_my_collections" && req.headers.authorization) {
+    if ((extendedActivity || collectionNavigation || finalPolish) && pathname === "/rest/v1/rpc/get_my_collections" && req.headers.authorization) {
       // The local schema's stub lacks the two computed production fields.
       const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
       const sheetFixture = extendedActivity ? [{

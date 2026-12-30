@@ -68,11 +68,8 @@ struct AddEntryReactionButton: View {
 }
 
 struct EntryReactionChips: View {
-    static let groupSpacing = Style.Spacing.base
-    static let chipPadding = Style.Spacing.base
-
     let entry: Entry
-    var emptyGap: CGFloat = 0
+    var showsActions = true
     @Environment(\.entryReactions) private var store
     @Environment(\.partialSheets) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -87,11 +84,11 @@ struct EntryReactionChips: View {
                             .transition(reduceMotion ? .identity : .opacity)
                     }
                 }
-                .padding(.vertical, Self.groupSpacing)
+                .padding(.vertical, Style.Spacing.reactionGroup)
                 .transition(reduceMotion ? .identity : .opacity)
             } else {
                 // Keep the subscription mounted even before the first chip.
-                Color.clear.frame(height: emptyGap).accessibilityHidden(true)
+                Color.clear.frame(height: showsActions ? Style.Spacing.replyBelowBody : 0).accessibilityHidden(true)
             }
         }
         .onAppear { updateWatch() }
@@ -113,20 +110,21 @@ struct EntryReactionChips: View {
     private func chip(_ reaction: EntryReaction, store: EntryReactionStore) -> some View {
         let emojiName = EmojiCatalog.library.name(reaction.emoji)
         return HStack(spacing: Style.Spacing.base) {
-            Text(reaction.emoji).font(Style.Typography.meta())
+            Text(reaction.emoji).font(Style.Typography.meta()).lineLimit(1, reservesSpace: true)
             Text(reaction.count.formatted())
                 .font(Style.Typography.meta())
                 .monospacedDigit()
+                .lineLimit(1, reservesSpace: true)
                 .contentTransition(reduceMotion ? .identity : .numericText())
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: reaction.count)
         }
         .foregroundStyle(reaction.selected ? Style.Color.linkAccent : Style.Color.secondary)
-        .padding(Self.chipPadding)
+        .padding(Style.Spacing.reactionPillPadding)
         .background(
             reaction.selected ? Style.Color.linkAccent.opacity(0.1) : Style.Color.elevatedSurface,
             in: Capsule()
         )
-        .frame(minWidth: 44, minHeight: 44)
+        .frame(minWidth: Style.Icon.actionHit, minHeight: Style.Icon.actionHit)
         .contentShape(Rectangle())
         .gesture(
             LongPressGesture().exclusively(before: TapGesture()).onEnded { gesture in

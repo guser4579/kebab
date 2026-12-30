@@ -429,6 +429,16 @@ extension Entry {
         )
     }
 
+    /// Direct entry reads carry content and revision, while collection
+    /// membership comes from the viewer's feed and collection projections.
+    func mergingContentRead(_ fetched: Entry) -> Entry {
+        guard id == fetched.id, fetched.revision >= revision else { return self }
+        return fetched
+            .withCollection(id: collection_id, name: collection_name,
+                            parentId: collection_parent_id, parentName: collection_parent_name)
+            .withCommentCount(fetched.comment_count ?? comment_count)
+    }
+
     func withCollection(
         id newCollectionId: UUID?,
         name newCollectionName: String?,

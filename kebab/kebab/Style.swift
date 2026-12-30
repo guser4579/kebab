@@ -254,6 +254,9 @@ enum Style {
         static let replyCountBelowIcon: CGFloat = x2
         /// Gap after a posted body and before its first photo gallery.
         static let bodyToPhotoGallery: CGFloat = x2
+        /// Equal space before and after the visible reaction group.
+        static let reactionGroup: CGFloat = base
+        static let reactionPillPadding: CGFloat = 6
         /// Composer inner padding vertical
         static let composerPaddingVertical: CGFloat = x3
         /// Composer inner padding left

@@ -1155,13 +1155,9 @@ final class FeedViewModel: ObservableObject {
 
     private func publishSharedEntry(_ fetched: Entry, inPlace: Bool = true, fromRealtime: Bool = false) {
         let current = resolvedEntry(fetched)
-        var row = fetched.withCommentCount(fetched.comment_count ?? current.comment_count)
-        if fetched.collection_id == nil, current.collection_id != nil {
-            row = row.withCollection(id: current.collection_id, name: current.collection_name,
-                                     parentId: current.collection_parent_id, parentName: current.collection_parent_name)
-        }
+        guard fetched.revision >= (sharedRevisions[fetched.id] ?? 0), fetched.revision >= current.revision else { return }
+        var row = current.mergingContentRead(fetched)
         if let snapshot = sharedChecklist?.snapshot(for: row) { row = snapshot.merging(into: row) }
-        guard row.revision >= (sharedRevisions[row.id] ?? 0), row.revision >= current.revision else { return }
         if fromRealtime, sharedRevisions[row.id] != row.revision, let rootID = row.root_id, row.parent_id != nil {
             // A fetch that started before the authorized reply patch can no
             // longer replace it with an older snapshot.
@@ -1415,9 +1411,11 @@ final class FeedViewModel: ObservableObject {
                     _ = try await repository.saveEditorUpdate(target, content: pending.content, attachments: attachments,
                                                               mutationID: pending.id)
                     guard currentUserId == owner, supabase.auth.currentSession?.user.id == owner else { return }
-                    guard let updated = try await repository.fetchEntry(id: target.id) else {
+                    guard let fetched = try await repository.fetchEntry(id: target.id) else {
                         throw URLError(.resourceUnavailable)
                     }
+                    guard currentUserId == owner, supabase.auth.currentSession?.user.id == owner else { return }
+                    let updated = resolvedEntry(target).mergingContentRead(fetched)
                     try completeDiscussionWrite(pending, attachments: attachments)
                     if updated.share_context_id != nil { publishSharedEntry(updated) }
                     else {

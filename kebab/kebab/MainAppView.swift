@@ -370,8 +370,10 @@ struct MainAppView: View {
     /// Rows no warm store holds (roots beyond the loaded pages) live only in
     /// the corpus: patched there, and never offered to a feed as an arrival.
     private func wireColdEntryHooks() {
-        feedViewModel.coldEntryResolver = { [weak searchCorpusStore] id in
-            searchCorpusStore?.entry(id: id)
+        feedViewModel.coldEntryResolver = { [weak searchCorpusStore, weak feedViewModel] id in
+            guard let searchCorpusStore, let row = searchCorpusStore.entry(id: id) else { return nil }
+            if row.parent_id != nil { return row }
+            return searchCorpusStore.feedEntry(id: id, collectionInfo: feedViewModel?.collectionInfoResolver)
         }
         feedViewModel.onColdEntryChanged = { [weak searchCorpusStore] fresh in
             searchCorpusStore?.patch(fresh)
