@@ -24,8 +24,14 @@ The signed source for 1.0 (132) is
   The hosted contract passed with separate receipts for three participants and
   verified cleanup of all four synthetic accounts. It used the existing
   production schema.
-- The signed Release archive and IPA validated locally. Build 131 remains
-  the distributed TestFlight build.
+- Apple accepted the existing signed **1.0 (132)** archive at
+  **2:32:18 p.m. ET** on December 30, 2026. App Store Connect showed
+  **Testing** on both the `kebab-beta` and `kebab-beta-ext` Builds pages
+  at **2:51 p.m. ET**. The external group was added through TestFlight
+  Beta App Review with automatic tester notification enabled.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-Activity-Previews-132-Evidence/Delivery/upload.log) ·
   [Verification and visual audit](ACTIVITY-PREVIEWS-132-AUDIT.md) ·
   [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Previews-132-Evidence/Delivery/Kebab-1.0-132.xcarchive).
 

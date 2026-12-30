@@ -84,7 +84,18 @@ visible state during and after the navigation.
 Build **1.0 (132)** was archived and exported from
 `b54f01433d47f2fe1528068b46b32bf6eedf1961` using Apple Distribution team
 `CPAS7LJ7Q5`. The archive and IPA passed strict signature verification.
-Distribution for this follow-up is local.
 
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Previews-132-Evidence/Delivery/Kebab-1.0-132.xcarchive) ·
 [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Activity-Previews-132-Evidence/Delivery/ipa-verification.json).
+
+## TestFlight
+
+Apple accepted the existing signed archive at **2:32:18 p.m. ET**
+on December 30, 2026. App Store Connect listed **1.0 (132)** as
+**Testing** on both group pages at **2:51 p.m. ET**. The external group
+was added through TestFlight Beta App Review with automatic tester
+notification enabled.
+
+[Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+[External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+[Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-Activity-Previews-132-Evidence/Delivery/upload.log).
