@@ -91,7 +91,12 @@ struct SharedEntryDetailHeader: View {
     @Environment(\.sharedPeopleRevision) private var peopleRevision
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = 128
     @State private var people: [EntryIdentity.Person]?
+    @State private var collaborationWidth = 0
+
+    private let avatarDiameter: CGFloat = 22
+    private let avatarOverlap: CGFloat = 4
 
     private struct LoadKey: Equatable {
         let entryID: UUID
@@ -111,21 +116,21 @@ struct SharedEntryDetailHeader: View {
         DetailHeaderBar(onBack: onBack) {
             HStack(alignment: .center, spacing: Style.Spacing.x3) {
                 Button(action: showPeople) {
-                    VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                        if !typeSize.isAccessibilitySize, let people, !people.isEmpty {
-                            ViewThatFits(in: .horizontal) {
-                                avatarStack(people)
-                                Color.clear.frame(width: 0, height: 0)
+                    HStack(alignment: .center, spacing: Style.Spacing.x2) {
+                        if let people, let visible = avatarCount(total: people.count) {
+                            avatarStack(people, visible: visible)
+                        }
+                        VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                            entryTitle
+                            if let subtitle {
+                                Text(subtitle)
+                                    .font(Style.Typography.meta())
+                                    .foregroundStyle(Style.Color.secondary)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        entryTitle
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(Style.Typography.meta())
-                                .foregroundStyle(Style.Color.secondary)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -136,6 +141,9 @@ struct SharedEntryDetailHeader: View {
                 .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityHint("Shows people in this entry")
                 .accessibilityIdentifier("shared-entry-people")
+                .onGeometryChange(for: Int.self) { Int($0.size.width.rounded(.down)) } action: {
+                    collaborationWidth = $0
+                }
                 Text("SHARED")
                     .font(Style.Typography.meta().weight(.semibold))
                     .foregroundStyle(Style.Color.linkAccent)
@@ -176,22 +184,45 @@ struct SharedEntryDetailHeader: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func avatarStack(_ people: [EntryIdentity.Person]) -> some View {
-        HStack(spacing: -4) {
-            ForEach(Array(people.prefix(3).enumerated()), id: \.offset) { _, person in
-                IdentityAvatar(person: person, diameter: 22)
+    private func avatarCount(total: Int) -> Int? {
+        guard total > 0 else { return nil }
+        // Use the width offered between Back and the status pill. Keep space
+        // for the text before choosing how much of the roster to preview.
+        let textWidth = min(readingWidth, 156)
+        let available = CGFloat(collaborationWidth) - textWidth - Style.Spacing.x2
+        return (1...min(3, total)).reversed().first { visible in
+            let remaining = total - visible
+            let overlaps = remaining > 0 ? visible : visible - 1
+            return CGFloat(visible) * avatarDiameter + overflowWidth(remaining)
+                - CGFloat(overlaps) * avatarOverlap <= available
+        }
+    }
+
+    private func overflowWidth(_ remaining: Int) -> CGFloat {
+        guard remaining > 0 else { return 0 }
+        let glyphs = String(remaining).count + 1
+        return max(avatarDiameter, CGFloat(glyphs) * 7 + Style.Spacing.x2)
+    }
+
+    private func avatarStack(_ people: [EntryIdentity.Person], visible: Int) -> some View {
+        let remaining = people.count - visible
+        return HStack(spacing: -avatarOverlap) {
+            ForEach(Array(people.prefix(visible).enumerated()), id: \.offset) { _, person in
+                IdentityAvatar(person: person, diameter: avatarDiameter)
                     .overlay { Circle().strokeBorder(Style.Color.background, lineWidth: 1) }
             }
-            if people.count > 3 {
-                Text("+\(people.count - 3)")
+            if remaining > 0 {
+                Text("+\(remaining)")
                     .font(Style.Typography.face(11, .medium))
                     .foregroundStyle(Style.Color.secondary)
-                    .padding(.horizontal, Style.Spacing.x2)
-                    .frame(minWidth: 22, minHeight: 22)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: overflowWidth(remaining), height: avatarDiameter)
                     .background(Style.Color.composerBackground, in: Capsule())
             }
         }
         .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityHidden(true)
     }
 
