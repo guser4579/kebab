@@ -41,6 +41,7 @@ for (const user of [casey, devon, evan]) await share(shared, user);
 await createEntry(call, avery, "130 Newer personal entry");
 const replyIDs = new Map();
 let online = true;
+let offlineFixtureSeeded = false;
 async function addReply(author, key, text, parent = shared) {
   if (replyIDs.has(key)) return;
   const id = randomUUID();
@@ -65,9 +66,12 @@ const server = createServer(async (req, res) => {
       } else if (pathname.endsWith("/revoke")) {
         await rpc(avery, "revoke_member", { p_context_id: context_id, p_user_id: evan.id, p_mutation_id: randomUUID() });
       } else if (pathname.endsWith("/offline-setup")) {
-        const root = await createEntry(call, avery, "130 Offline shared root");
-        await share(root, blake);
-        await createEntry(call, avery, "130 Offline personal checkpoint");
+        if (!offlineFixtureSeeded) {
+          const root = await createEntry(call, avery, "130 Offline shared root");
+          await share(root, blake);
+          await createEntry(call, avery, "130 Offline personal checkpoint");
+          offlineFixtureSeeded = true;
+        }
       } else if (pathname.endsWith("/down")) {
         online = false;
       } else if (pathname.endsWith("/up")) {

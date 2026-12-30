@@ -1248,6 +1248,29 @@ final class NativeProbeTests: XCTestCase {
         try verifySharedHeader(root: root, count: 5, captureName: evidence)
     }
 
+    func testSharedActivity130ActivitySwipeRestoresExactRow() throws {
+        try launch(as: "avery", gateway: 55582, fixture: "shared-130", appearance: "light")
+        try sharedActivityFixture("first")
+        try sharedActivityFixture("second")
+        tap(app.buttons["notifications-bell"])
+        let group = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "2 replies on a shared entry")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 15))
+        tap(group)
+        let exact = app.buttons.matching(identifier: "activity-group-item")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Casey Ellis")).firstMatch
+        XCTAssertTrue(exact.exists)
+        let prior = exact.frame
+        tap(exact)
+        XCTAssertTrue(app.staticTexts["Casey’s exact nested reply"].waitForExistence(timeout: 12))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.007, dy: 0.47))
+        let destination = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.47))
+        edge.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(exact.waitForExistence(timeout: 10))
+        XCTAssertEqual(exact.frame.minY, prior.minY, accuracy: 2)
+        capture("130-activity-swipe-back-restored-position")
+    }
+
     func testSharedActivity130OwnOfflineReplyPromotesOnceAfterRelaunch() throws {
         try sharedActivityFixture("up")
         defer { try? sharedActivityFixture("up") }
