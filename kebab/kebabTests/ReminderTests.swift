@@ -181,6 +181,7 @@ struct ReminderTests {
         let scheduler: FakeReminderScheduler
         let persistence: InMemoryReminderPersistence
         let clock: TestClock
+        let initialRefresh: Task<Void, Never>?
     }
 
     private static func makeHarness(
@@ -197,13 +198,14 @@ struct ReminderTests {
             persistence: persistence,
             now: { clock.now }
         )
-        store.configure(userId: user)
+        let initialRefresh = store.configure(userId: user)
         return Harness(
             store: store,
             repository: repository,
             scheduler: scheduler,
             persistence: persistence,
-            clock: clock
+            clock: clock,
+            initialRefresh: initialRefresh
         )
     }
 
@@ -907,6 +909,7 @@ struct ReminderTests {
     @Test
     func refreshCancelsOrphanedDeliveries() async {
         let harness = Self.makeHarness()
+        await harness.initialRefresh?.value
         let orphanId = UUID()
         await harness.scheduler.schedule(
             ReminderNotificationRequest(

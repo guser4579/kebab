@@ -137,6 +137,17 @@ struct FeedStoreOrderingTests {
         #expect(store.entries.map(\.id) == order)
     }
 
+    @Test func activityChronologyComparesInstantsAcrossARepeatedLocalHour() {
+        let store = makeActivityStore()
+        let first = Self.entry()
+        let second = Self.entry()
+        store.mergeActivityPage([
+            .init(entry: first, feedOrderAtRaw: "2026-11-01T01:55:00.000001-04:00"),
+            .init(entry: second, feedOrderAtRaw: "2026-11-01T01:05:00.000002-05:00"),
+        ], isHistory: false)
+        #expect(store.entries.map(\.id) == [second.id, first.id])
+    }
+
     @Test func deletingAStagedMoveRemovesEveryCopyBeforeTheLiveEdgeSettles() {
         let store = makeActivityStore()
         let root = Self.entry()

@@ -74,7 +74,7 @@ struct StickyHeaderView: View {
                         }
                         .buttonStyle(.plain)
                         .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-                        .padding(.trailing, Style.Spacing.x2)
+                        .padding(.trailing, Style.Spacing.x3)
                         .accessibilityLabel(notificationBell.label)
                         .accessibilityIdentifier("notifications-bell")
                     }

@@ -147,12 +147,13 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
 
     /// Binds the store to an account and hydrates from disk. Reminders are
     /// keyed per user, like the other local history stores.
-    func configure(userId: UUID) {
-        guard self.userId != userId else { return }
+    @discardableResult
+    func configure(userId: UUID) -> Task<Void, Never>? {
+        guard self.userId != userId else { return nil }
         self.userId = userId
         hydrate()
         ReminderNotificationBridge.shared.attach(self)
-        Task { await refresh() }
+        return Task { await refresh() }
     }
 
     private func hydrate() {

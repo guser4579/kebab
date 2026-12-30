@@ -42,10 +42,11 @@ struct kebabApp: App {
 #endif
     }
     let supabase = multiplayerBackend.map {
-        SupabaseClient(supabaseURL: $0.url, supabaseKey: $0.publishableKey)
+        SupabaseClient(supabaseURL: $0.url, supabaseKey: $0.publishableKey, options: DatabaseTimestamp.options())
     } ?? SupabaseClient(
         supabaseURL: URL(string: "https://bjhyaqjimicxtgulvnrl.supabase.co")!,
-        supabaseKey: "sb_publishable_J7aGdl5L9Fi_cHzK9sfbdA_dkjtBReV"
+        supabaseKey: "sb_publishable_J7aGdl5L9Fi_cHzK9sfbdA_dkjtBReV",
+        options: DatabaseTimestamp.options()
     )
 
     var body: some Scene {

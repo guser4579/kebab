@@ -96,7 +96,17 @@ final class FeedStore: ObservableObject {
     }
 
     private var loadedIds: Set<UUID> = []
-    private var activityOrder: [UUID: String] = [:]
+    private struct ActivityOrder {
+        let raw: String
+        let instant: Date
+
+        init(raw: String, fallback: Date) {
+            self.raw = raw
+            instant = (try? DatabaseTimestamp.parse(raw)) ?? fallback
+        }
+    }
+
+    private var activityOrder: [UUID: ActivityOrder] = [:]
     private var accessInvalidationRevision: [UUID: Int] = [:]
     private var provisionalReplies: [UUID: UUID] = [:]
     private var provisionalRoots: [UUID] = []
@@ -145,7 +155,10 @@ final class FeedStore: ObservableObject {
            cached.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) {
             entries = cached
             if usesActivityOrder {
-                activityOrder = LocalStore.load([UUID: String].self, from: cacheKey + ".activity-order") ?? [:]
+                let cursors = LocalStore.load([UUID: String].self, from: cacheKey + ".activity-order") ?? [:]
+                activityOrder = Dictionary(uniqueKeysWithValues: cached.compactMap { row in
+                    cursors[row.id].map { (row.id, ActivityOrder(raw: $0, fallback: row.created_at)) }
+                })
             }
             loadedIds = Set(cached.map(\.id))
             observedIDs = loadedIds
@@ -470,8 +483,8 @@ final class FeedStore: ObservableObject {
         saveCache()
     }
 
-    /// PostgREST returns UTC timestamps with the same offset. Comparing the
-    /// verbatim representation retains the fractional precision of the cursor.
+    /// Keep the wire cursor verbatim for pagination and compare its instant for
+    /// rendering, including across time-zone offsets and repeated local hours.
     func mergeActivityPage(_ rows: [FeedPageRow], isHistory: Bool) {
         var displayed = entries
         var buffered = Dictionary(pendingArrivals.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
@@ -480,13 +493,14 @@ final class FeedStore: ObservableObject {
         for row in rows {
             let id = row.entry.id
             guard !deletedIds.contains(id) else { continue }
-            let oldOrder = activityOrder[id]
-            if let oldOrder, oldOrder > row.feedOrderAtRaw { continue }
-            activityOrder[id] = row.feedOrderAtRaw
+            let order = ActivityOrder(raw: row.feedOrderAtRaw, fallback: row.entry.created_at)
+            let oldOrder = activityOrder[id]?.instant
+            if let oldOrder, oldOrder > order.instant { continue }
+            activityOrder[id] = order
             if row.entry.isTombstone || row.entry.isContentHidden { newArrivalIDs.remove(id) }
             if let index = indices[id] {
                 displayed[index] = row.entry
-                if buffered[id] != nil || (oldOrder != nil && oldOrder != row.feedOrderAtRaw) {
+                if buffered[id] != nil || (oldOrder != nil && oldOrder != order.instant) {
                     buffered[id] = row.entry
                 }
             } else if isHistory && buffered[id] == nil {
@@ -516,13 +530,9 @@ final class FeedStore: ObservableObject {
     }
 
     private func activityPrecedes(_ a: Entry, _ b: Entry) -> Bool {
-        let first = activityOrder[a.id] ?? Self.utcCursor(a.created_at)
-        let second = activityOrder[b.id] ?? Self.utcCursor(b.created_at)
+        let first = activityOrder[a.id]?.instant ?? a.created_at
+        let second = activityOrder[b.id]?.instant ?? b.created_at
         return first == second ? a.id.uuidString > b.id.uuidString : first > second
-    }
-
-    private static func utcCursor(_ date: Date) -> String {
-        String(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)).dropLast()) + "+00:00"
     }
 
     private func settleActivity() {
@@ -577,9 +587,7 @@ final class FeedStore: ObservableObject {
     }
 
     func lastMeaningfulActivity(for entryID: UUID) -> Date? {
-        guard usesActivityOrder, let cursor = activityOrder[entryID] else { return nil }
-        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(cursor))
-            ?? (try? Date.ISO8601FormatStyle().parse(cursor))
+        usesActivityOrder ? activityOrder[entryID]?.instant : nil
     }
 
     func setFeedManipulating(_ manipulating: Bool) {
@@ -793,7 +801,7 @@ final class FeedStore: ObservableObject {
         LocalStore.save(personal, as: cacheKey)
         if usesActivityOrder {
             let keys = Dictionary(uniqueKeysWithValues: personal.compactMap { row in
-                activityOrder[row.id].map { (row.id, $0) }
+                activityOrder[row.id].map { (row.id, $0.raw) }
             })
             LocalStore.save(keys, as: cacheKey + ".activity-order")
         }

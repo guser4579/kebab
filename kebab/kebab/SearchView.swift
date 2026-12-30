@@ -314,14 +314,17 @@ private struct SearchContentView: View {
                                         )
                                     )
                             )
-                            .contentShape(Capsule())
+                            .frame(minWidth: Style.Icon.actionHit, minHeight: Style.Icon.actionHit)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(facet.name)
+                    .accessibilityAddTraits(isActive ? .isSelected : [])
                 }
             }
             .padding(.horizontal, Style.Spacing.x4)
         }
-        .padding(.vertical, Style.Spacing.x3)
+        .padding(.vertical, Style.Spacing.x3 - (Style.Icon.actionHit - 32) / 2)
     }
 
     // MARK: - State 2 · Recent Searches
