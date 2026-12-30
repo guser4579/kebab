@@ -1150,7 +1150,7 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSharedActivity131ChronologyAndExactRead() throws {
-        try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: "light")
+        try launchSharedActivity(as: "avery", fixture: .receipts, appearance: "light")
         let viewport = app.scrollViews["feed-viewport"]
         let newer = app.staticTexts["130 Newer personal entry"]
         let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
@@ -1163,7 +1163,7 @@ final class NativeProbeTests: XCTestCase {
         capture("131-personal-and-shared-at-rest")
 
         // Commit the collaborator reply while a controlled drag is active.
-        try sharedActivityFixture("during-drag", port: 55583)
+        try sharedActivityFixture("during-drag", fixture: .receipts)
         let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.72))
         start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -180)),
                     withVelocity: .slow, thenHoldForDuration: 1.6)
@@ -1179,7 +1179,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(overline.firstMatch.frame.minX, shared.frame.minX, accuracy: 1)
         capture("130-moved-with-one-unread")
 
-        try sharedActivityFixture("second", port: 55583)
+        try sharedActivityFixture("second", fixture: .receipts)
         let two = overline.matching(NSPredicate(format: "label == %@", "New activity · 2"))
         XCTAssertTrue(two.firstMatch.waitForExistence(timeout: 20))
         capture("130-moved-with-two-unread")
@@ -1213,7 +1213,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(overline.firstMatch.label, "New activity · 1")
         tap(shared)
         let blake = app.staticTexts["Blake’s exact first reply"]
-        XCTAssertEqual(try sharedActivityReceipts(port: 55583).count, 1)
+        XCTAssertEqual(try sharedActivityReceipts(fixture: .receipts).count, 1)
         let replyByline = app.descendants(matching: .any).matching(identifier: "entry-identity")
             .matching(NSPredicate(format: "label CONTAINS %@", "Blake Morgan")).firstMatch
         XCTAssertTrue(replyByline.waitForExistence(timeout: 8))
@@ -1222,7 +1222,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(blake.isHittable)
         XCTAssertTrue(try waitForUnreads(0))
         XCTAssertNotEqual(replyByline.value as? String, "Unread reply")
-        XCTAssertEqual(try sharedActivityReceipts(port: 55583, viewer: "devon").count, 2)
+        XCTAssertEqual(try sharedActivityReceipts(fixture: .receipts, viewer: "devon").count, 2)
         capture("131-first-reply-visible-through-feed")
         tap(app.buttons["Back"])
         XCTAssertTrue(overline.firstMatch.waitForNonExistence(timeout: 8))
@@ -1239,7 +1239,7 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSharedActivity130HorizontalHeaderLight() throws {
-        try launch(as: "avery", gateway: 55582, fixture: "shared-130", appearance: "light")
+        try launchSharedActivity(as: "avery", fixture: .canonical, appearance: "light")
         let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
         scrollToBody(root, scrollWhileOffscreen: true)
         try verifySharedHeader(root: root, count: 5, captureName: "130-horizontal-large-light")
@@ -1256,14 +1256,14 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func verifySharedHeader130OnDarkDevice(person: String, evidence: String) throws {
-        try launch(as: person, gateway: 55582, fixture: "shared-130", appearance: "dark")
+        try launchSharedActivity(as: person, fixture: .canonical, appearance: "dark")
         let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
         scrollToBody(root, scrollWhileOffscreen: true)
         try verifySharedHeader(root: root, count: 5, captureName: evidence)
     }
 
     func testSharedActivity131ActivitySwipeRestoresExactRow() throws {
-        try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: "light")
+        try launchSharedActivity(as: "avery", fixture: .receipts, appearance: "light")
         tap(app.buttons["notifications-bell"])
         let group = app.buttons.matching(identifier: "multiplayer-activity-row")
             .matching(NSPredicate(format: "label CONTAINS %@", "2 replies on a shared entry")).firstMatch
@@ -1284,19 +1284,19 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSharedActivity131OwnOfflineReplyPromotesOnceAfterRelaunch() throws {
-        try sharedActivityFixture("up", port: 55583)
-        defer { try? sharedActivityFixture("up", port: 55583) }
-        try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: "light")
+        try sharedActivityFixture("up", fixture: .receipts)
+        defer { try? sharedActivityFixture("up", fixture: .receipts) }
+        try launchSharedActivity(as: "avery", fixture: .receipts, appearance: "light")
 
         let root = app.staticTexts["130 Offline shared root"]
         let checkpoint = app.staticTexts["130 Offline personal checkpoint"]
-        if !root.waitForExistence(timeout: 3) { try sharedActivityFixture("offline-setup", port: 55583) }
+        if !root.waitForExistence(timeout: 3) { try sharedActivityFixture("offline-setup", fixture: .receipts) }
         XCTAssertTrue(root.waitForExistence(timeout: 20))
         XCTAssertLessThan(checkpoint.frame.minY, root.frame.minY)
         tap(root)
         let editor = app.textViews.firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        try sharedActivityFixture("down", port: 55583)
+        try sharedActivityFixture("down", fixture: .receipts)
         let body = "A durable offline reply " + UUID().uuidString.prefix(6)
         tap(editor)
         editor.typeText(String(body))
@@ -1312,7 +1312,7 @@ final class NativeProbeTests: XCTestCase {
         capture("131-provisional-offline-promotion")
 
         app.terminate()
-        try sharedActivityFixture("up", port: 55583)
+        try sharedActivityFixture("up", fixture: .receipts)
         app.launch()
         XCTAssertTrue(root.waitForExistence(timeout: 20))
         let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -1353,27 +1353,64 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["People in this entry"].waitForNonExistence(timeout: 5))
     }
 
-    private func sharedActivityFixture(_ action: String, port: Int = 55582) throws {
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__test/\(action)"))
-        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: Data(contentsOf: url)), ["ok": true])
+    private enum SharedActivityFixture: Int {
+        case canonical = 130
+        case receipts = 131
+        case groupedPreviews = 132
+
+        var port: Int {
+            switch self {
+            case .canonical: 55582
+            case .receipts: 55583
+            case .groupedPreviews: 55584
+            }
+        }
+
+        var mailNamespace: String { "shared-\(rawValue)" }
+
+        func endpoint(_ action: String, viewer: String? = nil) throws -> URL {
+            var components = URLComponents()
+            components.scheme = "http"
+            components.host = "127.0.0.1"
+            components.port = port
+            components.path = "/__test/\(action)"
+            if let viewer { components.queryItems = [URLQueryItem(name: "viewer", value: viewer)] }
+            return try XCTUnwrap(components.url)
+        }
     }
 
-    private func sharedActivityReceipts(port: Int = 55582, viewer: String = "avery") throws -> [[String: String]] {
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/__test/receipts?viewer=\(viewer)"))
-        return try JSONDecoder().decode([[String: String]].self, from: Data(contentsOf: url))
+    private struct FixtureReplyReceipt: Decodable {
+        let root_id: UUID
+        let entry_id: UUID
+        let notification_id: UUID
     }
 
-    private func waitForUnreads(_ count: Int, port: Int = 55583) throws -> Bool {
+    private func launchSharedActivity(as viewer: String, fixture: SharedActivityFixture, appearance: String) throws {
+        try launch(as: viewer, gateway: fixture.port, fixture: fixture.mailNamespace, appearance: appearance)
+    }
+
+    private func sharedActivityFixture(_ action: String, fixture: SharedActivityFixture = .canonical) throws {
+        let data = try Data(contentsOf: fixture.endpoint(action))
+        XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: data), ["ok": true])
+    }
+
+    private func sharedActivityReceipts(fixture: SharedActivityFixture = .canonical,
+                                        viewer: String = "avery") throws -> [FixtureReplyReceipt] {
+        let data = try Data(contentsOf: fixture.endpoint("receipts", viewer: viewer))
+        return try JSONDecoder().decode([FixtureReplyReceipt].self, from: data)
+    }
+
+    private func waitForUnreads(_ count: Int, fixture: SharedActivityFixture = .receipts) throws -> Bool {
         let deadline = Date().addingTimeInterval(12)
         repeat {
-            if try sharedActivityReceipts(port: port).count == count { return true }
+            if try sharedActivityReceipts(fixture: fixture).count == count { return true }
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         } while Date() < deadline
         return false
     }
 
     func testSharedActivity131DarkAccessibilityHeaderAndInbox() throws {
-        try launch(as: "devon", gateway: 55583, fixture: "shared-131", appearance: "dark")
+        try launchSharedActivity(as: "devon", fixture: .receipts, appearance: "dark")
         let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
         scrollToBody(root, scrollWhileOffscreen: true)
         capture("131-dark-accessibility-unread-bell")
@@ -1399,7 +1436,7 @@ final class NativeProbeTests: XCTestCase {
 
     func testSharedActivity131AgeWindowAndReduceMotion() throws {
         try withReduceMotion {
-            try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: "light")
+            try launchSharedActivity(as: "avery", fixture: .receipts, appearance: "light")
             let dated = app.staticTexts["131 Last active fixture"]
             scrollToBody(dated, scrollWhileOffscreen: true)
             let overlines = app.descendants(matching: .any).matching(identifier: "shared-entry-activity-overline")
@@ -1416,7 +1453,7 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func openMarkdownShareActions(appearance: String) throws -> XCUIElement {
-        try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: appearance)
+        try launchSharedActivity(as: "avery", fixture: .receipts, appearance: appearance)
         let personal = app.staticTexts["130 Newer personal entry"]
         scrollToBody(personal, scrollWhileOffscreen: true)
         tap(personal)
@@ -1436,12 +1473,12 @@ final class NativeProbeTests: XCTestCase {
     func testSharedActivity131MarkdownShareAndOffline() throws {
         let send = try openMarkdownShareActions(appearance: "light")
         capture("131-share-actions")
-        try sharedActivityFixture("down", port: 55583)
-        defer { try? sharedActivityFixture("up", port: 55583) }
+        try sharedActivityFixture("down", fixture: .receipts)
+        defer { try? sharedActivityFixture("up", fixture: .receipts) }
         tap(send)
         XCTAssertTrue(app.staticTexts["Couldn’t prepare Markdown. Connect and try again."].waitForExistence(timeout: 10))
         capture("131-export-offline")
-        try sharedActivityFixture("up", port: 55583)
+        try sharedActivityFixture("up", fixture: .receipts)
         tap(send)
         let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Copy Markdown")).firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 15), app.debugDescription)
@@ -1451,16 +1488,16 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testActivityPreviews132ExactTargetsAndIndependentReads() throws {
-        try launch(as: "avery", gateway: 55584, fixture: "shared-132", appearance: "light")
-        try sharedActivityFixture("first", port: 55584)
-        try sharedActivityFixture("second", port: 55584)
+        try launchSharedActivity(as: "avery", fixture: .groupedPreviews, appearance: "light")
+        try sharedActivityFixture("first", fixture: .groupedPreviews)
+        try sharedActivityFixture("second", fixture: .groupedPreviews)
 
         let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
         let unread = app.descendants(matching: .any).matching(identifier: "shared-entry-activity-overline")
             .matching(NSPredicate(format: "label == %@", "New activity · 2")).firstMatch
         XCTAssertTrue(unread.waitForExistence(timeout: 22))
         tap(root)
-        XCTAssertEqual(try sharedActivityReceipts(port: 55584).count, 2)
+        XCTAssertEqual(try sharedActivityReceipts(fixture: .groupedPreviews).count, 2)
         capture("132-feed-root-leaves-offscreen-replies-unread")
         tap(app.buttons["Back"].firstMatch)
 
@@ -1471,7 +1508,7 @@ final class NativeProbeTests: XCTestCase {
         let nested = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Casey’s exact nested reply")).firstMatch
         XCTAssertTrue(nested.waitForExistence(timeout: 10))
         XCTAssertTrue(nested.isHittable)
-        XCTAssertTrue(try waitForUnreads(1, port: 55584))
+        XCTAssertTrue(try waitForUnreads(1, fixture: .groupedPreviews))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "entry-identity")
             .matching(NSPredicate(format: "label CONTAINS %@", "Blake Morgan")).firstMatch.value as? String, "Unread reply")
         capture("132-exact-nested-target")
@@ -1485,7 +1522,7 @@ final class NativeProbeTests: XCTestCase {
         let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Blake’s exact first reply")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertTrue(first.isHittable)
-        XCTAssertTrue(try waitForUnreads(0, port: 55584))
+        XCTAssertTrue(try waitForUnreads(0, fixture: .groupedPreviews))
         capture("132-exact-first-target")
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(parent.waitForExistence(timeout: 10))
@@ -1495,25 +1532,34 @@ final class NativeProbeTests: XCTestCase {
         let active = app.descendants(matching: .any).matching(identifier: "shared-entry-activity-overline")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "Active")).firstMatch
         XCTAssertTrue(active.exists)
-        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "devon").count, 2)
-        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "blake").count, 1)
-        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "casey").count, 1)
+        let devon = try sharedActivityReceipts(fixture: .groupedPreviews, viewer: "devon")
+        let blakeReceipts = try sharedActivityReceipts(fixture: .groupedPreviews, viewer: "blake")
+        let caseyReceipts = try sharedActivityReceipts(fixture: .groupedPreviews, viewer: "casey")
+        XCTAssertEqual(devon.count, 2)
+        XCTAssertEqual(blakeReceipts.count, 1)
+        let fromCasey = try XCTUnwrap(blakeReceipts.first)
+        XCTAssertEqual(caseyReceipts.count, 1)
+        let fromBlake = try XCTUnwrap(caseyReceipts.first)
+        XCTAssertEqual(Set(devon.map(\.entry_id)), Set([fromCasey.entry_id, fromBlake.entry_id]))
+        XCTAssertNotEqual(fromCasey.entry_id, fromBlake.entry_id)
+        XCTAssertTrue(devon.allSatisfy { $0.root_id == fromCasey.root_id && $0.root_id == fromBlake.root_id })
+        XCTAssertTrue(devon.allSatisfy { $0.notification_id != fromCasey.notification_id && $0.notification_id != fromBlake.notification_id })
         capture("132-feed-and-inbox-synchronized")
     }
 
     func testActivityPreviews132DarkAccessibility() throws {
-        try launch(as: "devon", gateway: 55584, fixture: "shared-132", appearance: "dark")
+        try launchSharedActivity(as: "devon", fixture: .groupedPreviews, appearance: "dark")
         let (_, blake, casey) = openExactPreviewGroup132()
         scrollToBody(casey, scrollWhileOffscreen: true)
         capture("132-dark-accessibility-nested-preview")
         scrollToBody(blake, scrollWhileOffscreen: true)
         capture("132-dark-accessibility-multiline-preview")
-        XCTAssertEqual(try sharedActivityReceipts(port: 55584, viewer: "devon").count, 2)
+        XCTAssertEqual(try sharedActivityReceipts(fixture: .groupedPreviews, viewer: "devon").count, 2)
     }
 
     func testActivityPreviews132ReduceMotion() throws {
         try withReduceMotion {
-            try launch(as: "avery", gateway: 55584, fixture: "shared-132", appearance: "light")
+            try launchSharedActivity(as: "avery", fixture: .groupedPreviews, appearance: "light")
             _ = openExactPreviewGroup132()
             capture("132-reduce-motion-grouped-previews")
         }

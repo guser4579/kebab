@@ -390,17 +390,10 @@ struct AuthView: View {
     private func authHeader(onBack: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
             Color.clear
-                .frame(height: Style.Layout.authHeaderTopOffset)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             HStack(spacing: 0) {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(width: 24, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                BackChevronButton(action: onBack)
 
                 Spacer(minLength: 0)
             }

@@ -57,6 +57,48 @@ struct ActivityReplyPreview132Tests {
         }
     }
 
+    @Test("Detail and inbox use the same exact authorized reply address")
+    func replyAddress() throws {
+        let root = UUID()
+        let entry = reply(root: root, content: "Visible reply")
+        let hidden = reply(root: root, content: "Hidden", hidden: true)
+        let deleted = reply(root: root, content: "Deleted", deleted: true)
+        let activity = receipt(entry.id, root: root)
+        let expected = ActivityReplyTarget(rootID: root, entryID: entry.id)
+        #expect(ActivityReplyTarget(reply: entry) == expected)
+        #expect(activity.exactReplyTarget == expected)
+        #expect(ActivityReplyTarget(reply: hidden) == nil)
+        #expect(ActivityReplyTarget(reply: deleted) == nil)
+        #expect(receipt(root, root: root).exactReplyTarget == nil)
+        #expect(receipt(entry.id, root: root, kind: "entry_shared").exactReplyTarget == nil)
+    }
+
+    @Test("Cached activity retains exact references while redacting content")
+    func redactedSnapshot() {
+        let root = UUID()
+        let entryID = UUID()
+        var activity = receipt(entryID, root: root)
+        activity.actor = .init(name: "Confidential actor")
+        activity.reminder_note = "Private note"
+        activity.emoji = "💡"
+        let snapshot = activity.redactedForCache()
+        #expect(snapshot.id == activity.id)
+        #expect(snapshot.exactReplyTarget == activity.exactReplyTarget)
+        #expect(snapshot.actor == nil)
+        #expect(snapshot.root_label == nil)
+        #expect(snapshot.reminder_note == nil)
+        #expect(snapshot.emoji == nil)
+    }
+
+    @Test("Only read, dismiss and snooze suppress a reply receipt")
+    func optimisticReceiptSuppression() {
+        #expect(ActivityChange.Action.read.suppressesUnreadReply)
+        #expect(ActivityChange.Action.dismiss.suppressesUnreadReply)
+        #expect(ActivityChange.Action.snooze.suppressesUnreadReply)
+        #expect(!ActivityChange.Action.restore.suppressesUnreadReply)
+        #expect(!ActivityChange.Action.unsnooze.suppressesUnreadReply)
+    }
+
     @Test("The reply dot presentation is twice the stable read threshold")
     func dotPresentation() {
         let visibility = ReplyActivityVisibility.acknowledgementDelay

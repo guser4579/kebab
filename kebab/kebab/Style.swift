@@ -47,6 +47,8 @@ enum Style {
         /// Link-card title text + link glyph tint — the single azure moment per screen
         static let linkAccent = dynamic(light: "0068B4", dark: "2AA2FF")
         static let reminder = linkAccent
+        static let activityAccent = linkAccent
+        static let unreadBellIndicator = SwiftUI.Color(red: 0.976, green: 0.259, blue: 0.239)
         static let icon = secondary
         static let selectedBackground = composerSend
         static let selectedForeground = composerSendForeground
@@ -308,9 +310,8 @@ enum Style {
         /// image — the large surface earns a softer corner.
         static let linkCardThumbnailCornerRadius: CGFloat = linkCardCornerRadius + 4
 
-        /// Header offset from the physical top of the screen — the same
-        /// 60pt used by the Search and Settings headers.
-        static let authHeaderTopOffset: CGFloat = 60
+        /// Offset from the physical top used by the custom page headers.
+        static let pageHeaderTopOffset: CGFloat = 60
 
         /// Shared upper contour for contextual sheets. The window supplies the lower radius.
         static let partialSheetTopRadius: CGFloat = 22
@@ -328,8 +329,9 @@ enum Style {
     // MARK: - Animation
 
     enum Animation {
-        static let sheet = SwiftUI.Animation.easeInOut(duration: 0.25)
-        static let sheetReduced = SwiftUI.Animation.easeOut(duration: 0.12)
+        static func contextualSheet(reduceMotion: Bool) -> SwiftUI.Animation {
+            reduceMotion ? .easeOut(duration: 0.12) : .easeInOut(duration: 0.25)
+        }
         static let sheetReturn = SwiftUI.Animation.spring(duration: 0.3, bounce: 0.12)
 
         static func feedExpansion(reduceMotion: Bool) -> Transaction {
@@ -346,6 +348,10 @@ enum Style {
             reduceMotion ? nil : .easeOut(duration: 0.2)
         }
 
+        static func reactionChange(reduceMotion: Bool) -> SwiftUI.Animation? {
+            reduceMotion ? nil : .easeOut(duration: 0.14)
+        }
+
         /// Mic ↔ send transition: no spring, easeInOut 0.2–0.25s
         static let composerStateDuration: Double = 0.22
         static var composerState: SwiftUI.Animation {
@@ -355,6 +361,13 @@ enum Style {
         static func compactOverlay(open: Bool, reduceMotion: Bool) -> SwiftUI.Animation {
             if reduceMotion || !open { return .easeOut(duration: composerStateDuration) }
             return .spring(duration: 0.32, bounce: 0.16)
+        }
+    }
+
+    enum Haptic {
+        static let contextualSheetEntranceIntensity = 0.80
+        static var contextualSheetEntrance: SensoryFeedback {
+            .impact(flexibility: .soft, intensity: contextualSheetEntranceIntensity)
         }
     }
 

@@ -133,16 +133,7 @@ struct FeedbackPageView: View {
 
     private var headerRow: some View {
         HStack(spacing: Style.Spacing.x2) {
-            Button {
-                onBack()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(Style.Color.secondary)
-                    .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            BackChevronButton(footprint: .compact, action: onBack)
 
             Text("Send feedback")
                 .font(Style.Typography.face(18, .medium))

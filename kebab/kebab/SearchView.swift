@@ -62,22 +62,12 @@ private struct SearchHeaderView: View {
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
-                .frame(height: 60)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             // One navigation row: chevron + field, chevron centered against
             // the field. The push/pop behavior itself is unchanged.
             HStack(spacing: 12) {
-                Button {
-                    onBack()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back")
+                BackChevronButton(footprint: .fullTarget, action: onBack)
 
                 searchField
             }

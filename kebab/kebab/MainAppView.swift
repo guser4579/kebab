@@ -4,7 +4,7 @@ import Supabase
 extension EnvironmentValues {
     @Entry var onActivitySourceRevoked: ((UUID) -> Void)?
     @Entry var activityCenterStore: ActivityCenterStore?
-    @Entry var acknowledgeVisibleReply: ((UUID, UUID) async -> Void)?
+    @Entry var acknowledgeVisibleReply: ((ActivityReplyTarget) async -> Void)?
     @Entry var focusedActivityReplyID: UUID?
     @Entry var discardReplyActivity: ((UUID) -> Void)?
     @Entry var sharedPeopleRevision = 0
@@ -525,8 +525,8 @@ struct MainAppView: View {
         Task { await refreshActivityBell() }
     }
 
-    private func acknowledgeVisibleReply(root: UUID, target: UUID) async {
-        let ids = activityStore.unreadReplyIDs(root: root, target: target)
+    private func acknowledgeVisibleReply(_ target: ActivityReplyTarget) async {
+        let ids = activityStore.unreadReplyIDs(for: target)
         guard activityStore.enqueue(.read, ids: Array(ids)) else { return }
         // Finish the durable acknowledgement even if the row scrolls away
         // and SwiftUI cancels its exposure task.

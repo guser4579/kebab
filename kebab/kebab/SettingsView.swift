@@ -44,7 +44,6 @@ struct SettingsView: View {
 
     private static let pushTransition: Animation = .spring(response: 0.36, dampingFraction: 1.0)
 
-    private let contentTopOffset: CGFloat = 60
     private let rowPaddingVertical: CGFloat = 12
     private let rowPaddingHorizontal: CGFloat = 16
     private let containerCornerRadius: CGFloat = 16
@@ -221,7 +220,7 @@ struct SettingsView: View {
     private var rootPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear
-                .frame(height: contentTopOffset)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             headerRow(title: "Menu", showsBack: false)
 
@@ -279,7 +278,7 @@ struct SettingsView: View {
     private var appearancePage: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear
-                .frame(height: contentTopOffset)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             headerRow(title: "Appearance", showsBack: true)
 
@@ -305,16 +304,7 @@ struct SettingsView: View {
     private func headerRow(title: String, showsBack: Bool) -> some View {
         HStack(spacing: Style.Spacing.x2) {
             if showsBack {
-                Button {
-                    closeDetail()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(Style.Color.secondary)
-                        .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                BackChevronButton(footprint: .compact, action: closeDetail)
             }
 
             Text(title)
@@ -507,7 +497,7 @@ struct SettingsView: View {
     private var manageAccountPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear
-                .frame(height: contentTopOffset)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             headerRow(title: "Manage account", showsBack: true)
 

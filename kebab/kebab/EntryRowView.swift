@@ -448,7 +448,7 @@ private struct SharedActivityOverlineView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("shared-entry-activity-overline")
-        .foregroundStyle(Style.Color.linkAccent)
+        .foregroundStyle(Style.Color.activityAccent)
         .padding(.bottom, 2)
     }
 }

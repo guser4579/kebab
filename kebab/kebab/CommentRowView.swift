@@ -25,13 +25,11 @@ struct CommentRowView: View {
     @Environment(\.activityCenterStore) private var activityCenter
     @State private var unreadDotHoldEndsAt: ContinuousClock.Instant?
 
-    private var showsReplyActivity: Bool {
-        comment.share_context_id != nil && !comment.isTombstone && !comment.isContentHidden
-    }
+    private var activityTarget: ActivityReplyTarget? { ActivityReplyTarget(reply: comment) }
 
     private var hasUnreadActivity: Bool {
-        guard showsReplyActivity, let root = comment.root_id else { return false }
-        return activityCenter?.unreadReplyIDs(root: root, target: comment.id).isEmpty == false
+        guard let activityTarget else { return false }
+        return activityCenter?.unreadReplyIDs(for: activityTarget).isEmpty == false
     }
 
     private var displayContent: String {
@@ -59,7 +57,7 @@ struct CommentRowView: View {
                 }
 
                 EntryProfileRail(entry: comment, inThread: inHistory,
-                                 unread: showsReplyActivity && (hasUnreadActivity || unreadDotHoldEndsAt != nil)) { insets in
+                                 unread: activityTarget != nil && (hasUnreadActivity || unreadDotHoldEndsAt != nil)) { insets in
                     headerRow
 
                     Color.clear
@@ -92,7 +90,7 @@ struct CommentRowView: View {
                 .frame(height: 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ReplyActivityExposure(reply: comment) {
+        .modifier(ReplyActivityExposure(target: activityTarget) {
             unreadDotHoldEndsAt = ContinuousClock().now.advanced(by: ReplyActivityVisibility.dotPresentationDuration)
         })
         .task(id: unreadDotHoldEndsAt) {
@@ -188,7 +186,7 @@ extension EnvironmentValues {
 }
 
 private struct ReplyActivityExposure: ViewModifier {
-    let reply: Entry
+    let target: ActivityReplyTarget?
     let onExposure: () -> Void
     @Environment(\.replyActivityExposureEnabled) private var enabled
     @Environment(\.activityCenterStore) private var activity
@@ -197,9 +195,8 @@ private struct ReplyActivityExposure: ViewModifier {
     @State private var hasExposure = false
 
     func body(content: Content) -> some View {
-        if enabled, focusedActivityReplyID == nil || focusedActivityReplyID == reply.id,
-           reply.share_context_id != nil, !reply.isTombstone, !reply.isContentHidden, let root = reply.root_id {
-            let receipts = hasExposure ? activity?.unreadReplyIDs(root: root, target: reply.id) ?? [] : []
+        if enabled, let target, focusedActivityReplyID == nil || focusedActivityReplyID == target.entryID {
+            let receipts = hasExposure ? activity?.unreadReplyIDs(for: target) ?? [] : []
             content
                 .onGeometryChange(for: Bool.self) { geometry in
                     let scroll = NamedCoordinateSpace.scrollView(axis: .vertical)
@@ -213,7 +210,7 @@ private struct ReplyActivityExposure: ViewModifier {
                     onExposure()
                     do { try await Task.sleep(for: ReplyActivityVisibility.acknowledgementDelay) } catch { return }
                     guard !Task.isCancelled, hasExposure else { return }
-                    await acknowledge?(root, reply.id)
+                    await acknowledge?(target)
                 }
         } else {
             content

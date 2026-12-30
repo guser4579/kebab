@@ -2,6 +2,24 @@ import Foundation
 import Supabase
 
 nonisolated struct MultiplayerActivity: Codable, Equatable, Identifiable, Sendable {
+    static let replyAddedKind = "reply_added"
+
+    var isReplyActivity: Bool { kind == Self.replyAddedKind }
+
+    var exactReplyTarget: ActivityReplyTarget? {
+        guard isReplyActivity, let root_id, let entry_id, root_id != entry_id else { return nil }
+        return ActivityReplyTarget(rootID: root_id, entryID: entry_id)
+    }
+
+    func redactedForCache() -> Self {
+        var snapshot = self
+        snapshot.actor = nil
+        snapshot.root_label = nil
+        snapshot.reminder_note = nil
+        snapshot.emoji = nil
+        return snapshot
+    }
+
     let id: UUID
     let kind: String
     let entry_id: UUID?
@@ -21,7 +39,7 @@ nonisolated struct MultiplayerActivity: Codable, Equatable, Identifiable, Sendab
         switch kind {
         case "entry_shared": "An entry was shared with you"
         case "invite_accepted": actor?.person_id == viewer ? "You joined a shared entry" : "Your invitation was accepted"
-        case "reply_added": "New comment on a shared entry"
+        case Self.replyAddedKind: "New comment on a shared entry"
         case "reaction_added": "Reacted \(emoji ?? "") to your \(is_reply == true ? "comment" : "entry")"
         case "reminder_due": "Reminder due"
         case "access_requested": "Someone requested access to a private reference"

@@ -4,6 +4,24 @@ import Observation
 import OSLog
 import Supabase
 
+/// Canonical address for a reply. Server-authorized receipt IDs remain the
+/// only values sent when acknowledging activity.
+nonisolated struct ActivityReplyTarget: Hashable, Sendable {
+    let rootID: UUID
+    let entryID: UUID
+
+    init(rootID: UUID, entryID: UUID) {
+        self.rootID = rootID
+        self.entryID = entryID
+    }
+
+    init?(reply: Entry) {
+        guard let rootID = reply.root_id, reply.share_context_id != nil,
+              !reply.isTombstone, !reply.isContentHidden else { return nil }
+        self.init(rootID: rootID, entryID: reply.id)
+    }
+}
+
 nonisolated struct ActivityReplyReceipt: Decodable, Equatable, Sendable {
     let root_id: UUID
     let notification_id: UUID
@@ -13,6 +31,13 @@ nonisolated struct ActivityReplyReceipt: Decodable, Equatable, Sendable {
 nonisolated struct ActivityChange: Codable, Equatable, Identifiable, Sendable {
     enum Action: String, Codable, Sendable {
         case read, dismiss, restore, snooze, unsnooze
+
+        var suppressesUnreadReply: Bool {
+            switch self {
+            case .read, .dismiss, .snooze: true
+            case .restore, .unsnooze: false
+            }
+        }
     }
 
     let id: UUID
@@ -74,7 +99,7 @@ nonisolated struct ActivityGroup: Identifiable, Equatable {
                 return ID(source: target, family: "reactions")
             }
             return switch (row.root_id, row.kind) {
-            case (let root?, "reply_added"): ID(source: root, family: "replies")
+            case (let root?, MultiplayerActivity.replyAddedKind): ID(source: root, family: "replies")
             case (let root?, "entry_shared"), (let root?, "invite_accepted"): ID(source: root, family: "sharing")
             default: ID(source: row.id, family: row.kind)
             }
@@ -171,22 +196,25 @@ final class ActivityCenterStore: ObservableObject {
         }
     }
 
+    private var suppressedReplyIDs: Set<UUID> {
+        Set(pending.lazy.filter { $0.action.suppressesUnreadReply }.flatMap(\.notificationIDs))
+    }
+
     var unreadReplyCounts: [UUID: Int] {
-        replyReceipts.compactMapValues { receipts in
-            let count = unreadReplyReceipts(in: receipts).count
+        guard currentViewer() == viewer else { return [:] }
+        let suppressed = suppressedReplyIDs
+        return replyReceipts.compactMapValues { receipts in
+            let count = receipts.count { !suppressed.contains($0.notification_id) }
             return count > 0 ? count : nil
         }
     }
 
-    func unreadReplyIDs(root: UUID, target: UUID) -> Set<UUID> {
-        Set(unreadReplyReceipts(in: replyReceipts[root] ?? []).filter { $0.entry_id == target }.map(\.notification_id))
-    }
-
-    private func unreadReplyReceipts(in receipts: [ActivityReplyReceipt]) -> [ActivityReplyReceipt] {
-        guard currentViewer() == viewer else { return [] }
-        let pendingRead = Set(pending.filter { [.read, .dismiss, .snooze].contains($0.action) }
-            .flatMap(\.notificationIDs))
-        return receipts.filter { !pendingRead.contains($0.notification_id) }
+    func unreadReplyIDs(for target: ActivityReplyTarget) -> Set<UUID> {
+        guard currentViewer() == viewer, let receipts = replyReceipts[target.rootID] else { return [] }
+        let suppressed = suppressedReplyIDs
+        return Set(receipts.lazy.filter {
+            $0.entry_id == target.entryID && !suppressed.contains($0.notification_id)
+        }.map(\.notification_id))
     }
 
     func refreshReplyReceipts() async {
@@ -213,7 +241,7 @@ final class ActivityCenterStore: ObservableObject {
         let receipts = replyReceipts.values.flatMap { $0 }
         let withdrawn = Set(receipts.filter { $0.root_id == id || $0.entry_id == id }.map(\.notification_id))
         let revoked = Set(serverRows.filter {
-            (!repliesOnly || $0.kind == "reply_added") &&
+            (!repliesOnly || $0.isReplyActivity) &&
                 ($0.root_id == id || $0.entry_id == id || (includeUnidentified && $0.root_id == nil))
         }.map(\.id)).union(withdrawn)
 
@@ -408,7 +436,7 @@ final class ActivityCenterStore: ObservableObject {
                 mutationRevision += 1
                 let ids = Set(change.notificationIDs)
                 serverRows = serverRows.map { ids.contains($0.id) ? change.applying(to: $0) : $0 }
-                if [.read, .dismiss, .snooze].contains(change.action) {
+                if change.action.suppressesUnreadReply {
                     replyReceipts = replyReceipts.mapValues { $0.filter { !ids.contains($0.notification_id) } }
                 }
             } catch {
@@ -425,14 +453,7 @@ final class ActivityCenterStore: ObservableObject {
     @discardableResult
     private func persist(pending: [ActivityChange]) -> Bool {
         guard let viewer else { return false }
-        let safeRows = serverRows.prefix(150).map {
-            var redacted = $0
-            redacted.actor = nil
-            redacted.root_label = nil
-            redacted.reminder_note = nil
-            redacted.emoji = nil
-            return redacted
-        }
+        let safeRows = serverRows.prefix(150).map { $0.redactedForCache() }
         return LocalStore.save(Snapshot(rows: safeRows, pending: pending,
                                         hasMore: hasMore || safeRows.count < serverRows.count,
                                         reminderPolicyVerified: true, openedReminders: openedReminders),

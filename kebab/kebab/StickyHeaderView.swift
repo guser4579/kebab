@@ -19,12 +19,11 @@ struct StickyHeaderView: View {
     var showsBottomSeparator: Bool = true
 
     private let headerTotalHeight: CGFloat = 101
-    private let topBarContentTopOffset: CGFloat = 60
 
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
-                .frame(height: topBarContentTopOffset)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             topBar
 
@@ -67,7 +66,7 @@ struct StickyHeaderView: View {
                                     .foregroundStyle(Style.Color.primaryText)
                                 if notificationBell == .unread {
                                     Icon("bell-unread-indicator")
-                                        .foregroundStyle(Color(red: 0.976, green: 0.259, blue: 0.239))
+                                        .foregroundStyle(Style.Color.unreadBellIndicator)
                                 }
                             }
                                 .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)

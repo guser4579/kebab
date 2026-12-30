@@ -17,8 +17,6 @@ enum BottomEdgeSurface {
 /// the pending request and supersedes the outgoing sheet's deferred action.
 @Observable
 final class PartialSheetPresenter {
-    static let entranceImpactIntensity = 0.80
-
     private struct Request {
         let id: UUID
         let onDismiss: () -> Void
@@ -34,7 +32,7 @@ final class PartialSheetPresenter {
     var reduceMotion = false
 
     private var motion: Animation {
-        reduceMotion ? Style.Animation.sheetReduced : Style.Animation.sheet
+        Style.Animation.contextualSheet(reduceMotion: reduceMotion)
     }
 
     var isPresented: Bool { current != nil }
@@ -185,7 +183,7 @@ private struct PartialSheetHost: ViewModifier {
         .environment(\.sheetDisplayEdge, displayEdge)
         // The entrance transaction owns the feedback event. SwiftUI leaves
         // delivery to iOS, including its haptics and vibration settings.
-        .sensoryFeedback(.impact(flexibility: .soft, intensity: PartialSheetPresenter.entranceImpactIntensity), trigger: presenter.entranceFeedbackSequence)
+        .sensoryFeedback(Style.Haptic.contextualSheetEntrance, trigger: presenter.entranceFeedbackSequence)
         .onChange(of: reduceMotion, initial: true) { _, enabled in
             presenter.reduceMotion = enabled
         }

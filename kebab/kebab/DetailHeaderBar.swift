@@ -28,11 +28,11 @@ struct DetailHeaderBar<Context: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
-                .frame(height: 60)
+                .frame(height: Style.Layout.pageHeaderTopOffset)
 
             if let context {
                 HStack(alignment: .center, spacing: Style.Spacing.x4) {
-                    backButton
+                    BackChevronButton(action: onBack)
                     context
                 }
                 .padding(.horizontal, Style.Spacing.x4)
@@ -60,7 +60,7 @@ struct DetailHeaderBar<Context: View>: View {
                 .foregroundColor(Style.Color.primaryText)
 
             HStack {
-                backButton
+                BackChevronButton(action: onBack)
 
                 Spacer(minLength: 0)
             }
@@ -70,17 +70,6 @@ struct DetailHeaderBar<Context: View>: View {
         .frame(height: 24)
     }
 
-    private var backButton: some View {
-        Button(action: onBack) {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundColor(Style.Color.secondary)
-                .frame(width: 24, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Back")
-    }
 }
 
 struct SharedEntryDetailHeader: View {
@@ -132,7 +121,7 @@ struct SharedEntryDetailHeader: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: Style.Icon.actionHit, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
             }
@@ -238,9 +227,9 @@ private struct SharedEntryPeopleSheet: View {
                         }
                     }
                 } else if failed {
-                    Button("Retry loading people") { reload &+= 1 }.frame(minHeight: 44)
+                    ContextualSheetStatus.retry("Retry loading people") { reload &+= 1 }
                 } else {
-                    ProgressView("Loading people")
+                    ContextualSheetStatus.loading("Loading people")
                 }
             }
             .padding(.horizontal, Style.Layout.entryContentPadding)

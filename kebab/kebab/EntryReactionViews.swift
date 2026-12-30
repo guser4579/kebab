@@ -116,7 +116,7 @@ struct EntryReactionChips: View {
                 .monospacedDigit()
                 .lineLimit(1, reservesSpace: true)
                 .contentTransition(reduceMotion ? .identity : .numericText())
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: reaction.count)
+                .animation(Style.Animation.reactionChange(reduceMotion: reduceMotion), value: reaction.count)
         }
         .foregroundStyle(reaction.selected ? Style.Color.linkAccent : Style.Color.secondary)
         .padding(Style.Spacing.reactionPillPadding)
@@ -145,7 +145,7 @@ struct EntryReactionChips: View {
     }
 
     private func toggle(_ emoji: String, store: EntryReactionStore) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+        withAnimation(Style.Animation.reactionChange(reduceMotion: reduceMotion)) {
             store.toggle(emoji, for: entry)
         }
     }
@@ -310,7 +310,7 @@ private struct ReactionPicker: View {
 
     private func emojiButton(_ emoji: String, name: String) -> some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) {
+            withAnimation(Style.Animation.reactionChange(reduceMotion: reduceMotion)) {
                 store.toggle(emoji, for: entry, addOnly: true)
             }
             dismiss()
@@ -339,7 +339,7 @@ private struct ReactionPeople: View {
         EntryPartialSheet(title: "\(emoji) Reactions", onDismiss: dismiss) {
             VStack(alignment: .leading, spacing: Style.Spacing.x3) {
                 if let people, people.isEmpty {
-                    Text("No current reactions").font(Style.Typography.meta())
+                    ContextualSheetStatus.empty("No current reactions")
                 } else if let people {
                     ForEach(people.indices, id: \.self) { index in
                         ProfileRail(person: people[index], alignment: .center) {
@@ -347,9 +347,9 @@ private struct ReactionPeople: View {
                         }
                     }
                 } else if failed {
-                    Button("Retry loading reactions") { reload += 1 }.frame(minHeight: 44)
+                    ContextualSheetStatus.retry("Retry loading reactions") { reload += 1 }
                 } else {
-                    ProgressView("Loading reactions")
+                    ContextualSheetStatus.loading("Loading reactions")
                 }
             }
             .padding(.horizontal, Style.Layout.entryContentPadding)

@@ -6,15 +6,12 @@ nonisolated enum ActivityReplyPreview {
 
     struct Target: Hashable {
         let notificationID: UUID
-        let rootID: UUID
-        let entryID: UUID
+        let reply: ActivityReplyTarget
 
         init?(_ row: MultiplayerActivity) {
-            guard row.kind == "reply_added", let rootID = row.root_id, let entryID = row.entry_id,
-                  rootID != entryID else { return nil }
+            guard let reply = row.exactReplyTarget else { return nil }
             notificationID = row.id
-            self.rootID = rootID
-            self.entryID = entryID
+            self.reply = reply
         }
     }
 
@@ -28,7 +25,7 @@ nonisolated enum ActivityReplyPreview {
     static func labels(for targets: Set<Target>, from replies: [Entry]) -> [UUID: String] {
         let byID = Dictionary(replies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return Dictionary(uniqueKeysWithValues: targets.map { target in
-            (target.notificationID, label(for: byID[target.entryID], rootID: target.rootID))
+            (target.notificationID, label(for: byID[target.reply.entryID], rootID: target.reply.rootID))
         })
     }
 

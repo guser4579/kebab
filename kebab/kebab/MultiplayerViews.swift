@@ -463,7 +463,7 @@ struct MultiplayerActivityView: View {
     }
 
     private func previewLabel(for row: MultiplayerActivity, indented: Bool) -> String? {
-        guard indented, row.kind == "reply_added" else { return row.root_label }
+        guard indented, row.isReplyActivity else { return row.root_label }
         guard scenePhase == .active, replyPreviewViewer == repository.supabase.auth.currentSession?.user.id else {
             return ActivityReplyPreview.unavailable
         }
@@ -481,7 +481,7 @@ struct MultiplayerActivityView: View {
         guard let viewer = request.viewer, !request.targets.isEmpty else { return }
 
         let entries = EntryRepository(supabase: repository.supabase, multiplayerEnabled: true)
-        let ids = Set(request.targets.map(\.entryID)).sorted { $0.uuidString < $1.uuidString }
+        let ids = Set(request.targets.map(\.reply.entryID)).sorted { $0.uuidString < $1.uuidString }
         let replies = try? await entries.fetchEntries(ids: ids)
         guard !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == viewer else { return }
         replyPreviewLabels = ActivityReplyPreview.labels(for: request.targets, from: replies ?? [])
@@ -538,7 +538,7 @@ struct MultiplayerActivityView: View {
         }
         // The focused comment acknowledges its own reply receipt only after
         // the same stable viewport exposure used by a feed-originated thread.
-        let unread = (group ?? [row]).filter { $0.kind != "reply_added" && $0.read_at == nil }.map(\.id)
+        let unread = (group ?? [row]).filter { !$0.isReplyActivity && $0.read_at == nil }.map(\.id)
         if activity.enqueue(.read, ids: unread) {
             Task { await saveActivityChanges() }
         }
@@ -746,7 +746,7 @@ struct ActivityUnreadDot: View {
 
     var body: some View {
         Circle()
-            .fill(isUnread ? Style.Color.linkAccent : .clear)
+            .fill(isUnread ? Style.Color.activityAccent : .clear)
             .frame(width: 7, height: 7)
             .accessibilityHidden(true)
     }
