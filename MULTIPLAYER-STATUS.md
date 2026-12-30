@@ -69,8 +69,11 @@ spacing, and the contextual sheet entrance haptic. The signed source is
   [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/ipa-verification.json) ·
   [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/ipa-sha256.txt).
 - Apple accepted 1.0 (128) at 10:27:24 a.m. ET on December 30, 2026.
-  App Store Connect confirmed the build was processing. Group verification
-  continues after processing.
+  App Store Connect still showed **Processing** at 10:48:33 AM ET. Build 128
+  was absent from the `kebab-beta` Builds tab and unavailable in the
+  `kebab-beta-ext` build picker. Both group assignments are pending
+  Apple processing.
+  [App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios) ·
   [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/upload.log).
 
 ## Client 127
