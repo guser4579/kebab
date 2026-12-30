@@ -78,15 +78,28 @@ devices and the spoken VoiceOver experience remain unverified. The native
 share test exercised the system chooser and copy action. Availability and
 import behavior for a specific installed destination remain unverified.
 
+## Share icon revision
+
+Send to AI uses the supplied `ai-brain-03.svg` as a vector template in the
+share row. The standard icon scales the 24-by-24 SVG to a 21-point glyph
+inside the usual 24-point grid. It inherits the row's foreground tint.
+The full Debug and Release suites passed again. The native share scenarios
+covered light and dark appearances and the existing offline retry and copy flow.
+
+[Light share sheet](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Share/131-share-actions.png) ·
+[Dark share sheet](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Share/131-share-actions-dark.png) ·
+[Native results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Native-Share-Icon.xcresult) ·
+[Measured icon alignment and tint](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Alignment-and-Tint.txt).
+
 ## Signed artifact
 
 Build **1.0 (131)** was archived and exported from
-`5c676c3d91adbb778be5475bfa6f60faee46b02e` using Apple Distribution team
+`f07cf29480a3fdfd224327e797c1715104815fd9` using Apple Distribution team
 `CPAS7LJ7Q5`. The archive and IPA passed strict signature verification.
 The IPA uses hosted multiplayer and excludes the debug auth bootstrap.
 TestFlight distribution was outside this follow-up.
 
-[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/Kebab-1.0-131.xcarchive) ·
-[Exported IPA](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/export/kebab.ipa) ·
-[Verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/ipa-verification.json) ·
-[Checksum](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/ipa-sha256.txt).
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/Kebab-1.0-131.xcarchive) ·
+[Exported IPA](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/export/kebab.ipa) ·
+[Verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/ipa-verification.json) ·
+[Checksum](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/ipa-sha256.txt).

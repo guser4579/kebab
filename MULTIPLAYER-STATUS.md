@@ -12,7 +12,7 @@ threaded collaboration, per-user hide and leave, and deletion tombstones.
 ## Client 131
 
 The signed source for 1.0 (131) is
-`5c676c3d91adbb778be5475bfa6f60faee46b02e` on `codex/shared-activity-131`.
+`f07cf29480a3fdfd224327e797c1715104815fd9` on `codex/shared-activity-131`.
 
 - Shared rows preserve server chronology and use the supplied trending icon
   for unread activity and read recency. The overline expires after seven days.
@@ -24,20 +24,23 @@ The signed source for 1.0 (131) is
   glyph neutral beside its red unread dot.
 - The existing owner share sheet offers Send to AI with authorized Markdown
   and a local copy action. Export requires a connection. Private delivery
-  URLs and invitation links are omitted.
+  URLs and invitation links are omitted. The action uses the supplied
+  `ai-brain-03.svg` on the shared 24-point icon grid.
+  [Light share sheet](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Share/131-share-actions.png) ·
+  [Dark share sheet](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Share/131-share-actions-dark.png).
 - Debug passed **336** tests and Release passed **335** tests across **31**
   suites in each configuration. The hosted contract independently verified
   reads, chronology, reactions, revocation, and scoped Realtime. All four
   synthetic accounts were cleaned up. The hosted schema and deployment were
   untouched.
-  [Debug results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Debug-Final.xcresult) ·
-  [Release results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Release-Final.xcresult) ·
+  [Debug results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Debug.xcresult) ·
+  [Release results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Release.xcresult) ·
   [Hosted contract](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/hosted-contract.log).
 - The Apple Distribution archive and IPA exported and passed strict signature
   verification under team `CPAS7LJ7Q5`. TestFlight distribution was outside
   the scope of this follow-up.
-  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/Kebab-1.0-131.xcarchive) ·
-  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/ipa-verification.json) ·
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/Kebab-1.0-131.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Icon-Revision/Delivery/ipa-verification.json) ·
   [Implementation and visual audit](SHARED-ACTIVITY-131-AUDIT.md).
 
 ## Client 130
