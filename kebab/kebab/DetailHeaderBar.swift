@@ -118,12 +118,7 @@ struct SharedEntryDetailHeader: View {
                                 Color.clear.frame(width: 0, height: 0)
                             }
                         }
-                        Text(title)
-                            .font(Style.Typography.body().weight(.semibold))
-                            .foregroundStyle(Style.Color.primaryText)
-                            .lineLimit(3)
-                            .truncationMode(.middle)
-                            .fixedSize(horizontal: false, vertical: true)
+                        entryTitle
                         if let subtitle {
                             Text(subtitle)
                                 .font(Style.Typography.meta())
@@ -161,6 +156,24 @@ struct SharedEntryDetailHeader: View {
                 if !Task.isCancelled { people = nil }
             }
         }
+    }
+
+    private var entryTitle: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if typeSize.isAccessibilitySize, let author = entry.identity?.author.name {
+                Text("\(author)’s")
+                    .lineLimit(2)
+                Text("shared entry")
+                    .lineLimit(2)
+            } else {
+                Text(title)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+            }
+        }
+        .font(Style.Typography.body().weight(.semibold))
+        .foregroundStyle(Style.Color.primaryText)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func avatarStack(_ people: [EntryIdentity.Person]) -> some View {
