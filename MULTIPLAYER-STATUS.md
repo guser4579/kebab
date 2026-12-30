@@ -9,6 +9,61 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 124
+
+Build 124 adds one soft iOS impact at the start of each shared Kebab sheet
+entrance. Build 123 was already available in both TestFlight groups.
+The signed source is `ece03d47181ef960b6e6f4587f73a87c4c2fb8c2`
+on `codex/polish-124`.
+
+- The presenter increments a feedback sequence in the transaction that starts
+  the existing sheet animation. The shared host requests a native SwiftUI
+  soft impact at 0.5 intensity. The existing presentation guard excludes
+  canceled mounts, stale callbacks, duplicate requests and geometry updates.
+  Internal form steps, dismissal,
+  drag and keyboard changes leave it alone. The app audit found no other
+  executable haptic calls.
+- Sheet appearance, geometry and transition rules are unchanged. The feedback
+  follows the same entrance event when Reduce Motion selects the existing
+  fade. iOS determines delivery according to hardware and system settings,
+  including accessibility vibration. Native pickers and legal readers keep
+  their existing system presentation.
+  [Apple haptic guidance](https://developer.apple.com/documentation/applepencil/playing-haptic-feedback-in-your-app?changes=_6) ·
+  [iPhone vibration accessibility setting](https://support.apple.com/guide/iphone/turn-off-vibration-iphd722c9100/ios).
+- Debug passed 313 tests and Release passed 312 tests across 26 suites
+  each. The presenter regression exercises reentry, both motion settings,
+  premature and interrupted presentations, resize, rerender and dismiss.
+  [Debug](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Debug.xcresult) ·
+  [Release](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Release-Retry.xcresult).
+- Native iPhone 17 light and dark runs covered Entry Actions, Reminder and
+  Share, including replacement, a canceled drag returning to the same
+  position, drag and outside-tap dismissal, and keyboard focus. The expired
+  invitation opened and dismissed with Reduce Motion on the iPhone 17
+  recipient simulator. An iPhone SE run repeated the sheet sequence with
+  Reduce Motion enabled in Settings.
+  The captured sheets were visually reviewed, including the share form
+  above the iPhone SE keyboard.
+  [Light and dark native results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Native-Sheets.xcresult) ·
+  [iPhone SE sheet scenario](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Native-Sheets-SE-Reduce-Motion.xcresult) ·
+  [Invitation with Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Native-Invitation-124.xcresult) ·
+  [Sheet screenshots](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Sheet-Review).
+- No physical iPhone was connected. Haptic strength, perceived timing and
+  vibration-setting suppression still need device verification.
+- The signed Apple Distribution archive and exported IPA passed signature
+  and bundle validation. Apple accepted the upload at 10:08:40 p.m. ET on
+  December 29, 2026.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Kebab-1.0-124.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/ipa-sha256.txt) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/upload.log).
+- App Store Connect showed the upload as **Complete** and `1.0 (124)`
+  as **Testing** in both `kebab-beta` and `kebab-beta-ext` by 10:12 p.m.
+  ET. Internal assignment was automatic. The external group became
+  available after TestFlight Beta App Review.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7) ·
+  [Internal status screenshot](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-124-Evidence.0KwTRl/Build-124-Internal.jpg).
+
 ## Client 123
 
 Build 123 is the composer and Activity Center alignment pass from
