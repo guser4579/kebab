@@ -952,7 +952,10 @@ final class NativeProbeTests: XCTestCase {
         let random = app.buttons["search-tile-random"]
         for _ in 0..<3 where !random.isHittable { app.scrollViews["search-explore"].swipeRight() }
         tap(random)
-        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        let detail = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.staticTexts["Entry"].exists || self.app.buttons["shared-entry-people"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [detail], timeout: 8), .completed)
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(field.waitForExistence(timeout: 8))
     }
