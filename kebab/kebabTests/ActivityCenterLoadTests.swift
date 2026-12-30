@@ -75,6 +75,28 @@ struct ActivityCenterLoadTests {
         #expect(transport.cursors == [nil, nil])
     }
 
+    @Test func failedCoalescedSignalsLeaveRetryAvailableImmediately() async {
+        let viewer = UUID()
+        let transport = PageTransport()
+        let store = ActivityCenterStore(repository: nil, viewer: viewer, currentViewer: { viewer }, fetchPage: transport.load)
+        let first = Task { await store.refresh() }
+        await transport.waitForRequests(1)
+        let signal = Task { await store.refresh(followingSignal: true) }
+        await Task.yield()
+        transport.respond(.failure(URLError(.timedOut)))
+        await first.value
+        await signal.value
+        #expect(transport.cursors.count == 1)
+        #expect(store.state == .failed)
+        let row = makeRow()
+        let retry = Task { await store.refresh(retrying: true) }
+        await transport.waitForRequests(2)
+        transport.respond(.success([row]))
+        await retry.value
+        #expect(store.rows == [row])
+        #expect(store.state == .loaded)
+    }
+
     @Test func failuresNeverBecomeEmptyAndTheSnapshotSurvivesOfflineRelaunch() async {
         let viewer = UUID()
         let transport = PageTransport()

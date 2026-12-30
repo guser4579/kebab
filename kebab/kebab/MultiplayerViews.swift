@@ -531,7 +531,7 @@ struct MultiplayerActivityView: View {
             if let error = requestError ?? activity.actionError { Text(error) }
             if failed {
                 Text(activity.rows.isEmpty ? "Couldn’t load activity" : "Showing last synced activity")
-                Button("Retry") { Task { await refresh() } }
+                Button("Retry") { Task { await refresh(retrying: true) } }
                     .frame(minHeight: 44)
                     .foregroundStyle(Style.Color.linkAccent)
                     .accessibilityLabel("Retry loading activity")
@@ -575,8 +575,8 @@ struct MultiplayerActivityView: View {
         .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
-    private func refresh(followingSignal: Bool = false) async {
-        async let page: Void = activity.refresh(followingSignal: followingSignal)
+    private func refresh(followingSignal: Bool = false, retrying: Bool = false) async {
+        async let page: Void = activity.refresh(followingSignal: followingSignal, retrying: retrying)
         if let inboxRefreshTask {
             await inboxRefreshTask.value
         } else {

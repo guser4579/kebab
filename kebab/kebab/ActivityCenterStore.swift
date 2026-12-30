@@ -123,6 +123,7 @@ final class ActivityCenterStore {
     private var openedReminders: [ReminderOccurrence] = []
     private var mutationRevision = 0
     private var receivedRefreshSignal = false
+    private var receivedRetry = false
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     private(set) var actionError: String?
     private(set) var lastDismissal: [UUID] = []
@@ -191,6 +192,7 @@ final class ActivityCenterStore {
         refreshTask?.cancel()
         refreshTask = nil
         receivedRefreshSignal = false
+        receivedRetry = false
         // A redacted status may have no root key. Let the next authorized
         // page restore those rows instead of keeping unidentified history.
         let revoked = Set(serverRows.filter { $0.root_id == nil || $0.root_id == root || $0.entry_id == root }.map(\.id))
@@ -205,9 +207,10 @@ final class ActivityCenterStore {
         persist(pending: pending)
     }
 
-    func refresh(loadMore: Bool = false, followingSignal: Bool = false) async {
+    func refresh(loadMore: Bool = false, followingSignal: Bool = false, retrying: Bool = false) async {
         if let refreshTask {
             if followingSignal { receivedRefreshSignal = true }
+            if retrying { receivedRetry = true }
             Self.log.debug("Joined active activity refresh")
             await refreshTask.value
             return
@@ -229,10 +232,14 @@ final class ActivityCenterStore {
             var nextCursor = cursor
             repeat {
                 self.receivedRefreshSignal = false
+                self.receivedRetry = false
                 await self.load(request: request, viewer: viewer, cursor: nextCursor)
                 guard self.requestID == request else { return }
                 nextCursor = nil
-            } while self.receivedRefreshSignal && self.currentViewer() == viewer
+            // Signals received before a transport failure share its outcome.
+            // A user retry can still ask for a fresh request during handoff.
+            } while self.currentViewer() == viewer &&
+                (self.receivedRetry || (self.receivedRefreshSignal && self.state != .failed))
             self.refreshTask = nil
         }
         refreshTask = task
