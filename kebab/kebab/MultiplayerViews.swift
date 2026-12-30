@@ -50,7 +50,7 @@ struct MultiplayerShareView: View {
                     if !entry.isContentHidden {
                         EntryPartialSheetRow(title: preparingMarkdown ? "Preparing Markdown…" : "Send to AI", action: {
                             preparingMarkdown = true
-                        }) { Icon("file-02") } trailing: { EmptyView() }
+                        }) { Icon("ai-brain-03") } trailing: { EmptyView() }
                         .disabled(busy || preparingMarkdown)
                         .accessibilityIdentifier("share-send-to-ai")
                     }

@@ -82,7 +82,7 @@ struct MultiplayerClient100Tests {
 
     @Test("Share, notifications and composer assets use one intrinsic grid")
     func iconFamily() throws {
-        let names = ["share-03", "trending-up", "bell-unread-indicator", NotificationBell.standard.asset, NotificationBell.unread.asset]
+        let names = ["share-03", "ai-brain-03", "trending-up", "bell-unread-indicator", NotificationBell.standard.asset, NotificationBell.unread.asset]
             + ComposerOption.allCases.map(\.icon)
         for name in names {
             let image = try #require(UIImage(named: name))

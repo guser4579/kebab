@@ -1415,8 +1415,8 @@ final class NativeProbeTests: XCTestCase {
         }
     }
 
-    func testSharedActivity131MarkdownShareAndOffline() throws {
-        try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: "light")
+    private func openMarkdownShareActions(appearance: String) throws -> XCUIElement {
+        try launch(as: "avery", gateway: 55583, fixture: "shared-131", appearance: appearance)
         let personal = app.staticTexts["130 Newer personal entry"]
         scrollToBody(personal, scrollWhileOffscreen: true)
         tap(personal)
@@ -1425,6 +1425,16 @@ final class NativeProbeTests: XCTestCase {
         tap(share)
         let send = app.buttons["share-send-to-ai"]
         XCTAssertTrue(send.waitForExistence(timeout: 8))
+        return send
+    }
+
+    func testSharedActivity131DarkMarkdownShareActions() throws {
+        _ = try openMarkdownShareActions(appearance: "dark")
+        capture("131-share-actions-dark")
+    }
+
+    func testSharedActivity131MarkdownShareAndOffline() throws {
+        let send = try openMarkdownShareActions(appearance: "light")
         capture("131-share-actions")
         try sharedActivityFixture("down", port: 55583)
         defer { try? sharedActivityFixture("up", port: 55583) }
@@ -1437,7 +1447,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(copy.waitForExistence(timeout: 15), app.debugDescription)
         capture("131-native-markdown-share")
         tap(copy)
-        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Share entry"].firstMatch.waitForExistence(timeout: 8))
     }
 
     func testPolish129ActivityFailurePullRecoveryAndRead() throws {
