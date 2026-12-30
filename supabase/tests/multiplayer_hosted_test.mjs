@@ -746,7 +746,10 @@ try {
       native: process.argv.includes("--activity-authorization-native") ? { origin, publishable: keys.publishable } : undefined
     });
   } else if (process.argv.includes("--activity-center")) {
-    await runActivityCenterContract({ request, signIn, onStage: value => { stage = value; } });
+    await runActivityCenterContract({
+      request, signIn, fileInCollection: process.argv.includes("--file-in-collection"),
+      onStage: value => { stage = value; }
+    });
   } else {
     await runHostedContract();
   }

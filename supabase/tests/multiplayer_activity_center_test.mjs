@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createEntry } from "./multiplayer_live_test.mjs";
 
-export async function runActivityCenterContract({ request, signIn, onStage = () => {} }) {
+export async function runActivityCenterContract({ request, signIn, onStage = () => {}, fileInCollection = false }) {
   const tag = randomUUID();
   const [author, reader, outsider] = await Promise.all(["owner", "reader", "outside"].map(
     (name) => signIn(`${name}-center-${tag}@kebab.example`)
@@ -12,6 +12,25 @@ export async function runActivityCenterContract({ request, signIn, onStage = () 
   const inbox = () => rpc(reader, "activity_page_125");
   const cues = () => rpc(reader, "activity_reply_cues_125");
   const root = await createEntry(request, author, "Activity Center test checklist\n- [ ] Read the plan");
+  if (fileInCollection) {
+    onStage("filing the shared root in a collection with a fixture viewer");
+    const created = await request("/rest/v1/rpc/create_collection", {
+      method: "POST", jwt: author.jwt, body: { p_name: "Synthetic Activity collection" }
+    });
+    const collection = Array.isArray(created) ? created[0] : created;
+    assert(collection?.id);
+    await request("/rest/v1/rpc/move_entry_to_collection", {
+      method: "POST", jwt: author.jwt, body: { p_entry_id: root, p_collection_id: collection.id }
+    });
+    // The collection membership is a fixture. Entry access still requires the
+    // normal share grant below, separate from membership in the collection.
+    await request("/rest/v1/collection_members", {
+      method: "POST", admin: true, body: { collection_id: collection.id, user_id: reader.id, role: "viewer" }
+    });
+    const [member] = await request(`/rest/v1/collections?id=eq.${collection.id}&select=id`, { jwt: reader.jwt });
+    assert.equal(member.id, collection.id);
+    assert.deepEqual(await request(`/rest/v1/multiplayer_entries_102?id=eq.${root}&select=id`, { jwt: reader.jwt }), []);
+  }
   const { context_id: context } = await rpc(author, "share_with_email", {
     p_entry_id: root, p_email: reader.email, p_opaque_token: randomBytes(32).toString("base64url"),
     p_mutation_id: randomUUID()
@@ -84,5 +103,5 @@ export async function runActivityCenterContract({ request, signIn, onStage = () 
   assert.deepEqual(await inbox(), []);
   assert.deepEqual(await cues(), []);
   await rpc(reader, "set_activity_state_125", change("restore", [earlier.id]), 404);
-  console.log("Activity Center page, exact cues, reversible state, atomic receipt and revocation passed.");
+  console.log(`Activity Center page, exact cues, reversible state, atomic receipt and revocation passed${fileInCollection ? " for an entry filed in a shared collection" : ""}.`);
 }

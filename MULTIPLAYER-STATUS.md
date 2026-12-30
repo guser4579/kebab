@@ -9,7 +9,77 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
-## Activity Center authorization gate
+## Client 125
+
+Build 125 keeps Activity Center as the only inbox. The Release source is
+`c45c8ec3d8603df10cbb398c241ffb7241b05d8c` on `codex/activity-125`.
+
+- Pending access decisions appear first. Related share notices and replies
+  group by authorized entry. Each expanded reply retains its own exact
+  destination and receipt. Opening an unavailable entry does not mark it
+  read. Back restores the Activity group and scroll position.
+- Individual and group actions mark read, dismiss with an Undo control below
+  the header, and snooze until 9 a.m. the next day in the viewer's time zone.
+  Snoozed and dismissed activity can be restored in Activity. Snapshot-bound
+  writes are idempotent and user-scoped. The account-scoped offline snapshot
+  omits actor and excerpt details; pending actions retry on reconnection.
+- All shows one text cue for a real unread reply. It opens the exact focused
+  comment without reordering entries. Reading, snoozing, dismissing, hiding,
+  deletion, and access loss are reflected by the corresponding authorized
+  state.
+- Hosted migration `20261230040625` corresponds to
+  `20261231220000_multiplayer_activity_center_125.sql`. It adds nullable
+  recipient state, an authorized page and cue projection, and a mutation
+  RPC. The three-account MVP contract verified exact reply IDs, outsider
+  denial, idempotent writes, atomic scope checks, snooze and restore, and
+  tombstone and revocation behavior. It passed again for an entry filed
+  in a shared collection, where collection membership alone could not
+  read the entry before the explicit entry grant. The four-account hosted
+  contract passed, including Realtime and private media. The final
+  read-only inventory showed 11 active users and zero active fixtures.
+  [MVP receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-activity-center-receipt.json) ·
+  [Hosted MVP](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-mvp-contract.log) ·
+  [Shared collection](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-mvp-collection-retry.log) ·
+  [Hosted multiplayer](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-complete-regression.log) ·
+  [Final inventory](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-post-verification-inventory.json).
+- Debug passed 316 tests and Release passed 315 tests in 27 suites each.
+  Native checks passed on iPhone 17 light with offline relaunch and retry,
+  iPhone SE dark with Reduce Motion, iPhone SE Accessibility Large, and a
+  hosted native revocation run. The runs verified priority, exact nested
+  navigation, scroll restoration, mark read, snooze, Undo, and cue clearing.
+  [Debug](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Activity125-Debug.xcresult) ·
+  [Release](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Activity125-Release.xcresult) ·
+  [Light UI](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/MVP-Native-Light.xcresult) ·
+  [Dark UI](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/MVP-Native-Dark-Reduce-Motion.xcresult) ·
+  [Accessibility Large UI](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Activity125-Accessibility-Large-Verified.xcresult) ·
+  [Hosted native](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Verified-Native-Hosted.xcresult).
+- Visual QA inspected the recorded feed cue, focused reply, grouped inbox,
+  menu, offline state, and large-text controls.
+  [iPhone 17 recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/MVP-iPhone17-light.mp4) ·
+  [iPhone SE dark recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/MVP-Dark-Reduce-Motion.mp4) ·
+  [Accessibility Large recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Activity125-Accessibility-Large-Verified.mp4) ·
+  [Large-text screenshots](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/MVP-Accessibility-Visual).
+- No physical iPhone was connected. The tests verified accessibility tree
+  labels, traits, and action availability. Spoken VoiceOver and a physical
+  TestFlight install remain to be checked. The latest Visual Polish Backlog
+  and Product Vault Index were still unavailable, so the pass used the
+  discovery reference lock and existing Kebab primitives. Collaboration
+  push, permanent mute, and rich change history remain deferred.
+- The Apple Distribution archive and IPA passed signature and bundle
+  validation. App Store Connect accepted the signed upload on December 29,
+  2026 at 11:23:59 p.m. ET.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Kebab-1.0-125.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/ipa-sha256.txt) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/upload.log).
+- App Store Connect showed `1.0 (125)` as **Testing** in both
+  `kebab-beta` and `kebab-beta-ext` by 11:28 p.m. ET. Internal assignment
+  was automatic. The external group became available after TestFlight
+  Beta App Review.
+  [Internal confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Build-125-Internal.jpg) ·
+  [External confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Build-125-External.jpg).
+
+### Hosted authorization gate
 
 Three hosted fixture accounts reproduced the mismatch after revoke and
 leave. The base inbox returned zero rows. The identity inbox returned
