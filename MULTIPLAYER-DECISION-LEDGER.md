@@ -40,6 +40,9 @@
 - All uses the ordinary entry surface. Collaboration status and current
   membership belong in detail. The participant count includes the owner
   and active, authorized members and does not express online presence.
+  The header uses a horizontal stack of up to two centered participant avatars
+  and a same-size overflow circle before the title. Each circle is 32 points
+  across with 12 points of overlap. Tight layouts prioritize readable text.
 - During a gesture or while the viewer reads history, pending feed movement
   waits for the stable live edge. Local replies can provisionally move the
   root while their durable outbox write awaits the server chronology.

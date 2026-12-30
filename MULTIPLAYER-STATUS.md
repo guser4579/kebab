@@ -9,6 +9,48 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 130
+
+The signed source for 1.0 (130) is
+`1cd30236e0a4c92d842ed2a7f322462b5c359ee3` on `codex/shared-activity-130`.
+
+- All uses the server chronology of entry creation, shared replies, and explicit
+  resurface. Each entry stays one row. Reading its activity leaves it at the
+  updated position. Reactions do not change its order.
+- The `New activity · N` overline counts existing unread reply receipts. An
+  exact Activity Center open and visible replies read through the feed update
+  the same receipts. The feed defers movement during scroll interactions.
+- Shared detail has one horizontal row with Back, overlapping avatars, title
+  and participant count, and the blue status pill. The preview shows up to
+  two avatars and an overflow circle. The 32-point circles overlap by 12
+  points with centered photos and initials. The shared hit area is at least 44
+  points high, and the pill and stack center against the title and subtitle.
+  The participant sheet lists only current authorized members.
+- Supabase recorded migration `20261230172447` from
+  `20270101010000_shared_feed_activity_130.sql`. The live contract passed with
+  four isolated accounts. Scoped reply, read and roster Realtime checks
+  observed one authorized delivery and zero outsider deliveries each.
+  Both hosted runs verified cleanup and the final inventory recorded 11
+  active accounts and 73 Storage objects.
+  [Migration ledger](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/hosted-migration.json) ·
+  [Hosted contract](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/hosted-realtime-130.log) ·
+  [Multiplayer regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/hosted-regression.log).
+- Debug passed **331** tests and Release passed **330** tests across 30
+  suites. Native checks covered chronological movement, stable scrolling,
+  exact receipt synchronization, swipe-back, offline relaunch, light and
+  dark themes, Reduce Motion, and Accessibility Large.
+  [Final header](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/Delivery/shared-header.png) ·
+  [Native feed and receipt recording](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/Feed-Chronology-and-Read.mp4) ·
+  [Implementation audit](/Users/seanforquer/Documents/Codex/Kebab-Shared-Activity-130/SHARED-ACTIVITY-130-AUDIT.md).
+- The archive validates as Apple Distribution team `CPAS7LJ7Q5`, build
+  **1.0 (130)**. Apple accepted the upload at **12:54:14 p.m. ET** on
+  December 30, 2026. App Store Connect listed Build 130 as **Processing**
+  at the final check. Tester availability is pending Apple processing.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/Delivery/Kebab-1.0-130.xcarchive) ·
+  [Validation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/Delivery/ipa-verification.json) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-130-Evidence/Delivery/upload.log) ·
+  [App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios).
+
 ## Client 129
 
 Build 129 continues from the verified Build 128 release branch. Signed source
