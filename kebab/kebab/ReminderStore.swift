@@ -466,14 +466,13 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         let pending = await scheduler.pendingEntryIds()
         let requests = await scheduler.pendingRequests()
         let live = reminders.values.filter { $0.fireAt > now() }
-        let liveIds = Set(live.map(\.entryId))
-
         for reminder in live {
             let desired = notificationRequest(for: reminder)
             let isCurrent = requests.map { $0[reminder.entryId] == desired } ?? pending.contains(reminder.entryId)
             guard !isCurrent else { continue }
             await scheduleDelivery(for: reminder)
         }
+        let liveIds = Set(reminders.values.filter { $0.fireAt > now() }.map(\.entryId))
         let orphans = pending.subtracting(liveIds)
         if !orphans.isEmpty {
             await scheduler.cancel(entryIds: Array(orphans))

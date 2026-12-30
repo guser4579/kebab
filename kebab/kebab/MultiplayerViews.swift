@@ -541,9 +541,9 @@ struct MultiplayerActivityView: View {
             decision = row
             showsDecision = true
         }
-        // The focused comment acknowledges its own reply receipt only after
-        // the same stable viewport exposure used by a feed-originated thread.
-        let unread = (group ?? [row]).filter { !$0.isReplyActivity && $0.read_at == nil }.map(\.id)
+        // Exact-content activity is acknowledged by the destination's
+        // viewport, regardless of where the navigation started.
+        let unread = (group ?? [row]).filter { !$0.requiresTargetExposure && $0.read_at == nil }.map(\.id)
         if activity.enqueue(.read, ids: unread) {
             Task { await saveActivityChanges() }
         }

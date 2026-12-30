@@ -526,7 +526,7 @@ struct MainAppView: View {
             reminderStore.markOpened(entryId: id)
         }
         pushActivityEntry(entry, openedReminder: reminderFireAt != nil)
-        if entry.parent_id != nil { Task { await activityStore.refreshReplyReceipts() } }
+        Task { await activityStore.refreshReplyReceipts() }
         return true
     }
 

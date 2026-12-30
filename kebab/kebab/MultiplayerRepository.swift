@@ -5,6 +5,7 @@ nonisolated struct MultiplayerActivity: Codable, Equatable, Identifiable, Sendab
     static let replyAddedKind = "reply_added"
 
     var isReplyActivity: Bool { kind == Self.replyAddedKind }
+    var requiresTargetExposure: Bool { isReplyActivity || kind == "reaction_added" || kind == "member_joined" }
 
     var exactReplyTarget: ActivityReplyTarget? {
         guard isReplyActivity, let root_id, let entry_id, root_id != entry_id else { return nil }
