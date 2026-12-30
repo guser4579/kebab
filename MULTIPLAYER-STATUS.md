@@ -9,6 +9,37 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 131
+
+The signed source for 1.0 (131) is
+`5c676c3d91adbb778be5475bfa6f60faee46b02e` on `codex/shared-activity-131`.
+
+- Shared rows preserve server chronology and use the supplied trending icon
+  for unread activity and read recency. The overline expires after seven days.
+  Both feed and Activity Center routes require 450 milliseconds of actual
+  reply visibility to acknowledge the exact viewer-specific receipt.
+- Shared detail removes the status pill and keeps the participant stack and
+  participant sheet. Activity Center centers row identities and reminder
+  glyphs, aligns nested avatars with the parent text rail, and keeps the bell
+  glyph neutral beside its red unread dot.
+- The existing owner share sheet offers Send to AI with authorized Markdown
+  and a local copy action. Export requires a connection. Private delivery
+  URLs and invitation links are omitted.
+- Debug passed **336** tests and Release passed **335** tests across **31**
+  suites in each configuration. The hosted contract independently verified
+  reads, chronology, reactions, revocation, and scoped Realtime. All four
+  synthetic accounts were cleaned up. The hosted schema and deployment were
+  untouched.
+  [Debug results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Debug-Final.xcresult) ·
+  [Release results](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Release-Final.xcresult) ·
+  [Hosted contract](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/hosted-contract.log).
+- The Apple Distribution archive and IPA exported and passed strict signature
+  verification under team `CPAS7LJ7Q5`. TestFlight distribution was outside
+  the scope of this follow-up.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/Kebab-1.0-131.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-131-Evidence/Delivery/ipa-verification.json) ·
+  [Implementation and visual audit](SHARED-ACTIVITY-131-AUDIT.md).
+
 ## Client 130
 
 The signed source for 1.0 (130) is

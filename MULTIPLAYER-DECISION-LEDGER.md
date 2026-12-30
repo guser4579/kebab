@@ -1,6 +1,6 @@
 # Kebab multiplayer v1 decision ledger
 
-**Updated:** December 28, 2026
+**Updated:** December 30, 2026
 
 ## Direct-share product decision
 
@@ -35,8 +35,8 @@
   Receipt changes and reactions do not change order. Per-viewer resurface
   keeps its existing scope and does not notify collaborators.
 - Existing reply receipts drive both the Activity Center and the All-feed
-  activity count. Opening an Activity item acknowledges its target. Reading
-  through a thread acknowledges replies after sustained viewport exposure.
+  activity count. Build 131 applies the same sustained viewport exposure
+  requirement to an exact Activity item and to replies reached through the feed.
 - All uses the ordinary entry surface. Collaboration status and current
   membership belong in detail. The participant count includes the owner
   and active, authorized members and does not express online presence.
@@ -96,3 +96,26 @@ supersedes its manual acceptance and mock-only behavior.
 - A mutation receipt is valid only for the same actor, operation, and canonical
   request fingerprint. Reusing a mutation ID for different intent must fail
   closed rather than replay an unrelated result.
+
+
+## Build 131 shared activity and export
+
+- The feed uses the existing server timestamp and viewer receipts. The trending
+  overline shows unread count first, then Active through 24 hours or Last active
+  through seven days. The overline expires after seven days. The underlying
+  receipts, chronological position, and creation time keep their own lifecycle.
+- Blue reply dots represent unread receipts for the active viewer and exact
+  reply. Acknowledgement requires at least 60% of the smaller of the row and
+  viewport heights for 450 milliseconds. Opening an Activity reply scopes
+  acknowledgement to that target. The author's own reply creates no self receipt.
+- Shared detail keeps the participant stack and its existing accessible entry
+  point beside the title. The status pill is retired. In Activity Center,
+  identities and reminder symbols center on the row content. Nested avatars
+  begin on the parent text rail and the unread dot has its own rail. The bell
+  outline follows the foreground color and its unread dot is red.
+- Send to AI is the Markdown export on the existing owner share sheet. Fresh
+  authorized reads supply the entry, conversation, collection context, and any
+  visible participants. The iOS share sheet and local copy provide user-directed
+  handoff. Export includes attachment descriptions and omits private delivery
+  links, invitation routes, storage identifiers, and profile image paths.
+  Export requires connectivity.
