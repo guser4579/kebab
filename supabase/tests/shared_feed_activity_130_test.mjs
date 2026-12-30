@@ -38,6 +38,10 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
     p_notification_ids: ids, p_action: "read", p_mutation_id: randomUUID()
   });
 
+  // This contract isolates the unread reply-family assertions below.
+  const initialJoins = (await inbox(owner)).filter(row => row.kind === "member_joined" && row.root_id === shared);
+  if (initialJoins.length) await touch(owner, initialJoins.map(row => row.id));
+
   onStage("roster authorization, initial creation order, exact keyset");
   assert.deepEqual(await roster(outsider), null);
   const people = await roster(member);

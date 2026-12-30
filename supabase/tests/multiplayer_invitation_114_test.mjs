@@ -67,7 +67,9 @@ export async function runInvitation114({ request, signIn, send, web, expire, see
   assert.equal(await readable(outsider, root), false);
   assert.equal(await readable(primary, privateEntry), false);
   const activity = await rpc(owner, "activity_inbox", {});
-  assert.equal(activity.filter(row => row.kind === "invite_accepted" && row.entry_id === root).length, 2);
+  const membershipEvents = activity.filter(row => row.entry_id === root &&
+    ["invite_accepted", "member_joined"].includes(row.kind));
+  assert.equal(membershipEvents.length, 2);
   assert((await rpc(primary, "get_feed_page", {})).some(row => row.id === root));
   await mediaProof?.after(primary);
 
