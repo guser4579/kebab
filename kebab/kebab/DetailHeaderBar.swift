@@ -96,7 +96,7 @@ struct SharedEntryDetailHeader: View {
     @State private var collaborationWidth = 0
 
     private let avatarDiameter: CGFloat = 32
-    private let avatarOverlap: CGFloat = 8
+    private let avatarOverlap: CGFloat = 12
 
     private struct LoadKey: Equatable {
         let entryID: UUID
