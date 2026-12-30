@@ -24,3 +24,51 @@ and an independently sized touch target.
 
 The technical scope is the iOS app and its verification fixtures. Existing
 hosted receipt, reaction, privacy, and collection contracts continue to apply.
+
+## Native and functional verification
+
+The full suites passed 329 Debug tests and 328 Release tests. The new
+regressions cover parent and subcollection data through edits, saved
+attachments, serialized snapshots, explicit membership changes, and stale
+content projections. No migration or hosted configuration change was needed.
+
+- **Reaction layout.** The same component places a symmetric vertical inset
+  around the group and uses a six-point capsule inset on all four sides.
+  A separate minimum 44-point target retains tap and long-press interaction.
+  The single, wrapped, and multiline comment captures show the same capsule
+  height within one pixel at a 950-pixel preview size. The original reaction
+  action asset matches Build 128 byte for byte.
+  [Single pill](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/single-reaction.png) ·
+  [Wrapped entry with attachment](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/wrapped-entry.png) ·
+  [Multiline comment](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/multiline-comment.png) ·
+  [Pixel measurements](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/visual-measurements.log).
+- **Activity refresh and actions.** Native malformed-page testing showed an
+  error and recovered with a pull. Opening a due reminder still marked the
+  receipt read. The offline relaunch retained the list and recovered on a
+  later pull. The empty fixture showed a confirmed empty state without
+  refresh chrome. Native checks found no receipt menus or snooze, dismiss,
+  or retry controls. The initial combined large-device run used a simulator
+  binary that predated the scroll accessibility identifier. The pull case
+  passed when repeated against the final binary.
+  [Failure](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/activity-pull-recovery.png) ·
+  [Recovered inbox](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/activity-centered-clocks.png) ·
+  [Pull and offline relaunch result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Pull-Recovery.xcresult) ·
+  [Confirmed empty result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Empty-AX.xcresult).
+- **Reminder alignment.** Short and multiline light-mode rows measured clock
+  centers within half a preview pixel of their centered unread dots.
+  Dark Accessibility Large on iPhone SE showed the clock centered in both
+  row heights. The existing note preview, due-date cutoff, and unread
+  state were preserved in the native fixture.
+  [Dark Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/dark-ax-reminder-clocks.png).
+- **Collection continuity.** The parent collection label stayed visible
+  while a delayed save was pending and after confirmation. An edit to a
+  subcollection entry retained its attachment and label through offline
+  relaunch and later server confirmation. Tapping the label opened the
+  original parent and subcollection. Entry detail showed the confirmed
+  content. The stale response rule is covered by the model test.
+  [Saved subcollection provenance](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/collection-retained-after-save.png) ·
+  [Native collection result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Large.xcresult).
+- **Other native checks.** Reaction layouts ran in light and dark, on iPhone
+  17 Pro Max and iPhone SE, with Accessibility Large and Reduce Motion.
+  [SE Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-SE-AX-Verified.xcresult) ·
+  [Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Reduce-Motion.xcresult).

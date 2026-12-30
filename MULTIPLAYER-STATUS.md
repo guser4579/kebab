@@ -9,6 +9,52 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 129
+
+Build 129 continues from the verified Build 128 release branch. Signed source
+`c5ccab188c0e29368c0245a5be0f8c4528493dce` is on `codex/polish-129`.
+
+- Entry and comment reactions share balanced outer spacing and six-point
+  visual pill padding, with a separate 44-point touch target. The shared
+  action glyph retains the supplied asset.
+  [Single reaction](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/single-reaction.png) ·
+  [Wrapped entry and multiline reply](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/wrapped-entry.png) ·
+  [Dark Accessibility Large wrapping](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/dark-ax-wrapped-entry.png) ·
+  [Dark Accessibility Large reply](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/dark-ax-multiline-comment.png).
+- Activity Center uses pull-to-refresh for manual recovery. A failed first
+  page displays a pull instruction and an offline refresh retains the last
+  visible rows. Notification overflow and receipt-history controls were
+  removed. Opening a target still marks its receipt read. The reminder clock
+  centers beside the full row. Existing receipt storage and the Build 128
+  cutoff remain in use.
+  [Failure state](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/activity-pull-recovery.png) ·
+  [Recovered inbox](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/activity-centered-clocks.png) ·
+  [Short and long reminders on iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/dark-ax-reminder-clocks.png).
+- Editor confirmation and shared-entry refreshes preserve the current
+  collection ID, name, and parent fields when applying a direct content read.
+  Native verification covered parent and child collections, a pending save,
+  a retained attachment, offline relaunch and reconnection, and an immediate
+  tap into the edited entry's collection.
+  [Collection label after saving](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/collection-retained-after-save.png) ·
+  [Implementation audit](/Users/seanforquer/Documents/Codex/Kebab-Polish-129/POLISH-129-AUDIT.md).
+- Debug passed **329** tests and Release passed **328** tests in 30 suites.
+  Native checks used an iPhone 17 Pro Max and iPhone SE in light and dark,
+  Accessibility Large, and Reduce Motion. No hosted migration was required.
+  [Debug](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Debug-Verified.xcresult) ·
+  [Release](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Release-Verified.xcresult) ·
+  [Pull and offline recovery](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Pull-Recovery.xcresult) ·
+  [SE Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-SE-AX-Verified.xcresult) ·
+  [Confirmed empty](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Empty-AX.xcresult) ·
+  [Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Native-Reduce-Motion.xcresult).
+- The signed Release archive and exported Apple Distribution IPA passed
+  signature, team, hosted multiplayer, and external TestFlight eligibility
+  validation. Apple accepted **1.0 (129)** at **11:31:59 a.m. ET** on
+  December 30, 2026. App Store Connect showed **Processing** after upload.
+  [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/Kebab-1.0-129.xcarchive) ·
+  [IPA validation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/ipa-verification.json) ·
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-129-Evidence.yvpe0X/upload.log) ·
+  [App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios).
+
 ## Client 128
 
 Build 128 hardens Activity Center recovery, reminder receipts, reaction
