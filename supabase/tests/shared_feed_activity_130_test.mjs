@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
-export async function runSharedFeedActivity130({ request, signIn, onStage = () => {} }) {
+export async function runSharedFeedActivity130({ request, signIn, observeSignal, onStage = () => {} }) {
   const suffix = randomUUID();
   const [owner, member, third, outsider] = await Promise.all(
     ["owner", "member", "third", "outsider"].map(role => signIn(`${role}-130-${suffix}@kebab.example`))
@@ -49,7 +49,9 @@ export async function runSharedFeedActivity130({ request, signIn, onStage = () =
 
   onStage("canonical movement, immutable replay, no duplicates, precise receipts and read stability");
   const first = args(shared, "A meaningful collaborator reply");
+  const seeReply = await observeSignal?.({ recipient: owner, outsider, subjectID: first.p_entry_id });
   await write(member, first);
+  await seeReply?.();
   await write(member, first);
   const firstMove = (await feed(owner)).find(row => row.id === shared);
   const firstReceipt = (await unread(owner))[0];
@@ -68,7 +70,9 @@ export async function runSharedFeedActivity130({ request, signIn, onStage = () =
   assert.deepEqual(new Set((await inbox(owner)).filter(row => row.kind === "reply_added").map(row => row.id)),
     new Set((await unread(owner)).map(row => row.notification_id)));
   assert.equal(await bell(owner), true);
+  const seeRead = await observeSignal?.({ recipient: owner, outsider, marker: "reply_receipt_only" });
   await touch(owner, [firstReceipt.notification_id]);
+  await seeRead?.();
   await touch(owner, [firstReceipt.notification_id]);
   assert.equal((await inbox(owner)).find(row => row.id === firstReceipt.notification_id).entry_id, first.p_entry_id);
   assert((await inbox(owner)).find(row => row.id === firstReceipt.notification_id).read_at);
@@ -103,9 +107,11 @@ export async function runSharedFeedActivity130({ request, signIn, onStage = () =
   assert(!(await feed(owner)).some(row => row.id === shared));
   assert(!(await inbox(owner)).some(row => row.kind === "reply_added" && row.root_id === shared));
   await rpc(owner, "multiplayer_set_hidden", { p_context_id: context_id, p_hidden: false, p_mutation_id: randomUUID() });
+  const seeRoster = await observeSignal?.({ recipient: third, outsider, subjectID: shared, marker: "roster_only" });
   await rpc(owner, "multiplayer_revoke_member", {
     p_context_id: context_id, p_user_id: member.id, p_mutation_id: randomUUID()
   });
+  await seeRoster?.();
   assert.deepEqual(await roster(member), null);
   assert.deepEqual(await unread(member), []);
   assert(!(await feed(member)).some(row => row.id === shared));

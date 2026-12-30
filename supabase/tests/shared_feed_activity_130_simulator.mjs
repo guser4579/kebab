@@ -1,5 +1,4 @@
 // Loopback fixture for native feed, exact-read, roster and scrolling tests.
-import { connect } from "node:net";
 import { createServer, request as proxy } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
@@ -42,7 +41,6 @@ for (const user of [casey, devon, evan]) await share(shared, user);
 await createEntry(call, avery, "130 Newer personal entry");
 const replyIDs = new Map();
 let online = true;
-const channels = new Set();
 async function addReply(author, key, text, parent = shared) {
   if (replyIDs.has(key)) return;
   const id = randomUUID();
@@ -72,7 +70,6 @@ const server = createServer(async (req, res) => {
         await createEntry(call, avery, "130 Offline personal checkpoint");
       } else if (pathname.endsWith("/down")) {
         online = false;
-        for (const channel of channels) channel.destroy();
       } else if (pathname.endsWith("/up")) {
         online = true;
       } else if (pathname.endsWith("/receipts")) {
@@ -96,19 +93,4 @@ const server = createServer(async (req, res) => {
   req.pipe(forwarded);
 });
 
-server.on("upgrade", (req, client, head) => {
-  if (!online) return client.destroy();
-  const upstream = connect(gateway, "127.0.0.1", () => {
-    const header = req.rawHeaders.reduce((lines, value, index) =>
-      index % 2 ? lines + value + "\r\n" : lines + value + ": ", "");
-    upstream.write(`GET ${req.url} HTTP/1.1\r\n${header}\r\n`);
-    upstream.write(head);
-    client.pipe(upstream).pipe(client);
-  });
-  channels.add(upstream);
-  upstream.on("close", () => { channels.delete(upstream); client.destroy(); });
-  upstream.on("error", () => client.destroy());
-  client.on("close", () => upstream.destroy());
-  client.on("error", () => upstream.destroy());
-});
 server.listen(port, "127.0.0.1", () => console.log(`Shared Feed fixture ready on ${port}`));

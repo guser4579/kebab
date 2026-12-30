@@ -225,7 +225,7 @@ async function verifyPrivateMixedPost({ writer, outsider, jpeg, video }) {
   console.log("Private mixed post retained exact JPEG and MP4 bytes after partial transfer failure and retry.");
 }
 
-async function observeShare({ recipient, outsider, subjectID, checklistOnly = false, reactionOnly = false, outsiderOwnSignals = false }) {
+async function observeShare({ recipient, outsider, subjectID, checklistOnly = false, reactionOnly = false, marker, outsiderOwnSignals = false }) {
   stage = "user-scoped Realtime subscription";
   function subscribe(user, filterUser = recipient) {
     const url = new URL(origin.replace("https:", "wss:") + "/realtime/v1/websocket");
@@ -280,7 +280,7 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
           const record = payload.data?.record ?? payload.record;
           if ((!subjectID || (record?.subject_id === subjectID && record.kind === "content_changed")) &&
               (!checklistOnly || record?.checklist_only === true) &&
-              (!reactionOnly || record?.reaction_only === true)) signalCount++;
+              (!reactionOnly || record?.reaction_only === true) && (!marker || record?.[marker] === true)) signalCount++;
         }
       });
     });
@@ -546,7 +546,9 @@ let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
   if (process.argv.includes("--shared-activity-130")) {
-    await runSharedFeedActivity130({ request, signIn, onStage: label => { stage = label; } });
+    await runSharedFeedActivity130({
+      request, signIn, observeSignal: checkRealtime ? observeShare : undefined, onStage: label => { stage = label; }
+    });
   } else if (process.argv.includes("--client-119")) {
     stage = "legacy invitation and Storage copy";
     const jpeg = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
