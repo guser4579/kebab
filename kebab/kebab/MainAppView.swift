@@ -484,6 +484,7 @@ struct MainAppView: View {
         guard partialSheets.isDisplaying(invitationID), let user = authViewModel.currentUserId,
               let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled,
               partialSheets.isDisplaying(invitationID), authViewModel.currentUserId == user else { return false }
+        scopeCoordinator.noteAccessReconciliation(id: entry.root_id ?? entry.id)
         partialSheets.dismiss(invitationID) {
             if activityPath.last == .center { pushActivityEntry(entry) }
             else { multiplayerTarget = entry }
@@ -594,6 +595,7 @@ struct MainAppView: View {
     }
 
     private func reconcileInvitationAccess(_ rootID: UUID) async {
+        scopeCoordinator.noteAccessReconciliation(id: rootID)
         guard !reconciledRevocations.contains(rootID), let user = authViewModel.currentUserId else { return }
         do {
             guard try await feedViewModel.authorizedEntry(id: rootID) == nil,
@@ -1376,6 +1378,7 @@ struct MainAppView: View {
                 }
                 if case let .accessChanged(rootID) = signal {
                     sharedPeopleRevision &+= 1
+                    scopeCoordinator.noteAccessReconciliation(id: rootID)
                     reconciledRevocations.remove(rootID)
                     searchCorpusStore.markStale()
                     Task {

@@ -1285,6 +1285,48 @@ final class NativeProbeTests: XCTestCase {
         capture("131-activity-swipe-back-restored-position")
     }
 
+    func testNewEntryCounter134ExcludesSharedMovesAndDeletedArrivals() throws {
+        try launchSharedActivity(as: "avery", fixture: .newEntryCounter, appearance: "light")
+        let feed = app.scrollViews["feed-viewport"]
+        let jump = app.buttons["Jump to newest entry"]
+        XCTAssertTrue(feed.waitForExistence(timeout: 12))
+        for _ in 0..<4 where !jump.exists { feed.swipeUp(velocity: .fast) }
+        XCTAssertTrue(jump.waitForExistence(timeout: 6))
+        XCTAssertEqual(jump.frame.width, 44, accuracy: 1)
+        XCTAssertEqual(jump.frame.height, 44, accuracy: 1)
+        XCTAssertEqual(jump.value as? String ?? "", "")
+
+        try sharedActivityFixture("first", fixture: .newEntryCounter)
+        try sharedActivityFixture("second", fixture: .newEntryCounter)
+        refreshFeedInPlace()
+        XCTAssertTrue(try waitForUnreads(2, fixture: .newEntryCounter))
+        XCTAssertEqual(jump.value as? String ?? "", "")
+        capture("134-moved-shared-root-no-new-entry")
+
+        try sharedActivityFixture("new-root", fixture: .newEntryCounter)
+        refreshFeedInPlace()
+        let oneArrival = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1 new entry"), object: jump)
+        XCTAssertEqual(XCTWaiter.wait(for: [oneArrival], timeout: 16), .completed)
+        capture("134-one-genuine-new-entry")
+
+        try sharedActivityFixture("delete-new-root", fixture: .newEntryCounter)
+        refreshFeedInPlace()
+        let noArrival = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            jump.exists && (jump.value as? String ?? "").isEmpty
+        }, object: jump)
+        XCTAssertEqual(XCTWaiter.wait(for: [noArrival], timeout: 16), .completed)
+        tap(jump)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["134 New root from another device"].exists)
+        capture("134-existing-root-at-live-edge")
+    }
+
+    private func refreshFeedInPlace() {
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.scrollViews["feed-viewport"].waitForExistence(timeout: 8))
+    }
+
     func testSharedActivity131OwnOfflineReplyPromotesOnceAfterRelaunch() throws {
         try sharedActivityFixture("up", fixture: .receipts)
         defer { try? sharedActivityFixture("up", fixture: .receipts) }
@@ -1359,12 +1401,14 @@ final class NativeProbeTests: XCTestCase {
         case canonical = 130
         case receipts = 131
         case groupedPreviews = 132
+        case newEntryCounter = 134
 
         var port: Int {
             switch self {
             case .canonical: 55582
             case .receipts: 55583
             case .groupedPreviews: 55584
+            case .newEntryCounter: 55585
             }
         }
 
@@ -1569,7 +1613,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 6), file: file, line: line)
         XCTAssertEqual(matches.count, 1, file: file, line: line)
         XCTAssertTrue(back.isEnabled && back.isHittable, file: file, line: line)
-        XCTAssertEqual(back.frame.width, 24, accuracy: 1, file: file, line: line)
+        XCTAssertEqual(back.frame.width, 44, accuracy: 1, file: file, line: line)
         XCTAssertEqual(back.frame.height, 44, accuracy: 1, file: file, line: line)
         XCTAssertLessThan(back.frame.midX, app.frame.width / 4, file: file, line: line)
     }

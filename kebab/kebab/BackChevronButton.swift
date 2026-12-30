@@ -21,10 +21,12 @@ struct BackChevronButton: View {
             Image(systemName: "chevron.left")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(Style.Color.secondary)
-                .frame(width: footprint.width, height: footprint.height)
+                .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
+        .padding(.horizontal, (footprint.width - Style.Icon.actionHit) / 2)
+        .padding(.vertical, (footprint.height - Style.Icon.actionHit) / 2)
     }
 }

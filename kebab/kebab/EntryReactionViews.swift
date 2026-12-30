@@ -254,7 +254,12 @@ private struct ReactionPicker: View {
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("reaction-emoji-search")
                 if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
+                            .contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Clear emoji search")
                 }
             }

@@ -120,7 +120,7 @@ struct FeedStoreOrderingTests {
         store.didLeaveLiveEdge()
         store.setFeedManipulating(false)
         #expect(store.entries.map(\.id) == [personal.id, shared.id])
-        #expect(store.unseenCount == 1)
+        #expect(store.unseenCount == 0)
         store.didReachLiveEdge()
         store.mergeActivityPage([recent, old], isHistory: false)
         #expect(store.entries.map(\.id) == [shared.id, personal.id])
@@ -135,6 +135,75 @@ struct FeedStoreOrderingTests {
         let time = "2026-12-30T12:00:00+00:00"
         store.mergeActivityPage([first, second, first].map { .init(entry: $0, feedOrderAtRaw: time) }, isHistory: false)
         #expect(store.entries.map(\.id) == order)
+    }
+
+    @Test func deletingAStagedMoveRemovesEveryCopyBeforeTheLiveEdgeSettles() {
+        let store = makeActivityStore()
+        let root = Self.entry()
+        let original = FeedPageRow(entry: root, feedOrderAtRaw: "2026-12-30T12:00:00+00:00")
+        let moved = FeedPageRow(entry: root, feedOrderAtRaw: "2026-12-30T12:01:00+00:00")
+        store.mergeActivityPage([original], isHistory: false)
+        store.didLeaveLiveEdge()
+        store.mergeActivityPage([moved], isHistory: false)
+
+        #expect(store.removeForDelete(id: root.id) != nil)
+        #expect(store.entry(id: root.id) == nil)
+        store.didReachLiveEdge()
+        #expect(store.entries.isEmpty)
+    }
+
+    @Test func onlyNewRootsAboveTheCurrentAnchorCountOnce() {
+        let store = makeActivityStore()
+        let top = Self.entry(minutesAgo: 4)
+        let anchor = Self.entry(minutesAgo: 8)
+        let genuine = Self.entry()
+        let earlierInvite = Self.entry(minutesAgo: 60)
+        let newlyAuthorized = Self.entry()
+        let belowAnchor = Self.entry()
+        let topRow = page(top, order: "15:04")
+        let anchorRow = page(anchor, order: "15:02")
+        store.mergeActivityPage([topRow, anchorRow], isHistory: false)
+        store.didLeaveLiveEdge(at: genuine.created_at.addingTimeInterval(-1))
+        store.setVisibleAnchor(anchor.id)
+        store.noteAccessReconciliation(id: newlyAuthorized.id)
+        let arrivals = [page(newlyAuthorized, order: "15:10"), page(earlierInvite, order: "15:09"),
+                        page(genuine, order: "15:03"), anchorRow, page(belowAnchor, order: "15:01")]
+        store.mergeActivityPage(arrivals, isHistory: false)
+        store.mergeActivityPage(arrivals, isHistory: false)
+        #expect(store.unseenCount == 1)
+        #expect(store.entries.map(\.id) == [top.id, anchor.id])
+
+        store.remove(id: genuine.id)
+        store.mergeActivityPage([page(genuine, order: "15:03")], isHistory: false)
+        #expect(store.unseenCount == 0)
+        store.didReachLiveEdge()
+        #expect(store.entries.filter { $0.id == genuine.id }.count == 1)
+    }
+
+    @Test func membershipAndOutboxDiscardDoNotCreatePhantomCounts() {
+        let store = makeActivityStore()
+        store.didLeaveLiveEdge()
+        store.reconcile(Self.entry())
+        #expect(store.unseenCount == 0)
+        let held = UUID()
+        store.holdOwnEntry(id: held)
+        #expect(store.unseenCount == 1)
+        store.pruneHeldEntries(keeping: [])
+        #expect(store.unseenCount == 0)
+    }
+
+    @Test func failedDeleteCannotRestoreARowAfterAccessReconciliationRemovesIt() throws {
+        let store = makeActivityStore()
+        let entry = Self.entry()
+        store.adoptPromoted(entry)
+        let snapshot = try #require(store.removeForDelete(id: entry.id))
+        store.remove(id: entry.id)
+        store.restore(snapshot)
+        #expect(store.entry(id: entry.id) == nil)
+    }
+
+    private func page(_ entry: Entry, order: String) -> FeedPageRow {
+        .init(entry: entry, feedOrderAtRaw: "2026-12-30T\(order):00+00:00")
     }
 
     private func makeActivityStore() -> FeedStore {

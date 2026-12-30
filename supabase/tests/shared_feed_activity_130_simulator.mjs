@@ -5,9 +5,10 @@ import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
 const previews = process.argv.includes("--reply-previews");
-const followUp = previews || process.argv.includes("--follow-up");
-const port = previews ? 55584 : followUp ? 55583 : 55582;
-const build = previews ? 132 : followUp ? 131 : 130;
+const counter = process.argv.includes("--new-entry-counter");
+const followUp = previews || counter || process.argv.includes("--follow-up");
+const port = counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
+const build = counter ? 134 : previews ? 132 : followUp ? 131 : 130;
 const suffix = randomUUID();
 const names = [
   ["avery", "Avery Carter — Design Research and Collaboration"],
@@ -31,7 +32,7 @@ const share = (entry, person) => rpc(avery, "share_with_email", {
   p_entry_id: entry, p_email: person.email,
   p_mutation_id: randomUUID(), p_opaque_token: randomBytes(32).toString("base64url")
 });
-for (let index = 0; index < 7; index++) {
+for (let index = 0; index < (counter ? 18 : 7); index++) {
   await createEntry(call, avery, `130 Earlier history ${index}`);
 }
 await createEntry(call, avery, "130 Older personal entry");
@@ -80,6 +81,7 @@ const nestedBody = previews ? "Casey’s exact nested reply\nWe can review the f
 const replyIDs = new Map();
 let online = true;
 let offlineFixtureSeeded = false;
+let otherDeviceEntry;
 async function addReply(author, key, text, parent = shared) {
   if (replyIDs.has(key)) return;
   const id = randomUUID();
@@ -99,6 +101,10 @@ const server = createServer(async (req, res) => {
         await addReply(blake, "first", firstBody);
       } else if (pathname.endsWith("/second")) {
         await addReply(casey, "second", nestedBody, replyIDs.get("first"));
+      } else if (counter && pathname.endsWith("/new-root")) {
+        otherDeviceEntry ??= await createEntry(call, avery, "134 New root from another device");
+      } else if (counter && pathname.endsWith("/delete-new-root") && otherDeviceEntry) {
+        await call(`/rest/v1/entries?id=eq.${otherDeviceEntry}`, { jwt: avery.jwt, method: "DELETE" });
       } else if (pathname.endsWith("/during-drag")) {
         setTimeout(() => addReply(blake, "first", firstBody).catch(err => console.error(err.message)), 750);
       } else if (pathname.endsWith("/revoke")) {

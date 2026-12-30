@@ -144,7 +144,8 @@ struct ScopeFeedView: View {
                     onBeyondOneScreen: { isBeyondOneScreen = $0 },
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
-                    }
+                    },
+                    onVisibleAnchorChange: store.setVisibleAnchor
                 ) { entry in
                     let isExpanded = expandedEntries.contains(entry.id)
                     EntryRowView(
@@ -193,6 +194,9 @@ struct ScopeFeedView: View {
             }
         }
         .onDisappear { heldUnreadCounts = nil }
+        .onChange(of: feedViewModel.pendingDisplayEntries.map(\.id), initial: true) { _, ids in
+            store.pruneHeldEntries(keeping: ids)
+        }
         .overlay(alignment: .top) { fab }
         .overlay(alignment: .bottom) {
             if store.olderLoadFailed {
@@ -254,6 +258,14 @@ struct ScopeFeedView: View {
             && (store.unseenCount > 0 || isBeyondOneScreen)
     }
 
+    private var newEntriesLabel: String? {
+        switch store.unseenCount {
+        case 0: nil
+        case 1: "1 new entry"
+        case let count: "\(count) new entries"
+        }
+    }
+
     private var fab: some View {
         Group {
             if showFAB {
@@ -263,8 +275,8 @@ struct ScopeFeedView: View {
                     HStack(spacing: 6) {
                         Icon("arrow-up", glyphSize: Style.Icon.glyphSmall)
                             .foregroundColor(Style.Color.primaryText)
-                        if store.unseenCount > 0 {
-                            Text(store.unseenCount == 1 ? "1 new entry" : "\(store.unseenCount) new entries")
+                        if let newEntriesLabel {
+                            Text(newEntriesLabel)
                                 .font(Style.Typography.meta())
                                 .foregroundColor(Style.Color.primaryText)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -275,11 +287,14 @@ struct ScopeFeedView: View {
                     .frame(minWidth: 36)
                     .frame(height: 36)
                     .kebabGlass(in: Capsule())
-                    .contentShape(Capsule())
+                    .padding(.vertical, 4)
+                    .frame(minWidth: Style.Icon.actionHit)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.vertical, -4)
                 .accessibilityLabel("Jump to newest entry")
-                .accessibilityValue(store.unseenCount == 0 ? "" : "\(store.unseenCount) new entries")
+                .accessibilityValue(newEntriesLabel ?? "")
                 .padding(.top, 12)
                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }

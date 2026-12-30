@@ -69,9 +69,14 @@ final class FeedStore: ObservableObject {
         heldPendingIds.union(pendingArrivals.lazy.map(\.id))
     }
 
+    @Published private var newArrivalIDs: Set<UUID> = []
+    /// Keep previously observed IDs even after a row is removed or access changes.
+    private var observedIDs: Set<UUID> = []
+    private var arrivalWindowStart: Date?
+    private var visibleAnchorID: UUID?
+
     var unseenCount: Int {
-        guard !heldPendingIds.isEmpty || !displayedPendingIDs.isEmpty else { return pendingArrivals.count }
-        return arrivalIDs.subtracting(displayedPendingIDs).count
+        newArrivalIDs.union(heldPendingIds).subtracting(displayedPendingIDs).count
     }
 
     private func displayedPrefix(pending: [Entry]) -> [Entry] {
@@ -143,6 +148,7 @@ final class FeedStore: ObservableObject {
                 activityOrder = LocalStore.load([UUID: String].self, from: cacheKey + ".activity-order") ?? [:]
             }
             loadedIds = Set(cached.map(\.id))
+            observedIDs = loadedIds
             hasLoadedOnce = true
             // Cache holds only the newest page — cursors come from the network.
             hasMoreHistory = true
@@ -226,6 +232,7 @@ final class FeedStore: ObservableObject {
             } else if entries.isEmpty && isAtLiveEdge {
                 entries = rows.map(\.entry)
                 loadedIds = Set(entries.map(\.id))
+                observedIDs.formUnion(loadedIds)
                 oldestCursor = rows.last.map { ($0.feedOrderAtRaw, $0.entry.id) }
                 hasMoreHistory = rows.count == initialPageSize
             } else if !rows.isEmpty {
@@ -307,10 +314,13 @@ final class FeedStore: ObservableObject {
 
     private func removeMissing(_ ids: Set<UUID>) {
         let gone = ids.filter { membershipIsPending?($0) != true }
-        if usesActivityOrder, !gone.isEmpty {
+        if !gone.isEmpty {
             localRevision += 1
             for id in gone { accessInvalidationRevision[id] = localRevision }
         }
+        observedIDs.formUnion(gone)
+        newArrivalIDs.subtract(gone)
+        heldPendingIds.subtract(gone)
         entries.removeAll { gone.contains($0.id) }
         pendingArrivals.removeAll { gone.contains($0.id) }
         loadedIds.subtract(gone)
@@ -366,6 +376,7 @@ final class FeedStore: ObservableObject {
             guard !newOnes.isEmpty else { return }
             entries.append(contentsOf: newOnes)
             loadedIds.formUnion(newOnes.map(\.id))
+            observedIDs.formUnion(rows.map(\.entry.id))
         } catch {
             if belongsToSession { olderLoadFailed = true }
         }
@@ -382,7 +393,7 @@ final class FeedStore: ObservableObject {
     /// AWAY FROM THE EDGE the merge is conservative: known rows are patched
     /// in place, unknown rows within the window are spliced silently as
     /// backfill, and anything ranked above our local newest — new entries OR
-    /// moved (resurfaced) known rows — is buffered as an unseen arrival.
+    /// moved (resurfaced) known rows — is staged for the live edge.
     /// Nothing already rendered changes position under the user.
     private func mergeNewestPage(_ rows: [FeedPageRow]) {
         if usesActivityOrder {
@@ -395,6 +406,7 @@ final class FeedStore: ObservableObject {
                 if let idx = pendingArrivals.firstIndex(where: { $0.id == row.entry.id }) {
                     pendingArrivals.remove(at: idx)
                 }
+                newArrivalIDs.remove(row.entry.id)
                 window.append(row.entry)
             }
             let windowIds = Set(window.map(\.id))
@@ -426,6 +438,7 @@ final class FeedStore: ObservableObject {
 
             for row in rows {
                 let e = row.entry
+                if e.isTombstone || e.isContentHidden { newArrivalIDs.remove(e.id) }
                 if e.id == localNewestId { reachedLocalNewest = true }
                 let localIdx = entries.firstIndex { $0.id == e.id }
 
@@ -437,6 +450,7 @@ final class FeedStore: ObservableObject {
                         pendingArrivals[idx] = e
                     } else if localIdx == nil || localIdx! > 0 {
                         arrivals.append(e)
+                        if localIdx == nil { trackNewArrival(e) }
                     }
                 } else if let idx = localIdx {
                     entries[idx] = e
@@ -452,6 +466,7 @@ final class FeedStore: ObservableObject {
                 pendingArrivals = (arrivals + pendingArrivals).uniqued(by: \.id)
             }
         }
+        observedIDs.formUnion(rows.map(\.entry.id))
         saveCache()
     }
 
@@ -461,11 +476,14 @@ final class FeedStore: ObservableObject {
         var displayed = entries
         var buffered = Dictionary(pendingArrivals.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var indices = Dictionary(uniqueKeysWithValues: displayed.enumerated().map { ($0.element.id, $0.offset) })
+        let anchor = visibleAnchorID.flatMap { id in displayed.first { $0.id == id } } ?? displayed.first
         for row in rows {
             let id = row.entry.id
+            guard !deletedIds.contains(id) else { continue }
             let oldOrder = activityOrder[id]
             if let oldOrder, oldOrder > row.feedOrderAtRaw { continue }
             activityOrder[id] = row.feedOrderAtRaw
+            if row.entry.isTombstone || row.entry.isContentHidden { newArrivalIDs.remove(id) }
             if let index = indices[id] {
                 displayed[index] = row.entry
                 if buffered[id] != nil || (oldOrder != nil && oldOrder != row.feedOrderAtRaw) {
@@ -475,14 +493,26 @@ final class FeedStore: ObservableObject {
                 indices[id] = displayed.count
                 displayed.append(row.entry)
             } else {
+                if !isHistory, !canSettleActivity, buffered[id] == nil,
+                   anchor.map({ activityPrecedes(row.entry, $0) }) == true {
+                    trackNewArrival(row.entry)
+                }
                 buffered[id] = row.entry
             }
+            observedIDs.insert(id)
         }
         loadedIds = Set(displayed.map(\.id))
         if entries != displayed { entries = displayed }
         let staged = buffered.values.sorted { activityPrecedes($0, $1) }
         if pendingArrivals != staged { pendingArrivals = staged }
         if canSettleActivity { settleActivity() }
+    }
+
+    private func trackNewArrival(_ entry: Entry) {
+        guard let arrivalWindowStart, entry.created_at >= arrivalWindowStart,
+              !observedIDs.contains(entry.id), entry.parent_id == nil,
+              !entry.isTombstone, !entry.isContentHidden else { return }
+        newArrivalIDs.insert(entry.id)
     }
 
     private func activityPrecedes(_ a: Entry, _ b: Entry) -> Bool {
@@ -507,6 +537,7 @@ final class FeedStore: ObservableObject {
         if entries != ordered { entries = ordered }
         loadedIds = Set(ordered.map(\.id))
         if !pendingArrivals.isEmpty { pendingArrivals.removeAll() }
+        newArrivalIDs.removeAll()
         saveCache()
     }
 
@@ -554,6 +585,7 @@ final class FeedStore: ObservableObject {
     func setFeedManipulating(_ manipulating: Bool) {
         guard usesActivityOrder, isManipulatingFeed != manipulating else { return }
         isManipulatingFeed = manipulating
+        if manipulating, arrivalWindowStart == nil { arrivalWindowStart = .now }
         if canSettleActivity { didReachLiveEdge() }
     }
 
@@ -568,6 +600,7 @@ final class FeedStore: ObservableObject {
             settleActivity()
             displayedPendingIDs.removeAll()
             heldPendingIds.removeAll()
+            arrivalWindowStart = nil
             return
         }
         if !pendingArrivals.isEmpty {
@@ -580,12 +613,25 @@ final class FeedStore: ObservableObject {
         }
         displayedPendingIDs.removeAll()
         heldPendingIds.removeAll()
+        newArrivalIDs.removeAll()
+        arrivalWindowStart = nil
         isAtLiveEdge = true
     }
 
-    func didLeaveLiveEdge(displayedPendingIDs: [UUID] = []) {
+    func didLeaveLiveEdge(displayedPendingIDs: [UUID] = [], at date: Date = .now) {
+        if arrivalWindowStart == nil { arrivalWindowStart = date }
         self.displayedPendingIDs = displayedPendingIDs
         isAtLiveEdge = false
+    }
+
+    func setVisibleAnchor(_ id: UUID?) {
+        visibleAnchorID = id
+    }
+
+    /// Access changes may deliver a pre-existing row the viewer has never seen.
+    func noteAccessReconciliation(id: UUID) {
+        observedIDs.insert(id)
+        newArrivalIDs.remove(id)
     }
 
     // MARK: - Own entries (outbox integration)
@@ -596,19 +642,33 @@ final class FeedStore: ObservableObject {
         heldPendingIds.insert(id)
     }
 
+    func pruneHeldEntries(keeping pending: [UUID]) {
+        let remaining = heldPendingIds.intersection(pending)
+        if remaining != heldPendingIds { heldPendingIds = remaining }
+    }
+
     /// The outbox promoted a pending entry into a server row. Follows this
     /// scope's own live-edge rule (each scope has independent unseen state).
     func adoptPromoted(_ entry: Entry) {
+        adopt(entry, newlyCreated: true)
+    }
+
+    private func adopt(_ entry: Entry, newlyCreated: Bool) {
+        guard !deletedIds.contains(entry.id) else { return }
         localRevision += 1
+        let wasHeld = heldPendingIds.remove(entry.id) != nil
+        if !isAtLiveEdge, newlyCreated, (wasHeld || !observedIDs.contains(entry.id)),
+           !entry.isContentHidden, !entry.isTombstone {
+            newArrivalIDs.insert(entry.id)
+        }
+        observedIDs.insert(entry.id)
         if let existing = self.entry(id: entry.id) {
             // A page may already contain the saved root while its filing retries.
             // Keep newer server content and update just the confirmed membership.
-            heldPendingIds.remove(entry.id)
             reconcile(existing.withCollection(id: entry.collection_id, name: entry.collection_name,
                                               parentId: entry.collection_parent_id, parentName: entry.collection_parent_name))
             return
         }
-        heldPendingIds.remove(entry.id)
         if isAtLiveEdge {
             entries.insert(entry, at: 0)
             loadedIds.insert(entry.id)
@@ -621,7 +681,9 @@ final class FeedStore: ObservableObject {
     /// Membership-aware reconciliation after a mutation: patch if it still
     /// belongs here, remove if it left this scope, arrive if it just joined.
     func reconcile(_ entry: Entry) {
+        guard !deletedIds.contains(entry.id) else { return }
         localRevision += 1
+        if entry.isContentHidden || entry.isTombstone { newArrivalIDs.remove(entry.id) }
         let belongs = scope.matches(entry)
         let known = loadedIds.contains(entry.id)
             || pendingArrivals.contains(where: { $0.id == entry.id })
@@ -634,7 +696,7 @@ final class FeedStore: ObservableObject {
         } else if known && !belongs {
             remove(id: entry.id)
         } else if !known && belongs {
-            adoptPromoted(entry)
+            adopt(entry, newlyCreated: false)
         }
     }
 
@@ -642,7 +704,9 @@ final class FeedStore: ObservableObject {
 
     func remove(id: UUID) {
         localRevision += 1
-        if usesActivityOrder { accessInvalidationRevision[id] = localRevision }
+        accessInvalidationRevision[id] = localRevision
+        noteAccessReconciliation(id: id)
+        heldPendingIds.remove(id)
         entries.removeAll { $0.id == id }
         if pendingArrivals.contains(where: { $0.id == id }) {
             pendingArrivals.removeAll { $0.id == id }
@@ -656,11 +720,11 @@ final class FeedStore: ObservableObject {
 
     /// Where a removed entry was, so a failed backend delete can put it back.
     struct RemovalSnapshot {
-        let entry: Entry
-        let index: Int
-        /// True when the entry lived in the unseen-arrival buffer rather
-        /// than the rendered list.
-        let wasBuffered: Bool
+        let id: UUID
+        let displayed: (entry: Entry, index: Int)?
+        let buffered: (entry: Entry, index: Int)?
+        let countedSince: Date?
+        let accessRevision: Int?
     }
 
     /// Optimistic removal for a confirmed delete: the entry leaves this scope
@@ -668,34 +732,33 @@ final class FeedStore: ObservableObject {
     /// resurrect it. Returns nil when the entry isn't in this scope.
     func removeForDelete(id: UUID) -> RemovalSnapshot? {
         deletedIds.insert(id)
-        if let idx = entries.firstIndex(where: { $0.id == id }) {
-            let snapshot = RemovalSnapshot(entry: entries[idx], index: idx, wasBuffered: false)
-            entries.remove(at: idx)
-            loadedIds.remove(id)
-            saveCache()
-            return snapshot
-        }
-        if let idx = pendingArrivals.firstIndex(where: { $0.id == id }) {
-            let snapshot = RemovalSnapshot(entry: pendingArrivals[idx], index: idx, wasBuffered: true)
-            pendingArrivals.remove(at: idx)
-            return snapshot
-        }
-        return nil
+        let displayed = entries.firstIndex { $0.id == id }.map { (entries.remove(at: $0), $0) }
+        let buffered = pendingArrivals.firstIndex { $0.id == id }.map { (pendingArrivals.remove(at: $0), $0) }
+        let countedSince = newArrivalIDs.remove(id) == nil ? nil : arrivalWindowStart
+        heldPendingIds.remove(id)
+        guard displayed != nil || buffered != nil else { return nil }
+        loadedIds.remove(id)
+        saveCache()
+        return RemovalSnapshot(id: id, displayed: displayed, buffered: buffered, countedSince: countedSince,
+                               accessRevision: accessInvalidationRevision[id])
     }
 
     /// The backend delete genuinely failed: put the entry back where it was.
     func restore(_ snapshot: RemovalSnapshot) {
         localRevision += 1
-        deletedIds.remove(snapshot.entry.id)
-        if snapshot.wasBuffered {
-            guard !pendingArrivals.contains(where: { $0.id == snapshot.entry.id }) else { return }
-            pendingArrivals.insert(snapshot.entry, at: min(snapshot.index, pendingArrivals.count))
-        } else {
-            guard !loadedIds.contains(snapshot.entry.id) else { return }
-            entries.insert(snapshot.entry, at: min(snapshot.index, entries.count))
-            loadedIds.insert(snapshot.entry.id)
-            saveCache()
+        deletedIds.remove(snapshot.id)
+        guard snapshot.accessRevision == accessInvalidationRevision[snapshot.id] else { return }
+        if let displayed = snapshot.displayed, loadedIds.insert(snapshot.id).inserted {
+            entries.insert(displayed.entry, at: min(displayed.index, entries.count))
         }
+        if let buffered = snapshot.buffered, !pendingArrivals.contains(where: { $0.id == snapshot.id }) {
+            pendingArrivals.insert(buffered.entry, at: min(buffered.index, pendingArrivals.count))
+            if let countedSince = snapshot.countedSince, countedSince == arrivalWindowStart {
+                newArrivalIDs.insert(snapshot.id)
+            }
+        }
+        if isAtLiveEdge { didReachLiveEdge() }
+        saveCache()
     }
 
     /// A delete confirmed elsewhere (e.g. from the detail screen): remove and

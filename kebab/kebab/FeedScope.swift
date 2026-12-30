@@ -131,8 +131,7 @@ final class FeedScopeCoordinator: ObservableObject {
     // MARK: - Cross-scope reconciliation (targeted, no reloads)
 
     /// A promoted outbox entry joins every warm scope it belongs to, obeying
-    /// each scope's own live-edge/unseen rule. `heldIn` is the scope whose
-    /// user was away at send time (already counted there via holdOwnEntry).
+    /// each scope's own live-edge/unseen rule.
     func fanOutPromoted(_ entry: Entry) {
         for store in stores.values where store.scope.matches(entry) {
             store.adoptPromoted(entry)
@@ -145,6 +144,10 @@ final class FeedScopeCoordinator: ObservableObject {
         for store in stores.values {
             store.reconcile(entry)
         }
+    }
+
+    func noteAccessReconciliation(id: UUID) {
+        for store in stores.values { store.noteAccessReconciliation(id: id) }
     }
 
     func removeEverywhere(id: UUID) {

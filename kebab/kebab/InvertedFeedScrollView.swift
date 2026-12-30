@@ -37,6 +37,7 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
     var onScrollActivity: ((Bool) -> Void)? = nil
     var onBeyondOneScreen: ((Bool) -> Void)? = nil
     var onApproachHistoryEnd: (() -> Void)? = nil
+    var onVisibleAnchorChange: ((UUID?) -> Void)? = nil
     @ViewBuilder let row: (Item) -> Row
 
     @State private var isAtLiveEdge = true
@@ -62,6 +63,7 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
                             row(item)
                         }
                     }
+                    .scrollTargetLayout()
                 }
                 // Keep the last row reachable above the floating controls.
                 // This space scrolls with the rows, inside the full viewport.
@@ -90,6 +92,10 @@ struct InvertedFeedScrollView<Item: Identifiable, Row: View>: View where Item.ID
             }
             .onScrollPhaseChange { _, phase in
                 onScrollActivity?(phase != .idle)
+            }
+            .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.01) { ids in
+                let visible = Set(ids)
+                onVisibleAnchorChange?(items.first { visible.contains($0.id) }?.id)
             }
             .onDisappear { onScrollActivity?(false) }
             .onChange(of: scrollToLiveEdgeSignal) { _, _ in

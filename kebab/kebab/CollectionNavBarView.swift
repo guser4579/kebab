@@ -130,6 +130,7 @@ struct CollectionNavBarView: View {
                     .padding(.bottom, 6)
             }
             .frame(height: rowHeight)
+            .frame(minWidth: Style.Icon.actionHit)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
