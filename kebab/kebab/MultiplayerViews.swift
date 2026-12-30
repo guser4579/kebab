@@ -205,7 +205,7 @@ struct MultiplayerActivityView: View {
     @State private var requestsFailed = false
     @State private var scope = ActivityGroup.Scope.inbox
     @State private var expanded: Set<ActivityGroup.ID> = []
-    @State private var scrollAnchor: ActivityGroup.ID?
+    @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var decision: MultiplayerActivity?
     @State private var showsDecision = false
 
@@ -223,25 +223,26 @@ struct MultiplayerActivityView: View {
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             if !activity.lastDismissal.isEmpty { dismissalUndo }
-            if groups.isEmpty { inboxStatus }
+            if !hasInboxContent { inboxStatus }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if !groups.isEmpty { inboxStatus }
+                VStack(alignment: .leading, spacing: 0) {
+                    if hasInboxContent { inboxStatus }
                     if scope == .inbox { requests }
                     historyControls
-                    activityGroups
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        activityGroups
+                    }
                 }
-                .scrollTargetLayout()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollPosition(id: $scrollAnchor, anchor: .top)
-            .onChange(of: groups.map(\.id)) { _, current in
-                if let scrollAnchor, !current.contains(scrollAnchor) { self.scrollAnchor = nil }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .scrollPosition($scrollPosition)
+            .scrollBounceBehavior(hasInboxContent ? .always : .basedOnSize)
+            .onChange(of: hasInboxContent) { hadContent, hasContent in
+                // A first page has no previous row position to preserve.
+                if !hadContent && hasContent { scrollPosition.scrollTo(edge: .top) }
             }
             .refreshable { await refresh() }
-            // A pull on an empty viewport can leave SwiftUI's lazy layout
-            // anchored to no rows. Mount a new scroll view when content
-            // first arrives. Nonempty refreshes keep their existing view.
-            .id(hasInboxContent)
         }
         .ignoresSafeArea(edges: .top)
         .background(Style.Color.background.ignoresSafeArea())
@@ -491,17 +492,17 @@ struct MultiplayerActivityView: View {
 
     @ViewBuilder private var historyControls: some View {
         if scope != .inbox {
-            Button("Show inbox") { scope = .inbox; scrollAnchor = nil }
+            Button("Show inbox") { scope = .inbox; scrollPosition.scrollTo(edge: .top) }
                 .frame(minHeight: 44)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
             heading(scope == .snoozed ? "Snoozed" : "Dismissed")
         } else {
             HStack(spacing: Style.Spacing.x4) {
                 if activity.rows.contains(where: { ActivityGroup.Scope.snoozed.contains($0, at: .now) }) {
-                    Button("Snoozed") { scope = .snoozed; scrollAnchor = nil }.frame(minHeight: 44)
+                    Button("Snoozed") { scope = .snoozed; scrollPosition.scrollTo(edge: .top) }.frame(minHeight: 44)
                 }
                 if activity.rows.contains(where: { $0.dismissed_at != nil }) {
-                    Button("Dismissed") { scope = .dismissed; scrollAnchor = nil }.frame(minHeight: 44)
+                    Button("Dismissed") { scope = .dismissed; scrollPosition.scrollTo(edge: .top) }.frame(minHeight: 44)
                 }
             }
             .padding(.horizontal, Style.Layout.entryContentPadding)
