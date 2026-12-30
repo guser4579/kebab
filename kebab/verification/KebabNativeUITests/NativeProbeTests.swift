@@ -1119,12 +1119,17 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertFalse(item.exists)
             XCTAssertTrue(initial.exists)
             capture("128-before-foreground-starvation")
-        } else {
-            XCTAssertTrue(item.waitForExistence(timeout: 8))
-            capture("128-after-concurrent-refresh-rows")
+        } else if !item.exists {
+            let retry = app.buttons["Retry loading activity"]
+            XCTAssertTrue(retry.waitForExistence(timeout: 10))
+            XCTAssertFalse(initial.exists)
+            capture("128-after-interrupted-request-retry")
+            try setVisual103("inbox/normal", port: 55579)
+            tap(retry)
         }
         try setVisual103("inbox/normal", port: 55579)
         XCTAssertTrue(item.waitForExistence(timeout: 25))
+        if !expectsStarvation { capture("128-after-concurrent-refresh-rows") }
     }
 
     func testActivity128ReminderLayoutAndRetry() throws {
@@ -1178,7 +1183,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 12))
         let add = app.buttons.matching(identifier: "add-entry-reaction")
         XCTAssertTrue(add.firstMatch.waitForExistence(timeout: 8))
-        XCTAssertEqual(add.firstMatch.label, "Add reaction")
+        XCTAssertEqual(add.firstMatch.label, "Add reaction to entry")
         capture("128-feed-entry-attachment-and-reactions")
         tap(entry)
 

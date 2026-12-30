@@ -97,6 +97,7 @@ final class ActivityCenterStore {
         case initialLoading, loaded, confirmedEmpty, refreshing, failed
     }
 
+    private static let pageTimeout: Duration = .seconds(12)
     private static let log = Logger(subsystem: "com.sean.kebab", category: "Activity Center")
 
     private struct Snapshot: Codable {
@@ -244,7 +245,7 @@ final class ActivityCenterStore {
             // no older page can undo its durable read/dismiss/snooze state.
             while requestID == request && !Task.isCancelled {
                 let expectedMutation = mutationRevision
-                var fetched = try await fetchPage(cursor)
+                var fetched = try await fetchPageWithDeadline(cursor)
                 if let cursor, fetched.contains(where: { $0.id == cursor }) {
                     throw ActivityPagingError.repeatedCursor
                 }
@@ -253,14 +254,15 @@ final class ActivityCenterStore {
                 var cursors: Set<UUID> = []
                 while canContinue, fetched.count < desiredCount, let last = fetched.last?.id {
                     guard cursors.insert(last).inserted else { throw ActivityPagingError.repeatedCursor }
-                    let page = try await fetchPage(last)
+                    let page = try await fetchPageWithDeadline(last)
                     fetched.append(contentsOf: page)
                     canContinue = page.count == 50
                 }
-                guard requestID == request, !Task.isCancelled else {
+                guard requestID == request else {
                     Self.log.notice("Discarded superseded activity response")
                     return
                 }
+                try Task.checkCancellation()
                 guard currentViewer() == viewer, generation == LocalStore.writeGeneration else {
                     Self.log.notice("Discarded activity response after account change")
                     state = .failed
@@ -279,6 +281,7 @@ final class ActivityCenterStore {
                 Self.log.debug("Applied activity state, count=\(self.serverRows.count), more=\(canContinue)")
                 return
             }
+            try Task.checkCancellation()
         } catch {
             guard requestID == request else {
                 Self.log.notice("Activity request cancelled or superseded")
@@ -286,12 +289,27 @@ final class ActivityCenterStore {
             }
             if error is DecodingError {
                 Self.log.error("Activity response could not be decoded")
-            } else if error is CancellationError || Task.isCancelled {
+            } else if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled {
                 Self.log.notice("Activity request cancelled")
+            } else if (error as? URLError)?.code == .timedOut {
+                Self.log.error("Activity request timed out")
             } else {
                 Self.log.error("Activity request failed, type=\(String(reflecting: type(of: error)), privacy: .public)")
             }
             state = .failed
+        }
+    }
+
+    private func fetchPageWithDeadline(_ cursor: UUID?) async throws -> [MultiplayerActivity] {
+        try await withThrowingTaskGroup(of: [MultiplayerActivity].self) { group in
+            group.addTask { @MainActor in try await self.fetchPage(cursor) }
+            group.addTask {
+                try await Task.sleep(for: Self.pageTimeout)
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw CancellationError() }
+            return result
         }
     }
 
