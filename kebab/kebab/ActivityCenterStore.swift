@@ -15,6 +15,11 @@ nonisolated struct ActivityReplyTarget: Hashable, Sendable {
         self.entryID = entryID
     }
 
+    init?(visible entry: Entry) {
+        guard !entry.isTombstone, !entry.isContentHidden, !entry.isPending else { return nil }
+        self.init(rootID: entry.root_id ?? entry.id, entryID: entry.id)
+    }
+
     init?(reply: Entry) {
         guard let rootID = reply.root_id, reply.share_context_id != nil,
               !reply.isTombstone, !reply.isContentHidden else { return nil }
@@ -100,7 +105,8 @@ nonisolated struct ActivityGroup: Identifiable, Equatable {
             }
             return switch (row.root_id, row.kind) {
             case (let root?, MultiplayerActivity.replyAddedKind): ID(source: root, family: "replies")
-            case (let root?, "entry_shared"), (let root?, "invite_accepted"): ID(source: root, family: "sharing")
+            case (let root?, "entry_shared"): ID(source: root, family: "sharing")
+            case (let root?, "member_joined"), (let root?, "invite_accepted"): ID(source: root, family: "joins")
             default: ID(source: row.id, family: row.kind)
             }
         }
@@ -144,6 +150,7 @@ final class ActivityCenterStore: ObservableObject {
         willSet { objectWillChange.send() }
     }
     private var replyReceipts: [UUID: [ActivityReplyReceipt]] = [:]
+    private var subjectReceipts: [UUID: [ActivityReplyReceipt]] = [:]
     private(set) var pending: [ActivityChange] = []
     private(set) var state: LoadState = .initialLoading {
         willSet { if state != newValue { objectWillChange.send() } }
@@ -217,16 +224,27 @@ final class ActivityCenterStore: ObservableObject {
         }.map(\.notification_id))
     }
 
+    func unreadVisibleIDs(for target: ActivityReplyTarget) -> Set<UUID> {
+        guard currentViewer() == viewer else { return [] }
+        let suppressed = suppressedReplyIDs
+        let other = subjectReceipts[target.rootID, default: []].lazy.filter {
+            $0.entry_id == target.entryID && !suppressed.contains($0.notification_id)
+        }.map(\.notification_id)
+        return unreadReplyIDs(for: target).union(other)
+    }
+
     func refreshReplyReceipts() async {
         let request = UUID()
         replyRequestID = request
         let revision = mutationRevision
-        guard let repository, let viewer, currentViewer() == viewer,
-              let loaded = try? await repository.activityReplyReceipts(), !Task.isCancelled,
-              replyRequestID == request, currentViewer() == viewer
-        else { return }
-        guard revision == mutationRevision else { return }
-        replyReceipts = Dictionary(grouping: loaded, by: \.root_id)
+        guard let repository, let viewer, currentViewer() == viewer else { return }
+        async let replies = try? repository.activityReplyReceipts()
+        async let subjects = try? repository.activitySubjectReceipts()
+        let (loaded, other) = await (replies, subjects)
+        guard !Task.isCancelled, replyRequestID == request,
+              currentViewer() == viewer, revision == mutationRevision else { return }
+        if let loaded { replyReceipts = Dictionary(grouping: loaded, by: \.root_id) }
+        if let other { subjectReceipts = Dictionary(grouping: other, by: \.root_id) }
     }
 
     func evict(root: UUID) {
@@ -240,10 +258,12 @@ final class ActivityCenterStore: ObservableObject {
     private func discardActivity(for id: UUID, repliesOnly: Bool, includeUnidentified: Bool) {
         let receipts = replyReceipts.values.flatMap { $0 }
         let withdrawn = Set(receipts.filter { $0.root_id == id || $0.entry_id == id }.map(\.notification_id))
+        let withdrawnSubjects = Set(subjectReceipts.values.flatMap { $0 }
+            .filter { $0.root_id == id || $0.entry_id == id }.map(\.notification_id))
         let revoked = Set(serverRows.filter {
             (!repliesOnly || $0.isReplyActivity) &&
                 ($0.root_id == id || $0.entry_id == id || (includeUnidentified && $0.root_id == nil))
-        }.map(\.id)).union(withdrawn)
+        }.map(\.id)).union(withdrawn).union(withdrawnSubjects)
 
         requestID = UUID()
         replyRequestID = UUID()
@@ -258,6 +278,7 @@ final class ActivityCenterStore: ObservableObject {
         pending.removeAll { $0.notificationIDs.contains(where: revoked.contains) }
         lastDismissal.removeAll(where: revoked.contains)
         replyReceipts = replyReceipts.mapValues { $0.filter { !withdrawn.contains($0.notification_id) } }
+        subjectReceipts = subjectReceipts.mapValues { $0.filter { !withdrawnSubjects.contains($0.notification_id) } }
         state = serverRows.isEmpty ? .failed : .loaded
         if !repliesOnly { openedReminders.removeAll { $0.entryId == id } }
         persist(pending: pending)
@@ -438,6 +459,7 @@ final class ActivityCenterStore: ObservableObject {
                 serverRows = serverRows.map { ids.contains($0.id) ? change.applying(to: $0) : $0 }
                 if change.action.suppressesUnreadReply {
                     replyReceipts = replyReceipts.mapValues { $0.filter { !ids.contains($0.notification_id) } }
+                    subjectReceipts = subjectReceipts.mapValues { $0.filter { !ids.contains($0.notification_id) } }
                 }
             } catch {
                 guard (error as? PostgrestError)?.code == "PT404" else { return }

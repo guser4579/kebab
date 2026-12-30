@@ -18,7 +18,7 @@ struct ActivityReplyPreview132Tests {
         #expect(labels[rows[0].id] == "Blake’s first comment")
         #expect(labels[rows[1].id] == "Casey’s reply\nA second line")
         #expect(ActivityReplyPreview.Target(receipt(root, root: root)) == nil)
-        #expect(ActivityReplyPreview.Target(receipt(first.id, root: root, kind: "reaction_added")) == nil)
+        #expect(ActivityReplyPreview.Target(receipt(first.id, root: root, kind: "reaction_added")) != nil)
     }
 
     @Test("Reply previews preserve readable text with a 90-character cap and mask links")

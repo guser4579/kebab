@@ -54,7 +54,7 @@ struct ReminderNoteBannerView: View {
     var body: some View {
         HStack(alignment: .top, spacing: Style.Spacing.x3) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(ReminderNotificationContent.title)
+                Text("Reminder")
                     .font(Style.Typography.meta())
                     .foregroundColor(Style.Color.secondary)
 
@@ -98,6 +98,7 @@ struct ReminderNoteBannerView: View {
 /// temporary, tappable.
 struct ReminderInAppBannerView: View {
 
+    let title: String
     let body_: String
     let onTap: () -> Void
     let onDismiss: () -> Void
@@ -111,7 +112,7 @@ struct ReminderInAppBannerView: View {
                     .foregroundColor(Style.Color.secondary)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ReminderNotificationContent.title)
+                    Text(title)
                         .font(Style.Typography.face(14, .medium))
                         .foregroundColor(Style.Color.primaryText)
 

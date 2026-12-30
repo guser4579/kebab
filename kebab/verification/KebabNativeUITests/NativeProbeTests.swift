@@ -1647,7 +1647,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(blake.waitForExistence(timeout: 12))
         XCTAssertTrue(casey.waitForExistence(timeout: 12))
         for reply in [casey, blake] {
-            XCTAssertTrue(reply.label.contains("New comment on a shared entry"))
+            XCTAssertTrue(reply.label.localizedCaseInsensitiveContains("commented on") || reply.label.localizedCaseInsensitiveContains("replied to"))
             XCTAssertFalse(reply.label.contains("130 Shared conversation"))
         }
         return (group, blake, casey)

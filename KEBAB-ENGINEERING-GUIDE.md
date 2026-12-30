@@ -75,3 +75,19 @@ test, review visuals and prepare artifacts. Product meaning, access/privacy
 behavior, migrations, ordering, notification meaning, major navigation,
 external AI and unsupported redesigns need explicit authority. Report
 deferred decisions in the audit and keep the approved implementation.
+
+## Notification design and delivery standards
+
+Use the established Activity byline for actor and time, the body role for the
+action, and the secondary preview role for the exact readable target. Group
+rows retain their existing entry context, avatar, disclosure, unread rail and
+accessibility traits. Use the exact reminder title pattern “Reminder for
+[display name]” with “Reminder for you” as fallback. Grouped system delivery
+uses the latest eligible preview and a concise distinct-actor summary.
+
+`NotificationCopy` owns action wording, system line compaction, grapheme-safe
+limits and attachment summaries. `ActivityReplyPreview` resolves specific
+content in memory from authorized client reads. `ActivityTargetExposure`
+keeps the read threshold consistent for exact visible targets. Preview,
+system delivery and receipt acknowledgement each have their own lifecycle.
+[Notification discovery](NOTIFICATION-DISCOVERY.md)

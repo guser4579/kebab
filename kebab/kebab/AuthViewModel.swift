@@ -141,6 +141,7 @@ final class AuthViewModel: ObservableObject {
         // can fire (or deep-link) into the next. The durable records survive
         // server-side and re-schedule when that account signs back in.
         ReminderStore.cancelAllDeliveryForSessionEnd()
+        ActivityPushDelivery.shared.clearSession()
         if let owner = currentUserId?.uuidString {
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner)
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner + ".collection")
@@ -264,6 +265,8 @@ final class AuthViewModel: ObservableObject {
 
     func signOut() async {
         let owner = currentUserId
+        await ActivityPushDelivery.shared.unregister(supabase: supabase)
+        guard currentUserId == owner else { return }
         do {
             try await supabase.auth.signOut()
         } catch { }

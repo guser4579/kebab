@@ -14,6 +14,7 @@ extension EnvironmentValues {
 
 @main
 struct kebabApp: App {
+    @UIApplicationDelegateAdaptor(NotificationAppDelegate.self) private var notificationAppDelegate
 
     /// User-selected appearance; defaults to dark (the app's original look).
     @AppStorage("kebab.appearance") private var appearance = "dark"
@@ -23,6 +24,7 @@ struct kebabApp: App {
         // launched the app is captured and replayed once the reminder store
         // attaches — the deep link is never dropped.
         ReminderNotificationDelegate.install()
+        ActivityPushDelivery.shared.configure(supabase)
         // Generous shared URL cache so link-preview and entry images persist
         // across scrolling sessions and app launches instead of refetching.
         URLCache.shared = URLCache(
@@ -75,6 +77,7 @@ struct kebabApp: App {
 }
 
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     let supabase: SupabaseClient
     let multiplayerEnabled: Bool
     let hostedProductionQABootstrapEnabled: Bool
@@ -103,6 +106,12 @@ struct RootView: View {
                 MainAppView(supabase: supabase, authViewModel: authViewModel,
                             multiplayerEnabled: multiplayerEnabled, onboarding: $onboarding, sharedLink: $sharedLink)
                     .id(authViewModel.currentUserId)
+                    .task(id: scenePhase) {
+                        if scenePhase == .active {
+                            ActivityPushDelivery.shared.configure(supabase)
+                            await ActivityPushDelivery.shared.reconcilePermission()
+                        }
+                    }
             } else {
                 AuthView(viewModel: authViewModel)
             }

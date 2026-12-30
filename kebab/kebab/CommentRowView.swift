@@ -90,7 +90,7 @@ struct CommentRowView: View {
                 .frame(height: 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ReplyActivityExposure(target: activityTarget) {
+        .modifier(ActivityTargetExposure(target: ActivityReplyTarget(visible: comment)) {
             unreadDotHoldEndsAt = ContinuousClock().now.advanced(by: ReplyActivityVisibility.dotPresentationDuration)
         })
         .task(id: unreadDotHoldEndsAt) {
@@ -185,9 +185,9 @@ extension EnvironmentValues {
     @Entry var replyActivityExposureEnabled = false
 }
 
-private struct ReplyActivityExposure: ViewModifier {
+struct ActivityTargetExposure: ViewModifier {
     let target: ActivityReplyTarget?
-    let onExposure: () -> Void
+    var onExposure: () -> Void = {}
     @Environment(\.replyActivityExposureEnabled) private var enabled
     @Environment(\.activityCenterStore) private var activity
     @Environment(\.focusedActivityReplyID) private var focusedActivityReplyID
@@ -196,7 +196,7 @@ private struct ReplyActivityExposure: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled, let target, focusedActivityReplyID == nil || focusedActivityReplyID == target.entryID {
-            let receipts = hasExposure ? activity?.unreadReplyIDs(for: target) ?? [] : []
+            let receipts = hasExposure ? activity?.unreadVisibleIDs(for: target) ?? [] : []
             content
                 .onGeometryChange(for: Bool.self) { geometry in
                     let scroll = NamedCoordinateSpace.scrollView(axis: .vertical)
@@ -207,7 +207,7 @@ private struct ReplyActivityExposure: ViewModifier {
                 .onDisappear { hasExposure = false }
                 .task(id: receipts) {
                     guard !receipts.isEmpty else { return }
-                    onExposure()
+                    if activity?.unreadReplyIDs(for: target).isEmpty == false { onExposure() }
                     do { try await Task.sleep(for: ReplyActivityVisibility.acknowledgementDelay) } catch { return }
                     guard !Task.isCancelled, hasExposure else { return }
                     await acknowledge?(target)

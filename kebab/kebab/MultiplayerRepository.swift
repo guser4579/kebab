@@ -38,8 +38,8 @@ nonisolated struct MultiplayerActivity: Codable, Equatable, Identifiable, Sendab
     func title(viewer: UUID?) -> String {
         switch kind {
         case "entry_shared": "An entry was shared with you"
-        case "invite_accepted": actor?.person_id == viewer ? "You joined a shared entry" : "Your invitation was accepted"
-        case Self.replyAddedKind: "New comment on a shared entry"
+        case "invite_accepted", "member_joined": "Joined a shared entry"
+        case Self.replyAddedKind: "Commented on a shared entry"
         case "reaction_added": "Reacted \(emoji ?? "") to your \(is_reply == true ? "comment" : "entry")"
         case "reminder_due": "Reminder due"
         case "access_requested": "Someone requested access to a private reference"
@@ -186,6 +186,10 @@ struct MultiplayerRepository {
 
     func activityReplyReceipts() async throws -> [ActivityReplyReceipt] {
         try await supabase.rpc("multiplayer_activity_reply_receipts_130").execute().value
+    }
+
+    func activitySubjectReceipts() async throws -> [ActivityReplyReceipt] {
+        try await supabase.rpc("notification_unread_subjects_135").execute().value
     }
 
     func participants(for entryID: UUID) async throws -> [EntryIdentity.Person]? {

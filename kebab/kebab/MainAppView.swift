@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import Supabase
 
@@ -68,6 +69,7 @@ struct MainAppView: View {
     @State private var activityPath: [ActivityRoute] = []
     @State private var multiplayerActivityRefreshRevision = 0
     @State private var multiplayerTarget: Entry?
+    @State private var notificationReplyID: UUID?
     @State private var activityTarget: Entry?
     @State private var activityOpenedReminder = false
     @State private var hasUnreadActivity = false
@@ -391,13 +393,6 @@ struct MainAppView: View {
     private func handleReminderDeepLink(_ entryId: UUID) {
         let occurrence = reminderStore.deepLinkOccurrence
         reminderStore.deepLinkEntryId = nil
-        if let occurrence {
-            activityStore.markReminderOpened(occurrence)
-            Task {
-                await activityStore.sync()
-                await refreshActivityBell()
-            }
-        }
         if let local = scopeCoordinator.entry(id: entryId) ?? searchCorpusStore.entry(id: entryId),
            !local.isPending, !local.isTombstone,
            local.share_context_id == nil, local.user_id == authViewModel.currentUserId {
@@ -406,7 +401,7 @@ struct MainAppView: View {
         }
         Task {
             let fetched: Entry?
-            if occurrence != nil, feedViewModel.multiplayer != nil {
+            if feedViewModel.multiplayer != nil {
                 fetched = try? await feedViewModel.authorizedEntry(id: entryId)
             } else {
                 fetched = await feedViewModel.fetchEntry(id: entryId)
@@ -422,6 +417,13 @@ struct MainAppView: View {
     }
 
     private func presentReminderDeepLink(_ entry: Entry, occurrence: ReminderOccurrence?) {
+        if let occurrence {
+            activityStore.markReminderOpened(occurrence)
+            Task {
+                await activityStore.sync()
+                await refreshActivityBell()
+            }
+        }
         if let occurrence, let schedule = reminderStore.reminder(for: entry.id),
            ReminderOccurrence(schedule) == occurrence {
             reminderStore.markOpened(entryId: entry.id)
@@ -495,6 +497,26 @@ struct MainAppView: View {
         return true
     }
 
+    private func openPushReceipt(_ receipt: UUID) async {
+        ActivityPushDelivery.shared.clearTap()
+        do {
+            guard let row = try await ActivityPushDelivery.shared.resolve(receipt),
+                  let id = row.entry_id, let entry = await authorizedActivityEntry(id) else {
+                showTransientNotice("That update is no longer available")
+                return
+            }
+            notificationReplyID = entry.parent_id == nil ? nil : entry.id
+            if activityPath.last == .center {
+                pushActivityEntry(entry)
+            } else {
+                multiplayerTarget = entry
+            }
+            await activityStore.refreshReplyReceipts()
+        } catch {
+            showTransientNotice("Couldn’t open the update. Try again.")
+        }
+    }
+
     private func openActivityEntry(_ id: UUID, reminderFireAt: Date?) async -> Bool {
         guard activityPath.last == .center,
               let entry = await authorizedActivityEntry(id),
@@ -527,7 +549,7 @@ struct MainAppView: View {
     }
 
     private func acknowledgeVisibleReply(_ target: ActivityReplyTarget) async {
-        let ids = activityStore.unreadReplyIDs(for: target)
+        let ids = activityStore.unreadVisibleIDs(for: target)
         guard activityStore.enqueue(.read, ids: Array(ids)) else { return }
         // Finish the durable acknowledgement even if the row scrolls away
         // and SwiftUI cancels its exposure task.
@@ -575,6 +597,7 @@ struct MainAppView: View {
                     activity: activityStore,
                     refreshRevision: multiplayerActivityRefreshRevision,
                     open: openActivityEntry,
+                    viewerDisplayName: profileStore.displayName,
                     onRead: {
                         await refreshActivityBell()
                         await activityStore.refreshReplyReceipts()
@@ -1235,10 +1258,11 @@ struct MainAppView: View {
             .overlay(alignment: .top) {
                 if let delivery = reminderStore.foregroundDelivery {
                     ReminderInAppBannerView(
+                        title: delivery.title,
                         body_: delivery.body,
                         onTap: {
                             reminderStore.foregroundDelivery = nil
-                            handleReminderDeepLink(delivery.entryId)
+                            reminderStore.handleReminderTap(entryId: delivery.entryId, occurrence: delivery.occurrence)
                         },
                         onDismiss: {
                             withAnimation(.easeOut(duration: 0.2)) {
@@ -1253,6 +1277,9 @@ struct MainAppView: View {
             .animation(.easeOut(duration: 0.25), value: reminderStore.foregroundDelivery)
             // Notification tap lands in the entry's normal detail screen —
             // no special reminder screen exists.
+            .onReceive(ActivityPushDelivery.shared.$tappedReceipt.removeDuplicates()) { receipt in
+                if let receipt { Task { await openPushReceipt(receipt) } }
+            }
             .onChange(of: reminderStore.deepLinkEntryId, initial: true) { _, id in
                 if let id { handleReminderDeepLink(id) }
             }
@@ -1274,10 +1301,13 @@ struct MainAppView: View {
                 if closed { activityTarget = nil }
             }
             .navigationDestination(isPresented: Binding(
-                get: { multiplayerTarget != nil }, set: { if !$0 { multiplayerTarget = nil } }
+                get: { multiplayerTarget != nil }, set: {
+                    if !$0 { multiplayerTarget = nil; notificationReplyID = nil }
+                }
             )) {
                 if let entry = multiplayerTarget {
                     multiplayerDetail(entry)
+                        .environment(\.focusedActivityReplyID, notificationReplyID == entry.id ? entry.id : nil)
                 }
             }
             .task(id: scenePhase) {
@@ -1328,6 +1358,9 @@ struct MainAppView: View {
             }
             .onChange(of: profileStore.entryProfile) { old, new in
                 if old != nil, new != nil { scopeCoordinator.revalidateAllWarm() }
+            }
+            .task(id: profileStore.displayName) {
+                await reminderStore.refreshNotificationCopy(displayName: profileStore.displayName)
             }
             .entryPendingWarningAlert(id: $pendingWarningId, feedViewModel: feedViewModel)
             // Destructive confirmation describes what happens to the entries —

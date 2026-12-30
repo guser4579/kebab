@@ -14,3 +14,7 @@ verify_jwt = true
 
 [functions.multiplayer-media]
 verify_jwt = true
+
+[functions.notification-dispatch]
+# The handler authenticates the scheduler with a separate deployment secret.
+verify_jwt = false

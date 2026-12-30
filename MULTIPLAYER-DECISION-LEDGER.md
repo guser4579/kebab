@@ -185,3 +185,26 @@ These notes record the initial rollout gates. Later Build entries and the
 - Compact visuals retain effective targets of at least 44 × 44 points by
   treating their layout slot and hit region separately. Current activity
   read and notification rules continue to supply existing feedback.
+
+## Build 135 notification delivery candidate
+
+- Activity is the durable inbox. A push wakeup carries an opaque delivery
+  group ID. A current authenticated read supplies the authorized receipt,
+  actor, target and preview before iOS presentation.
+- Comments keep the active-participant audience. Reactions keep the exact
+  content author audience. The membership transition owns join receipts for
+  already active participants. The grantee retains the existing share event.
+  Invitation acceptance remains available for replay and onboarding.
+- Delivery groups compatible events for 45 seconds per recipient and subject.
+  A push group never replaces the Activity history. The latest eligible
+  receipt supplies the destination and preview. Expired, withdrawn, read,
+  snoozed and inaccessible activity cannot produce a new alert.
+- Activity and iOS share action wording. Use exact-target previews and
+  recipient-relative ownership copy. A reminder note takes precedence over
+  the authorized entry preview. Scheduled local requests for a shared or
+  unknown target carry safe copy because iOS cannot authorize them while
+  Kebab is suspended. Delivery never acknowledges an event on its own.
+- Keep APNs staged until a signed, authorized device pilot verifies permission
+  and background behavior. Visible remote payloads containing private copy,
+  extra alert actions and changes to notification preferences remain outside
+  this decision. [Notification discovery](NOTIFICATION-DISCOVERY.md)

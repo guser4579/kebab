@@ -76,6 +76,7 @@ final class FakeReminderScheduler: ReminderScheduling, @unchecked Sendable {
     }
 
     func pendingEntryIds() async -> Set<UUID> { Set(scheduled.keys) }
+    func pendingRequests() async -> [UUID: ReminderNotificationRequest]? { scheduled }
 }
 
 /// Disk stand-in. Survives across `ReminderStore` instances in a test, which
@@ -152,7 +153,8 @@ struct ReminderTests {
         id: UUID = UUID(),
         content: String = "Could Bitcoin mining become the buyer of last resort for stranded nuclear capacity?",
         attachments: [EntryAttachment]? = nil,
-        hidden: Bool = false
+        hidden: Bool = false,
+        share: UUID? = nil
     ) -> Entry {
         Entry(
             id: id,
@@ -171,7 +173,8 @@ struct ReminderTests {
             collection_id: nil,
             collection_name: nil,
             collection_parent_id: nil,
-            collection_parent_name: nil
+            collection_parent_name: nil,
+            share_context_id: share
         )
     }
 
@@ -555,7 +558,7 @@ struct ReminderTests {
         #expect(reminder.mode == .scheduled)
         #expect(harness.store.reminder(for: entry.id)?.fireAt == fireAt)
         #expect(harness.scheduler.scheduled[entry.id]?.fireAt == fireAt)
-        #expect(harness.scheduler.scheduled[entry.id]?.title == "Reminder")
+        #expect(harness.scheduler.scheduled[entry.id]?.title == "Reminder for you")
         #expect(harness.repository.rows[entry.id]?.fireAt == fireAt)
         #expect(harness.store.lifecycle(for: entry.id) == .scheduled)
     }
@@ -1085,11 +1088,36 @@ struct ReminderTests {
         #expect(harness.store.foregroundDelivery == nil)
     }
 
+    @Test func refreshingTheProfileReplacesThePendingReminderCopyInPlace() async {
+        let harness = Self.makeHarness()
+        let entry = Self.entry(content: "A private thought")
+        _ = await harness.store.save(entry: entry, mode: .scheduled,
+                                     fireAt: harness.clock.now.addingTimeInterval(60), note: "My own reminder note")
+        let occurrence = harness.scheduler.scheduled[entry.id]?.occurrence
+        await harness.store.refreshNotificationCopy(displayName: "Sean")
+        #expect(harness.scheduler.scheduled.count == 1)
+        #expect(harness.scheduler.scheduled[entry.id]?.title == "Reminder for Sean")
+        #expect(harness.scheduler.scheduled[entry.id]?.body == "My own reminder note")
+        #expect(harness.scheduler.scheduled[entry.id]?.occurrence == occurrence)
+    }
+
+    @Test func aScheduledShareNeverPlacesPrivateCopyInTheSystemQueue() async {
+        let harness = Self.makeHarness()
+        let entry = Self.entry(content: "A shared thought", share: UUID())
+        _ = await harness.store.save(entry: entry, mode: .scheduled,
+                                     fireAt: harness.clock.now.addingTimeInterval(60), note: "Sensitive shared context")
+        #expect(harness.scheduler.scheduled[entry.id]?.body == ReminderNotificationContent.protectedBody)
+        harness.repository.rows[entry.id] = nil
+        harness.store.handleAccessLoss(entryId: entry.id)
+        await harness.store.refresh()
+        #expect(harness.scheduler.scheduled[entry.id] == nil)
+    }
+
     // MARK: - Notification copy
 
     @Test
     func theNotificationTitleIsTheSameForEveryReminderIncludingRandom() {
-        #expect(ReminderNotificationContent.title == "Reminder")
+        #expect(ReminderNotificationContent.title(displayName: nil) == "Reminder for you")
     }
 
     @Test

@@ -58,18 +58,23 @@ protocol ReminderScheduling: Sendable {
     /// Entry ids that currently have a pending (undelivered) request —
     /// used to reconcile scheduling against the durable records.
     func pendingEntryIds() async -> Set<UUID>
-    func pendingOccurrences() async -> [UUID: ReminderOccurrence]?
+    func pendingRequests() async -> [UUID: ReminderNotificationRequest]?
 }
 
 extension ReminderScheduling {
-    func pendingOccurrences() async -> [UUID: ReminderOccurrence]? { nil }
+    func pendingRequests() async -> [UUID: ReminderNotificationRequest]? { nil }
 }
 
 /// Notification copy. One canonical title for every reminder, Random
 /// included: the delivered notification never reveals how it was scheduled.
 nonisolated enum ReminderNotificationContent {
 
-    static let title = "Reminder"
+    static let protectedBody = "Open Kebab to view your reminder."
+
+    static func title(displayName: String?) -> String {
+        let name = NotificationCopy.systemLine(displayName ?? "", limit: 60)
+        return "Reminder for \(name.isEmpty ? "you" : name)"
+    }
 
     struct Payload: Equatable {
         let primary: String
@@ -140,19 +145,7 @@ nonisolated enum ReminderNotificationContent {
     }
 
     private static func truncated(_ text: String) -> String {
-        let collapsed = text
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        guard collapsed.count > bodyCharacterLimit else { return collapsed }
-        let clipped = collapsed.prefix(bodyCharacterLimit)
-        // Prefer a word boundary so the excerpt reads as a sentence fragment,
-        // not a hard cut mid-word.
-        if let lastSpace = clipped.lastIndex(of: " "), clipped.distance(from: clipped.startIndex, to: lastSpace) > 40 {
-            return clipped[clipped.startIndex..<lastSpace] + "\u{2026}"
-        }
-        return clipped + "\u{2026}"
+        NotificationCopy.systemLine(text, limit: bodyCharacterLimit)
     }
 }
 
@@ -166,6 +159,20 @@ nonisolated struct UserNotificationScheduler: ReminderScheduling {
     static let identifierPrefix = "kebab.reminder."
     static let entryIdKey = "kebab.reminder.entryId"
     static let occurrenceKey = "kebab.reminder.occurrence"
+    static let threadIdentifier = "kebab.reminders"
+
+    static func triggerComponents(for fireAt: Date) -> DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let rounded = Date(timeIntervalSince1970: ceil(fireAt.timeIntervalSince1970))
+        return calendar.dateComponents([.timeZone, .year, .month, .day, .hour, .minute, .second], from: rounded)
+    }
+
+    static func occurrence(from userInfo: [AnyHashable: Any]) -> ReminderOccurrence? {
+        guard let encoded = userInfo[occurrenceKey] as? String,
+              let data = Data(base64Encoded: encoded) else { return nil }
+        return try? JSONDecoder().decode(ReminderOccurrence.self, from: data)
+    }
 
     private var center: UNUserNotificationCenter { .current() }
 
@@ -204,18 +211,13 @@ nonisolated struct UserNotificationScheduler: ReminderScheduling {
         content.title = request.title
         content.body = request.body
         content.sound = .default
+        content.threadIdentifier = Self.threadIdentifier
         content.userInfo = [Self.entryIdKey: request.entryId.uuidString]
         if let occurrence = request.occurrence, let data = try? JSONEncoder().encode(occurrence) {
             content.userInfo[Self.occurrenceKey] = data.base64EncodedString()
         }
 
-        // Calendar components (not a raw interval) so the reminder keeps its
-        // wall-clock intent through a daylight-saving transition.
-        let components = Calendar.current.dateComponents(
-            [.year, .month, .day, .hour, .minute, .second],
-            from: request.fireAt
-        )
-        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: Self.triggerComponents(for: request.fireAt), repeats: false)
         let notification = UNNotificationRequest(
             identifier: Self.identifier(for: request.entryId),
             content: content,
@@ -242,15 +244,17 @@ nonisolated struct UserNotificationScheduler: ReminderScheduling {
         center.removeDeliveredNotifications(withIdentifiers: delivered)
     }
 
-    func pendingOccurrences() async -> [UUID: ReminderOccurrence]? {
-        let requests = await center.pendingNotificationRequests()
-        return requests.reduce(into: [:]) { result, request in
+    func pendingRequests() async -> [UUID: ReminderNotificationRequest]? {
+        await center.pendingNotificationRequests().reduce(into: [:]) { result, request in
+            let content = request.content
             guard let id = Self.entryId(fromIdentifier: request.identifier),
-                  let encoded = request.content.userInfo[Self.occurrenceKey] as? String,
-                  let data = Data(base64Encoded: encoded),
-                  let occurrence = try? JSONDecoder().decode(ReminderOccurrence.self, from: data),
+                  content.threadIdentifier == Self.threadIdentifier,
+                  let occurrence = Self.occurrence(from: content.userInfo),
                   occurrence.entryId == id else { return }
-            result[id] = occurrence
+            result[id] = ReminderNotificationRequest(
+                entryId: id, fireAt: occurrence.fireAt, title: content.title,
+                body: content.body, occurrence: occurrence
+            )
         }
     }
 
@@ -270,9 +274,14 @@ protocol ReminderEventReceiving: AnyObject {
     /// true when the app handled the presentation itself (in-app banner, or
     /// deliberate silence because the user is already on that entry).
     func handleForegroundDelivery(entryId: UUID) -> Bool
+    func handleForegroundDelivery(entryId: UUID, occurrence: ReminderOccurrence?) -> Bool
 }
 
 extension ReminderEventReceiving {
+    func handleForegroundDelivery(entryId: UUID, occurrence: ReminderOccurrence?) -> Bool {
+        handleForegroundDelivery(entryId: entryId)
+    }
+
     func handleReminderTap(entryId: UUID, occurrence: ReminderOccurrence?) {
         handleReminderTap(entryId: entryId)
     }
@@ -315,8 +324,8 @@ final class ReminderNotificationBridge {
         }
     }
 
-    func receiveForegroundDelivery(entryId: UUID) -> Bool {
-        receiver?.handleForegroundDelivery(entryId: entryId) ?? false
+    func receiveForegroundDelivery(entryId: UUID, occurrence: ReminderOccurrence? = nil) -> Bool {
+        receiver?.handleForegroundDelivery(entryId: entryId, occurrence: occurrence) ?? true
     }
 }
 
@@ -343,10 +352,13 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        let userInfo = response.notification.request.content.userInfo
+        if let raw = userInfo[ActivityPushDelivery.receiptKey] as? String, let receipt = UUID(uuidString: raw) {
+            await ActivityPushDelivery.shared.receiveTap(receipt)
+            return
+        }
         guard let entryId = entryId(from: response.notification) else { return }
-        let encoded = response.notification.request.content.userInfo[UserNotificationScheduler.occurrenceKey] as? String
-        let occurrence = encoded.flatMap { Data(base64Encoded: $0) }
-            .flatMap { try? JSONDecoder().decode(ReminderOccurrence.self, from: $0) }
+        let occurrence = UserNotificationScheduler.occurrence(from: response.notification.request.content.userInfo)
         await MainActor.run {
             ReminderNotificationBridge.shared.receiveTap(entryId: entryId, occurrence: occurrence)
         }
@@ -357,8 +369,9 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         guard let entryId = entryId(from: notification) else { return [] }
+        let occurrence = UserNotificationScheduler.occurrence(from: notification.request.content.userInfo)
         let handledInApp = await MainActor.run {
-            ReminderNotificationBridge.shared.receiveForegroundDelivery(entryId: entryId)
+            ReminderNotificationBridge.shared.receiveForegroundDelivery(entryId: entryId, occurrence: occurrence)
         }
         // Kebab presents its own quiet in-app banner (or deliberately
         // nothing when the user is already on the entry) — never the system

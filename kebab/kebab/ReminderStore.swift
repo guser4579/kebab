@@ -42,6 +42,7 @@ nonisolated struct ReminderMirror: Codable, Equatable {
     var bodies: [String: String] = [:]
     var pendingDates: [UUID: Date]?
     var pendingScheduleIds: [UUID]?
+    var personalEntryIds: [UUID]?
     var occurrences: [ReminderOccurrence]?
 }
 
@@ -91,7 +92,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     struct ForegroundDelivery: Identifiable, Equatable {
         let id = UUID()
         let entryId: UUID
+        let title: String
         let body: String
+        let occurrence: ReminderOccurrence
     }
 
     @Published private(set) var reminders: [UUID: EntryReminder] = [:]
@@ -111,6 +114,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// Resolves an entry for notification copy when the local body cache
     /// misses (e.g. a record synced from another device).
     var entryProvider: ((UUID) -> Entry?)?
+    var displayName: String?
+
+    private var personalEntries: Set<UUID> = []
 
     private let repository: ReminderSyncing
     private let scheduler: ReminderScheduling
@@ -167,6 +173,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         pendingDates = mirror.pendingDates ?? [:]
         pendingScheduleIds = Set(mirror.pendingScheduleIds ?? mirror.pendingSyncIds)
         pendingRevisions = Dictionary(uniqueKeysWithValues: pendingSyncIds.union(pendingDeleteIds).map { ($0, UUID()) })
+        personalEntries = Set(mirror.personalEntryIds ?? [])
         bodies = Dictionary(
             mirror.bodies.compactMap { key, value in
                 UUID(uuidString: key).map { ($0, value) }
@@ -185,7 +192,8 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
                 uniquingKeysWith: { first, _ in first }
             ),
             pendingDates: pendingDates,
-            pendingScheduleIds: Array(pendingScheduleIds)
+            pendingScheduleIds: Array(pendingScheduleIds),
+            personalEntryIds: Array(personalEntries)
         )
         persistence.save(mirror, key: storageKey)
     }
@@ -227,6 +235,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             status = await scheduler.requestAuthorization()
         }
         authorization = status
+        if status.canDeliver { await ActivityPushDelivery.shared.reconcilePermission() }
         return status
     }
 
@@ -263,6 +272,8 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         )
 
         reminders[entry.id] = reminder
+        personalEntries.remove(entry.id)
+        if isPersonalReminderEntry(entry) { personalEntries.insert(entry.id) }
         bodies[entry.id] = ReminderNotificationContent.excerpt(of: entry)
         pendingDeleteIds.remove(entry.id)
         pendingSyncIds.insert(entry.id)
@@ -281,6 +292,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         guard reminders[entryId] != nil else { return }
         reminders[entryId] = nil
         bodies[entryId] = nil
+        personalEntries.remove(entryId)
         pendingSyncIds.remove(entryId)
         pendingScheduleIds.remove(entryId)
         pendingDeleteIds.insert(entryId)
@@ -367,6 +379,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             }
             reminders = merged
             bodies = bodies.filter { merged[$0.key] != nil }
+            personalEntries.formIntersection(merged.keys)
             persist()
         } catch {
             // Offline: the mirror remains the truth. Scheduling still gets
@@ -385,6 +398,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         refreshSequence += 1
         reminders[entryId] = nil
         bodies[entryId] = nil
+        personalEntries.remove(entryId)
         pendingSyncIds.remove(entryId)
         pendingScheduleIds.remove(entryId)
         pendingDeleteIds.remove(entryId)
@@ -450,13 +464,13 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// and what guarantees no ghost deliveries after removal or firing.
     private func reconcileScheduling() async {
         let pending = await scheduler.pendingEntryIds()
-        let occurrences = await scheduler.pendingOccurrences()
+        let requests = await scheduler.pendingRequests()
         let live = reminders.values.filter { $0.fireAt > now() }
         let liveIds = Set(live.map(\.entryId))
 
         for reminder in live {
-            let isCurrent = occurrences.map { $0[reminder.entryId] == ReminderOccurrence(reminder) }
-                ?? pending.contains(reminder.entryId)
+            let desired = notificationRequest(for: reminder)
+            let isCurrent = requests.map { $0[reminder.entryId] == desired } ?? pending.contains(reminder.entryId)
             guard !isCurrent else { continue }
             await scheduleDelivery(for: reminder)
         }
@@ -466,25 +480,38 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         }
     }
 
+    func refreshNotificationCopy(displayName: String?) async {
+        self.displayName = displayName
+        await reconcileScheduling()
+    }
+
     private func scheduleDelivery(for reminder: EntryReminder) async {
-        await scheduler.schedule(
-            ReminderNotificationRequest(
-                entryId: reminder.entryId,
-                fireAt: reminder.fireAt,
-                title: ReminderNotificationContent.title,
-                body: notificationBody(for: reminder),
-                occurrence: ReminderOccurrence(reminder)
-            )
+        guard reminders[reminder.entryId] == reminder, reminder.fireAt > now() else { return }
+        await scheduler.schedule(notificationRequest(for: reminder))
+    }
+
+    private func notificationRequest(for reminder: EntryReminder) -> ReminderNotificationRequest {
+        ReminderNotificationRequest(
+            entryId: reminder.entryId,
+            fireAt: reminder.fireAt,
+            title: ReminderNotificationContent.title(displayName: displayName),
+            body: notificationBody(for: reminder),
+            occurrence: ReminderOccurrence(reminder)
         )
     }
 
+    private func isPersonalReminderEntry(_ entry: Entry) -> Bool {
+        entry.user_id == userId && entry.share_context_id == nil && !entry.isTombstone && !entry.isContentHidden
+    }
+
     private func notificationBody(for reminder: EntryReminder) -> String {
-        var preview = bodies[reminder.entryId]
-        if preview == nil, let entry = entryProvider?(reminder.entryId) {
-            preview = ReminderNotificationContent.excerpt(of: entry)
-            bodies[reminder.entryId] = preview
-        }
-        return ReminderNotificationContent.Payload(note: reminder.trimmedNote, preview: preview).systemBody
+        let entry = entryProvider?(reminder.entryId)
+        let isPersonal = entry.map(isPersonalReminderEntry) ?? personalEntries.contains(reminder.entryId)
+        guard isPersonal else { return ReminderNotificationContent.protectedBody }
+        return ReminderNotificationContent.Payload(
+            note: reminder.trimmedNote,
+            preview: entry.map(ReminderNotificationContent.excerpt) ?? bodies[reminder.entryId]
+        ).systemBody
     }
 
     // MARK: - Notification events
@@ -502,9 +529,16 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     }
 
     func handleForegroundDelivery(entryId: UUID) -> Bool {
+        handleForegroundDelivery(entryId: entryId, occurrence: nil)
+    }
+
+    func handleForegroundDelivery(entryId: UUID, occurrence: ReminderOccurrence?) -> Bool {
+        if let occurrence {
+            guard let reminder = reminders[entryId], ReminderOccurrence(reminder) == occurrence else { return true }
+        }
         // Time-derived state just changed for this entry.
         clockTick += 1
-        guard reminders[entryId] != nil else {
+        guard let reminder = reminders[entryId] else {
             // Delivery for something we no longer track (removed elsewhere,
             // entry deleted): swallow it rather than show a dead banner.
             return true
@@ -518,7 +552,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         }
         foregroundDelivery = ForegroundDelivery(
             entryId: entryId,
-            body: reminders[entryId].flatMap { notificationBody(for: $0) } ?? "An entry you saved."
+            title: ReminderNotificationContent.title(displayName: displayName),
+            body: notificationBody(for: reminder),
+            occurrence: ReminderOccurrence(reminder)
         )
         return true
     }

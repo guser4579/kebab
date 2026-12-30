@@ -196,6 +196,7 @@ struct EntryDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         entryContentSection
+                            .modifier(ActivityTargetExposure(target: ActivityReplyTarget(visible: displayedRootEntry)))
 
                         // The reminder's own words, kept where they are
                         // useful: below the entry, above the conversation.

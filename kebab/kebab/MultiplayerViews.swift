@@ -218,6 +218,7 @@ struct MultiplayerActivityView: View {
     @ObservedObject var activity: ActivityCenterStore
     var refreshRevision: Int = 0
     let open: (UUID, Date?) async -> Bool
+    var viewerDisplayName: String?
     var onRead: () async -> Void = {}
     var openInvitation: (PendingInvitation) -> Void = { _ in }
     @State private var savedInvitation: PendingInvitation?
@@ -235,7 +236,7 @@ struct MultiplayerActivityView: View {
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var decision: MultiplayerActivity?
     @State private var showsDecision = false
-    @State private var replyPreviewLabels: [UUID: String] = [:]
+    @State private var replyPreviewLabels: [UUID: ActivityReplyPreview.Presentation] = [:]
     @State private var replyPreviewViewer: UUID?
     @State private var replyPreviewRetry = 0
     @Environment(\.scenePhase) private var scenePhase
@@ -253,8 +254,9 @@ struct MultiplayerActivityView: View {
     private var replyPreviewRequest: ActivityReplyPreview.Request {
         ActivityReplyPreview.Request(
             viewer: scenePhase == .active ? repository.supabase.auth.currentSession?.user.id : nil,
-            targets: Set(groups.lazy.filter { expanded.contains($0.id) && $0.id.family == "replies" }
-                .flatMap(\.rows).compactMap(ActivityReplyPreview.Target.init)),
+            targets: Set(groups.flatMap { group in
+                expanded.contains(group.id) ? group.rows : [group.latest]
+            }.compactMap(ActivityReplyPreview.Target.init)),
             refresh: refreshRevision,
             retry: replyPreviewRetry
         )
@@ -385,7 +387,7 @@ struct MultiplayerActivityView: View {
                         Button {
                             Task { await openActivity(item) }
                         } label: {
-                            activityLabel(item, title: item.title(viewer: repository.supabase.auth.currentSession?.user.id),
+                            activityLabel(item, title: action(for: item),
                                           unread: item.read_at == nil, indented: true)
                         }
                         .buttonStyle(.plain)
@@ -416,19 +418,16 @@ struct MultiplayerActivityView: View {
                         symbol: isReminder ? "clock-01" : nil,
                         underParentText: indented) {
                 VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                    IdentityMetadata(person: row.actor ?? .init(name: isReminder ? "Reminder" : "Kebab"),
-                                     metadata: Style.Timestamp.absolute(for: row.created_at))
+                    IdentityMetadata(person: row.actor ?? .init(
+                        name: isReminder ? ReminderNotificationContent.title(displayName: viewerDisplayName) : "Someone"
+                    ), metadata: Style.Timestamp.absolute(for: row.created_at))
                     if isReminder {
-                        let payload = ReminderNotificationContent.Payload(note: row.reminder_note, preview: row.root_label)
+                        let payload = ReminderNotificationContent.Payload(
+                            note: row.reminder_note, preview: previewLabel(for: row, rootContext: false)
+                        )
                         Text(payload.primary)
                             .font(Style.Typography.body())
                             .lineLimit(4)
-                        if let preview = payload.secondary {
-                            Text(preview)
-                                .font(Style.Typography.meta())
-                                .foregroundStyle(Style.Color.secondary)
-                                .lineLimit(2)
-                        }
                     } else {
                         HStack(spacing: Style.Spacing.x2) {
                             Text(title).font(Style.Typography.body())
@@ -445,7 +444,7 @@ struct MultiplayerActivityView: View {
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
                     }
-                    if !isReminder, let label = previewLabel(for: row, indented: indented) {
+                    if !isReminder, let label = previewLabel(for: row, rootContext: disclosure != nil && !indented) {
                         Text(label)
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
@@ -462,12 +461,17 @@ struct MultiplayerActivityView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func previewLabel(for row: MultiplayerActivity, indented: Bool) -> String? {
-        guard indented, row.isReplyActivity else { return row.root_label }
-        guard scenePhase == .active, replyPreviewViewer == repository.supabase.auth.currentSession?.user.id else {
-            return ActivityReplyPreview.unavailable
-        }
-        return replyPreviewLabels[row.id] ?? ActivityReplyPreview.unavailable
+    private func previewLabel(for row: MultiplayerActivity, rootContext: Bool) -> String? {
+        guard scenePhase == .active, replyPreviewViewer == repository.supabase.auth.currentSession?.user.id else { return nil }
+        if rootContext { return row.root_label }
+        guard let target = ActivityReplyPreview.Target(row) else { return row.root_label }
+        return replyPreviewLabels[target.notificationID]?.preview ??
+            (row.isReplyActivity ? ActivityReplyPreview.unavailable : nil)
+    }
+
+    private func action(for row: MultiplayerActivity) -> String {
+        NotificationCopy.action(row, viewer: repository.supabase.auth.currentSession?.user.id,
+                                ownership: replyPreviewLabels[row.id]?.ownership)
     }
 
     private func loadReplyPreviews(_ request: ActivityReplyPreview.Request) async {
@@ -481,22 +485,23 @@ struct MultiplayerActivityView: View {
         guard let viewer = request.viewer, !request.targets.isEmpty else { return }
 
         let entries = EntryRepository(supabase: repository.supabase, multiplayerEnabled: true)
-        let ids = Set(request.targets.map(\.reply.entryID)).sorted { $0.uuidString < $1.uuidString }
-        let replies = try? await entries.fetchEntries(ids: ids)
-        guard !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == viewer else { return }
-        replyPreviewLabels = ActivityReplyPreview.labels(for: request.targets, from: replies ?? [])
+        let subjects = (try? await entries.fetchEntries(ids: Array(Set(request.targets.map(\.entryID))))) ?? []
+        let known = Set(subjects.map(\.id))
+        let parents = Set(subjects.compactMap(\.parent_id)).subtracting(known)
+        let context = parents.isEmpty ? [] : (try? await entries.fetchEntries(ids: Array(parents))) ?? []
+        guard !Task.isCancelled, scenePhase == .active,
+              repository.supabase.auth.currentSession?.user.id == viewer else { return }
+        replyPreviewLabels = ActivityReplyPreview.presentations(for: request.targets, from: subjects + context)
     }
 
     private func groupTitle(_ group: ActivityGroup) -> String {
         if group.id.family == "reactions", group.rows.count > 1 {
-            var seen = Set<String>()
-            let emojis = group.rows.compactMap(\.emoji).filter { seen.insert($0).inserted }
-            let preview = emojis.prefix(3).joined(separator: " ")
-            let target = group.latest.is_reply == true ? "comment" : "entry"
-            return "\(group.rows.count) reactions to your \(target) \(preview)"
+            return NotificationCopy.action(for: group.rows, latest: group.latest,
+                                           viewer: repository.supabase.auth.currentSession?.user.id, ownership: nil)
         }
-        if group.rows.count == 1 { return group.latest.title(viewer: repository.supabase.auth.currentSession?.user.id) }
+        if group.rows.count == 1 { return action(for: group.latest) }
         if group.id.family == "replies" { return "\(group.rows.count) replies on a shared entry" }
+        if group.id.family == "joins" { return "\(group.rows.count) people joined a shared entry" }
         return "\(group.rows.count) sharing updates"
     }
 
