@@ -1274,21 +1274,22 @@ final class NativeProbeTests: XCTestCase {
     func testSharedActivity130OwnOfflineReplyPromotesOnceAfterRelaunch() throws {
         try sharedActivityFixture("up")
         defer { try? sharedActivityFixture("up") }
-        try sharedActivityFixture("offline-setup")
         try launch(as: "avery", gateway: 55582, fixture: "shared-130", appearance: "light")
 
         let root = app.staticTexts["130 Offline shared root"]
         let checkpoint = app.staticTexts["130 Offline personal checkpoint"]
+        if !root.waitForExistence(timeout: 3) { try sharedActivityFixture("offline-setup") }
         XCTAssertTrue(root.waitForExistence(timeout: 20))
         XCTAssertLessThan(checkpoint.frame.minY, root.frame.minY)
         tap(root)
-        let send = app.buttons["Send comment"]
-        XCTAssertTrue(send.waitForExistence(timeout: 10))
-        try sharedActivityFixture("down")
         let editor = app.textViews.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        try sharedActivityFixture("down")
         let body = "A durable offline reply " + UUID().uuidString.prefix(6)
         tap(editor)
         editor.typeText(String(body))
+        let send = app.buttons["Send comment"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
         tap(send)
         let reply = app.staticTexts[String(body)]
         XCTAssertTrue(reply.waitForExistence(timeout: 10))
