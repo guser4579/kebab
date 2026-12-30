@@ -71,8 +71,13 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
     new Set((await unread(owner)).map(row => row.notification_id)));
   assert.equal(await bell(owner), true);
   const seeRead = await observeSignal?.({ recipient: owner, outsider, marker: "reply_receipt_only" });
+  const thirdFirst = (await unread(third)).find(row => row.entry_id === first.p_entry_id);
+  assert(thirdFirst && thirdFirst.notification_id !== firstReceipt.notification_id);
   await touch(owner, [firstReceipt.notification_id]);
   await seeRead?.();
+  assert((await unread(third)).some(row => row.notification_id === thirdFirst.notification_id));
+  await touch(third, [thirdFirst.notification_id]);
+  assert(!(await unread(third)).some(row => row.notification_id === thirdFirst.notification_id));
   await touch(owner, [firstReceipt.notification_id]);
   assert.equal((await inbox(owner)).find(row => row.id === firstReceipt.notification_id).entry_id, first.p_entry_id);
   assert((await inbox(owner)).find(row => row.id === firstReceipt.notification_id).read_at);

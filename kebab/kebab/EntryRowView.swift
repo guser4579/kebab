@@ -49,6 +49,7 @@ struct EntryRowView: View {
     @State private var locallyExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var unreadMeaningfulActivity = 0
+    var lastMeaningfulActivity: Date?
 
     private var isBodyExpanded: Bool { feedExpansion?.isExpanded ?? locallyExpanded }
 
@@ -124,12 +125,19 @@ struct EntryRowView: View {
             }
 
             EntryProfileRail(entry: entry) { insets in
-                if entry.share_context_id != nil, !entry.isTombstone, unreadMeaningfulActivity > 0 {
-                    Text("New activity · \(unreadMeaningfulActivity)")
-                        .font(Style.Typography.meta().weight(.medium))
-                        .foregroundStyle(Style.Color.linkAccent)
-                        .padding(.bottom, 2)
-                        .accessibilityIdentifier("shared-entry-activity-overline")
+                if entry.share_context_id != nil, !entry.isTombstone {
+                    if let lastMeaningfulActivity {
+                        TimelineView(.periodic(from: lastMeaningfulActivity, by: 60)) { timeline in
+                            let state = SharedActivityOverline.state(
+                                unread: unreadMeaningfulActivity, latest: lastMeaningfulActivity, now: timeline.date
+                            )
+                            if let state {
+                                SharedActivityOverlineView(state: state, now: timeline.date)
+                            }
+                        }
+                    } else if unreadMeaningfulActivity > 0 {
+                        SharedActivityOverlineView(state: .unread(unreadMeaningfulActivity))
+                    }
                 }
                 headerRow
                     // zIndex(1) ensures the header's extended tap area sits above the card
@@ -400,5 +408,47 @@ struct EntryRowView: View {
             onResurfaceTapped: onResurfaceTapped,
             opensFromSearch: opensFromSearch
         )
+    }
+}
+
+nonisolated enum SharedActivityOverline: Equatable {
+    case unread(Int)
+    case active(Date)
+    case lastActive(Date)
+
+    static func state(unread: Int, latest: Date?, now: Date) -> Self? {
+        if let latest {
+            let age = now.timeIntervalSince(latest)
+            guard age <= 604_800 else { return nil }
+            if unread > 0 { return .unread(unread) }
+            return age <= 86_400 ? .active(latest) : .lastActive(latest)
+        }
+        return unread > 0 ? .unread(unread) : nil
+    }
+}
+
+private struct SharedActivityOverlineView: View {
+    let state: SharedActivityOverline
+    var now = Date.now
+
+    private var title: String {
+        switch state {
+        case .unread(let count): "New activity · \(count)"
+        case .active(let date): "Active · \(Style.Timestamp.relative(for: date, relativeTo: now))"
+        case .lastActive(let date): "Last active · \(Style.Timestamp.relative(for: date, relativeTo: now))"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: Style.Spacing.base) {
+            Icon("trending-up", glyphSize: 14, gridSize: 14)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(Style.Typography.meta().weight(.medium))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("shared-entry-activity-overline")
+        .foregroundStyle(Style.Color.linkAccent)
+        .padding(.bottom, 2)
     }
 }

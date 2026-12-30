@@ -114,45 +114,34 @@ struct SharedEntryDetailHeader: View {
 
     var body: some View {
         DetailHeaderBar(onBack: onBack) {
-            HStack(alignment: .center, spacing: Style.Spacing.x3) {
-                Button(action: showPeople) {
-                    HStack(alignment: .center, spacing: Style.Spacing.x2) {
-                        if let people, let visible = avatarCount(total: people.count) {
-                            avatarStack(people, visible: visible)
-                        }
-                        VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                            entryTitle
-                            if let subtitle {
-                                Text(subtitle)
-                                    .font(Style.Typography.meta())
-                                    .foregroundStyle(Style.Color.secondary)
-                                    .lineLimit(2)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: showPeople) {
+                HStack(alignment: .center, spacing: Style.Spacing.x2) {
+                    if let people, let visible = avatarCount(total: people.count) {
+                        avatarStack(people, visible: visible)
                     }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .accessibilityElement(children: .combine)
+                    VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                        entryTitle
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
-                .accessibilityHint("Shows people in this entry")
-                .accessibilityIdentifier("shared-entry-people")
-                .onGeometryChange(for: Int.self) { Int($0.size.width.rounded(.down)) } action: {
-                    collaborationWidth = $0
-                }
-                Text("SHARED")
-                    .font(Style.Typography.meta().weight(.semibold))
-                    .foregroundStyle(Style.Color.linkAccent)
-                    .padding(.horizontal, Style.Spacing.x2)
-                    .padding(.vertical, Style.Spacing.base)
-                    .background(Style.Color.linkAccent.opacity(0.12), in: Capsule())
-                    .fixedSize()
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .accessibilityIdentifier("shared-entry-status")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityHint("Shows people in this entry")
+            .accessibilityIdentifier("shared-entry-people")
+            .onGeometryChange(for: Int.self) { Int($0.size.width.rounded(.down)) } action: {
+                collaborationWidth = $0
             }
         }
         .task(id: LoadKey(entryID: entry.id, revision: peopleRevision, active: scenePhase == .active)) {
@@ -184,7 +173,7 @@ struct SharedEntryDetailHeader: View {
 
     private func avatarCount(total: Int) -> Int? {
         guard total > 0 else { return nil }
-        // Use the width offered between Back and the status pill. Keep space
+        // Use the width offered beside Back. Keep space
         // for the text before choosing how much of the roster to preview.
         let textWidth = min(readingWidth, 156)
         let available = CGFloat(collaborationWidth) - textWidth - Style.Spacing.x2

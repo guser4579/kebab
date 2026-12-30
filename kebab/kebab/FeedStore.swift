@@ -545,6 +545,12 @@ final class FeedStore: ObservableObject {
         provisionalRoots.removeAll(where: roots.contains)
     }
 
+    func lastMeaningfulActivity(for entryID: UUID) -> Date? {
+        guard usesActivityOrder, let cursor = activityOrder[entryID] else { return nil }
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(cursor))
+            ?? (try? Date.ISO8601FormatStyle().parse(cursor))
+    }
+
     func setFeedManipulating(_ manipulating: Bool) {
         guard usesActivityOrder, isManipulatingFeed != manipulating else { return }
         isManipulatingFeed = manipulating

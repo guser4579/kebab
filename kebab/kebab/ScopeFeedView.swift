@@ -135,7 +135,7 @@ struct ScopeFeedView: View {
                             scrolling = moving
                             if moving {
                                 heldUnreadCounts = heldUnreadCounts ?? activityCenter?.unreadReplyCounts
-                            } else if store.isAtLiveEdge {
+                            } else {
                                 heldUnreadCounts = nil
                             }
                             store.setFeedManipulating(moving)
@@ -168,7 +168,8 @@ struct ScopeFeedView: View {
                         showsCollectionProvenance: store.scope == .all,
                         onCollectionTapped: store.scope == .all
                             ? entry.collection_id.flatMap(collectionDestination) : nil,
-                        unreadMeaningfulActivity: unreadCounts[entry.id] ?? 0
+                        unreadMeaningfulActivity: unreadCounts[entry.id] ?? 0,
+                        lastMeaningfulActivity: entry.share_context_id == nil ? nil : store.lastMeaningfulActivity(for: entry.id)
                     )
                     .overlay {
                         if isExpanded && tracksExpandedVisibility {

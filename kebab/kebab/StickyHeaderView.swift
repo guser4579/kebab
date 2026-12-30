@@ -62,8 +62,14 @@ struct StickyHeaderView: View {
                     Spacer(minLength: 0)
                     if let onActivityTapped {
                         Button(action: onActivityTapped) {
-                            Icon(notificationBell.asset)
-                                .foregroundStyle(Style.Color.primaryText)
+                            ZStack {
+                                Icon(notificationBell.asset)
+                                    .foregroundStyle(Style.Color.primaryText)
+                                if notificationBell == .unread {
+                                    Icon("bell-unread-indicator")
+                                        .foregroundStyle(Color(red: 0.976, green: 0.259, blue: 0.239))
+                                }
+                            }
                                 .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
                                 .contentShape(Rectangle())
                         }

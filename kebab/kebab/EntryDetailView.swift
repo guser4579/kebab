@@ -13,7 +13,6 @@ extension EnvironmentValues {
 
 struct EntryDetailView: View {
     @Environment(\.activityOwnsReminderAcknowledgement) private var activityOwnsReminderAcknowledgement
-    @Environment(\.activityOpenedThread) private var activityOpenedThread
     @Environment(\.discardReplyActivity) private var discardReplyActivity
     @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
@@ -218,7 +217,7 @@ struct EntryDetailView: View {
                         )
                     }
                 }
-                .environment(\.replyActivityExposureEnabled, !activityOpenedThread && scenePhase == .active &&
+                .environment(\.replyActivityExposureEnabled, scenePhase == .active &&
                              partialSheets?.isPresented != true && !isReplyEditorOpen &&
                              fullScreenEditEntry == nil && !isAddToCollectionVisible)
                 .scrollDismissesKeyboard(.interactively)

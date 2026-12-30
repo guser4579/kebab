@@ -4,7 +4,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
-const port = 55582;
+const followUp = process.argv.includes("--follow-up");
+const port = followUp ? 55583 : 55582;
 const suffix = randomUUID();
 const names = [
   ["avery", "Avery Carter — Design Research and Collaboration"],
@@ -14,7 +15,7 @@ const names = [
   ["evan", "Evan Park"]
 ];
 const people = await Promise.all(names.map(async ([role, display_name]) => {
-  const user = await login(`${role}-shared-130-${suffix}@kebab.example`);
+  const user = await login(`${role}-shared-${followUp ? 131 : 130}-${suffix}@kebab.example`);
   await call("/rest/v1/profiles?on_conflict=id", {
     jwt: user.jwt, method: "POST", body: { id: user.id, display_name }
   });
@@ -39,6 +40,38 @@ const shared = await createEntry(call, avery, [
 const { context_id } = await share(shared, blake);
 for (const user of [casey, devon, evan]) await share(shared, user);
 await createEntry(call, avery, "130 Newer personal entry");
+if (followUp) {
+  for (const [days, label] of [[2, "131 Last active fixture"], [8, "131 Expired overline fixture"]]) {
+    const [entry] = await call("/rest/v1/entries", {
+      jwt: avery.jwt, method: "POST", body: {
+        user_id: avery.id, content: label,
+        created_at: new Date(Date.now() - days * 86400000).toISOString()
+      }
+    });
+    await share(entry.id, blake);
+  }
+}
+if (followUp) {
+  const reminder = await createEntry(call, devon, "131 Reminder to review the design");
+  await call("/rest/v1/rpc/write_entry_reminder_127", {
+    method: "POST", jwt: devon.jwt, body: {
+      p_entry_id: reminder, p_changed_at: new Date().toISOString(),
+      p_reminder: {
+        fire_at: new Date(Date.now() - 60_000).toISOString(), mode: "scheduled",
+        created_at: new Date(Date.now() - 600_000).toISOString(),
+        note: "Return to this decision with fresh eyes and read the question you left yourself."
+      }
+    }
+  });
+  const invited = await createEntry(call, casey, "131 Invitation to design notes");
+  const token = randomBytes(32).toString("base64url");
+  await rpc(casey, "create_invitation_114", {
+    p_entry_id: invited, p_opaque_token: token, p_mutation_id: randomUUID()
+  });
+  await rpc(devon, "accept_invitation_114", {
+    p_opaque_token: token, p_mutation_id: randomUUID()
+  });
+}
 const replyIDs = new Map();
 let online = true;
 let offlineFixtureSeeded = false;
@@ -77,7 +110,8 @@ const server = createServer(async (req, res) => {
       } else if (pathname.endsWith("/up")) {
         online = true;
       } else if (pathname.endsWith("/receipts")) {
-        const receipts = await rpc(avery, "activity_reply_receipts_130", {});
+        const viewer = (new URL(req.url, `http://127.0.0.1:${port}`)).searchParams.get("viewer");
+        const receipts = await rpc(viewer === "devon" ? devon : avery, "activity_reply_receipts_130", {});
         return answer(receipts);
       }
       return answer({ ok: true });

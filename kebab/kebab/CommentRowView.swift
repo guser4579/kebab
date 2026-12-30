@@ -22,6 +22,13 @@ struct CommentRowView: View {
     var delivery: ReplyDelivery? = nil
     var onMoreTapped: (() -> Void)?
     var onReplyTapped: (() -> Void)? = nil
+    @Environment(\.activityCenterStore) private var activityCenter
+
+    private var hasUnreadActivity: Bool {
+        guard let root = comment.root_id, comment.share_context_id != nil,
+              !comment.isTombstone, !comment.isContentHidden else { return false }
+        return activityCenter?.unreadReplyIDs(root: root, target: comment.id).isEmpty == false
+    }
 
     private var displayContent: String {
         if comment.isTombstone { return "Comment deleted" }
@@ -47,7 +54,7 @@ struct CommentRowView: View {
                     }
                 }
 
-                EntryProfileRail(entry: comment, inThread: inHistory) { insets in
+                EntryProfileRail(entry: comment, inThread: inHistory, unread: hasUnreadActivity) { insets in
                     headerRow
 
                     Color.clear
@@ -85,7 +92,7 @@ struct CommentRowView: View {
 
     private var headerRow: some View {
         HStack(alignment: .top, spacing: Style.Spacing.x2) {
-            EntryIdentityHeader(entry: comment, relativeTime: true)
+            EntryIdentityHeader(entry: comment, relativeTime: true, unread: hasUnreadActivity)
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -156,8 +163,9 @@ struct CommentRowView: View {
         }
     }
 
-    private func detail(rootId: UUID, feedViewModel: FeedViewModel) -> CommentDetailView {
+    private func detail(rootId: UUID, feedViewModel: FeedViewModel) -> some View {
         CommentDetailView(comment: comment, rootId: rootId, feedViewModel: feedViewModel, snapshot: snapshot)
+            .environment(\.focusedActivityReplyID, nil)
     }
 }
 
@@ -170,30 +178,40 @@ private struct ReplyActivityExposure: ViewModifier {
     let reply: Entry
     @Environment(\.replyActivityExposureEnabled) private var enabled
     @Environment(\.activityCenterStore) private var activity
+    @Environment(\.focusedActivityReplyID) private var focusedActivityReplyID
     @Environment(\.acknowledgeVisibleReply) private var acknowledge
     @State private var hasExposure = false
 
     func body(content: Content) -> some View {
-        if enabled, reply.share_context_id != nil, !reply.isTombstone, let root = reply.root_id {
+        if enabled, focusedActivityReplyID == nil || focusedActivityReplyID == reply.id,
+           reply.share_context_id != nil, !reply.isTombstone, !reply.isContentHidden, let root = reply.root_id {
             let receipts = hasExposure ? activity?.unreadReplyIDs(root: root, target: reply.id) ?? [] : []
             content
                 .onGeometryChange(for: Bool.self) { geometry in
                     let scroll = NamedCoordinateSpace.scrollView(axis: .vertical)
                     let row = geometry.frame(in: scroll)
                     let viewport = geometry.bounds(of: scroll)?.size ?? .zero
-                    let visible = row.intersection(CGRect(origin: .zero, size: viewport))
-                    let maximum = min(row.height, viewport.height)
-                    return maximum > 0 && !visible.isNull && visible.height >= maximum * 0.6
+                    return ReplyActivityVisibility.isMeaningful(row: row, viewport: CGRect(origin: .zero, size: viewport))
                 } action: { hasExposure = $0 }
                 .onDisappear { hasExposure = false }
                 .task(id: receipts) {
                     guard !receipts.isEmpty else { return }
-                    do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+                    do { try await Task.sleep(for: ReplyActivityVisibility.acknowledgementDelay) } catch { return }
                     guard !Task.isCancelled, hasExposure else { return }
                     await acknowledge?(root, reply.id)
                 }
         } else {
             content
         }
+    }
+}
+
+nonisolated enum ReplyActivityVisibility {
+    static let acknowledgementDelay: Duration = .milliseconds(450)
+
+    static func isMeaningful(row: CGRect, viewport: CGRect) -> Bool {
+        let visible = row.intersection(viewport)
+        let maximum = min(row.height, viewport.height)
+        return maximum > 0 && !visible.isEmpty && visible.height >= maximum * 0.6
     }
 }

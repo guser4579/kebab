@@ -7,7 +7,6 @@ import Combine
 import SwiftUI
 
 struct CommentDetailView: View {
-    @Environment(\.activityOpenedThread) private var activityOpenedThread
     @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
     let comment: Entry
@@ -213,7 +212,7 @@ struct CommentDetailView: View {
                         }
                         .coordinateSpace(name: threadContentSpace)
                     }
-                    .environment(\.replyActivityExposureEnabled, !activityOpenedThread && scenePhase == .active &&
+                    .environment(\.replyActivityExposureEnabled, scenePhase == .active &&
                                  partialSheets?.isPresented != true && !isReplyEditorOpen && fullScreenEditEntry == nil)
                     .scrollDismissesKeyboard(.interactively)
                     .frame(maxWidth: .infinity)

@@ -5,7 +5,7 @@ extension EnvironmentValues {
     @Entry var onActivitySourceRevoked: ((UUID) -> Void)?
     @Entry var activityCenterStore: ActivityCenterStore?
     @Entry var acknowledgeVisibleReply: ((UUID, UUID) async -> Void)?
-    @Entry var activityOpenedThread = false
+    @Entry var focusedActivityReplyID: UUID?
     @Entry var discardReplyActivity: ((UUID) -> Void)?
     @Entry var sharedPeopleRevision = 0
 }
@@ -76,6 +76,7 @@ struct MainAppView: View {
     @Binding private var sharedLink: SharedEntryLink?
     @Binding private var onboarding: PendingInvitation?
     @State private var partialSheets = PartialSheetPresenter()
+    @State private var markdownExport: EntryMarkdownExport?
     @State private var reconciledRevocations: Set<UUID> = []
     /// The suspended Search session. Created when Search opens; destroyed when
     /// the user fully backs out (fully backing out ends Search). Never
@@ -502,6 +503,7 @@ struct MainAppView: View {
             reminderStore.markOpened(entryId: id)
         }
         pushActivityEntry(entry, openedReminder: reminderFireAt != nil)
+        if entry.parent_id != nil { Task { await activityStore.refreshReplyReceipts() } }
         return true
     }
 
@@ -582,7 +584,7 @@ struct MainAppView: View {
         case .entry(let id):
             if let entry = activityTarget, entry.id == id {
                 multiplayerDetail(entry)
-                    .environment(\.activityOpenedThread, true)
+                    .environment(\.focusedActivityReplyID, entry.parent_id == nil ? nil : entry.id)
                     .environment(\.activityOwnsReminderAcknowledgement, activityOpenedReminder)
                     .environment(\.onActivitySourceRevoked) { rootID in
                         Task { await reconcileInvitationAccess(rootID) }
@@ -1413,11 +1415,22 @@ struct MainAppView: View {
         .environment(\.showEntryShare) { entry in
             guard !partialSheets.isPresented else { return }
             partialSheets.present { sheet in
-                MultiplayerShareView(entry: entry, feedViewModel: feedViewModel,
-                                     onDismiss: { sheet.dismiss() })
+                MultiplayerShareView(entry: entry, feedViewModel: feedViewModel, onDismiss: { sheet.dismiss() }) { export in
+                    sheet.dismiss {
+                        guard authViewModel.currentUserId == export.viewerID,
+                              !reconciledRevocations.contains(export.entryID),
+                              !feedViewModel.isEntryDeleted(export.entryID) else { return }
+                        markdownExport = export
+                    }
+                }
             }
         }
         .partialSheetHost(partialSheets, notices: noticeCenter)
+        .sheet(item: $markdownExport) { EntryMarkdownShareSheet(export: $0) }
+        .onChange(of: authViewModel.currentUserId) { _, _ in markdownExport = nil }
+        .onReceive(feedViewModel.sharedAccessRevoked) { rootID in
+            if markdownExport?.entryID == rootID { markdownExport = nil }
+        }
         .onChange(of: onboarding, initial: true) { _, invitation in
             if let invitation { showInvitation(invitation); onboarding = nil }
         }

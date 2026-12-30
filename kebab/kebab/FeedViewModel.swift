@@ -1265,6 +1265,27 @@ final class FeedViewModel: ObservableObject {
         try await repository.fetchEntry(id: id)
     }
 
+    func markdownExport(entryID: UUID) async throws -> EntryMarkdownExport? {
+        guard let viewer = currentUserId, viewer == supabase.auth.currentSession?.user.id,
+              let root = try await repository.fetchEntry(id: entryID),
+              root.user_id == viewer, root.parent_id == nil, !root.isTombstone, !root.isContentHidden else { return nil }
+
+        async let replies = repository.fetchComments(rootId: entryID)
+        async let participantList = root.share_context_id == nil ? nil : multiplayer?.participants(for: entryID)
+        let collectionID = try await collectionRepository.getCollectionIdForEntry(entryId: entryID)
+        let collections = collectionID == nil ? [] : try await collectionRepository.getMyCollections()
+        let collection = collections.first { $0.id == collectionID }
+        let parent = collections.first { $0.id == collection?.parentId }
+        let context = collection.map { CollectionDisplayInfo(name: $0.name, parentId: parent?.id, parentName: parent?.name) }
+        let (comments, people) = try await (replies, participantList)
+        let confirmed = try await repository.fetchEntry(id: entryID)
+        guard !Task.isCancelled, currentUserId == viewer, supabase.auth.currentSession?.user.id == viewer,
+              let confirmed, confirmed.share_context_id == root.share_context_id else { return nil }
+
+        return EntryMarkdownExport.make(root: confirmed, replies: comments, viewer: viewer,
+                                        collection: context, participants: people)
+    }
+
     func queueReply(content: String, parentId: UUID, rootId: UUID, depth: Int, shareContextID: UUID? = nil) -> Bool {
         guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }

@@ -93,12 +93,14 @@ private struct ResolvedEntryIdentity: DynamicProperty {
 struct EntryProfileRail<Content: View>: View {
     private let identity: ResolvedEntryIdentity
     private let threadNode: UUID?
+    private let unread: Bool
     private var dimensions = ProfileRailDimensions()
     @ViewBuilder let content: (EntryCardInsets) -> Content
 
-    init(entry: Entry, inThread: Bool = false, @ViewBuilder content: @escaping (EntryCardInsets) -> Content) {
+    init(entry: Entry, inThread: Bool = false, unread: Bool = false, @ViewBuilder content: @escaping (EntryCardInsets) -> Content) {
         identity = ResolvedEntryIdentity(entry: entry)
         threadNode = inThread ? entry.id : nil
+        self.unread = unread
         self.content = content
     }
 
@@ -107,6 +109,13 @@ struct EntryProfileRail<Content: View>: View {
         let insets = EntryCardInsets(bodyLeading: dimensions.bodyLeadingInset)
         EntryBodyLayout(insets: insets) {
             IdentityAvatar(person: people?.author, diameter: dimensions.avatarDiameter)
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        ActivityUnreadDot(isUnread: true)
+                            .padding(2)
+                            .background(Style.Color.background, in: Circle())
+                    }
+                }
                 .anchorPreference(key: ThreadAvatarAnchors.self, value: .bounds) { anchor in
                     guard let threadNode else { return [:] }
                     return [threadNode: anchor]
@@ -192,6 +201,7 @@ struct ProfileRail<Content: View>: View {
     let person: EntryIdentity.Person?
     var alignment: VerticalAlignment = .top
     var symbol: String? = nil
+    var underParentText = false
     @ViewBuilder let content: () -> Content
     private var dimensions = ProfileRailDimensions()
 
@@ -208,16 +218,19 @@ struct ProfileRail<Content: View>: View {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.leading, underParentText ? dimensions.avatarDiameter + Style.Spacing.x3 : 0)
     }
 }
 
 struct EntryIdentityHeader: View {
     private let identity: ResolvedEntryIdentity
     var relativeTime: Bool
+    var unread: Bool
 
-    init(entry: Entry, relativeTime: Bool = false) {
+    init(entry: Entry, relativeTime: Bool = false, unread: Bool = false) {
         identity = ResolvedEntryIdentity(entry: entry)
         self.relativeTime = relativeTime
+        self.unread = unread
     }
 
     var body: some View {
@@ -235,6 +248,7 @@ struct EntryIdentityHeader: View {
         return IdentityMetadata(person: people?.author, metadata: time)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(people.map { "By \($0.author.name)" } ?? "Loading author"), \(time)")
+            .accessibilityValue(unread ? "Unread reply" : "")
             .accessibilityIdentifier("entry-identity")
     }
 }

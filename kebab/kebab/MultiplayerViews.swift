@@ -6,6 +6,8 @@ struct MultiplayerShareView: View {
     let entry: Entry
     let feedViewModel: FeedViewModel
     let onDismiss: () -> Void
+    let onSendToAI: (EntryMarkdownExport) -> Void
+    @State private var preparingMarkdown = false
     @State private var enteringEmail = false
     @State private var email = ""
     @State private var busy = false
@@ -45,10 +47,36 @@ struct MultiplayerShareView: View {
                         Task { await copyLink() }
                     }) { Icon("link-02") } trailing: { EmptyView() }
                     .disabled(busy)
+                    if !entry.isContentHidden {
+                        EntryPartialSheetRow(title: preparingMarkdown ? "Preparing Markdown…" : "Send to AI", action: {
+                            preparingMarkdown = true
+                        }) { Icon("file-02") } trailing: { EmptyView() }
+                        .disabled(busy || preparingMarkdown)
+                        .accessibilityIdentifier("share-send-to-ai")
+                    }
                 }
             }
+            .disabled(preparingMarkdown)
             .padding(.top, 12)
             .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+        }
+        .task(id: preparingMarkdown) {
+            if preparingMarkdown { await prepareMarkdown() }
+        }
+    }
+
+    private func prepareMarkdown() async {
+        defer { preparingMarkdown = false }
+        do {
+            guard let export = try await feedViewModel.markdownExport(entryID: entry.id) else {
+                if !Task.isCancelled { notices.show("This entry isn’t available to export.", tone: .error) }
+                return
+            }
+            if !Task.isCancelled { onSendToAI(export) }
+        } catch {
+            if !Task.isCancelled {
+                notices.show("Couldn’t prepare Markdown. Connect and try again.", tone: .error)
+            }
         }
     }
 
@@ -360,12 +388,11 @@ struct MultiplayerActivityView: View {
                                additionalActors: String? = nil) -> some View {
         let isReminder = row.kind == "reminder_due"
         return HStack(alignment: .center, spacing: Style.Spacing.x2) {
-            Circle().fill(unread ? Style.Color.linkAccent : .clear)
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
+            ActivityUnreadDot(isUnread: unread)
             ProfileRail(person: row.actor ?? .init(name: "Kebab"),
-                        alignment: isReminder ? .center : .top,
-                        symbol: isReminder ? "clock-01" : nil) {
+                        alignment: .center,
+                        symbol: isReminder ? "clock-01" : nil,
+                        underParentText: indented) {
                 VStack(alignment: .leading, spacing: Style.Spacing.base) {
                     IdentityMetadata(person: row.actor ?? .init(name: isReminder ? "Reminder" : "Kebab"),
                                      metadata: Style.Timestamp.absolute(for: row.created_at))
@@ -407,7 +434,7 @@ struct MultiplayerActivityView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, Style.Spacing.x3)
-        .padding(.leading, Style.Layout.entryContentPadding + (indented ? Style.Spacing.x4 : 0))
+        .padding(.leading, Style.Layout.entryContentPadding)
         .padding(.trailing, Style.Layout.entryContentPadding)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -462,7 +489,9 @@ struct MultiplayerActivityView: View {
             decision = row
             showsDecision = true
         }
-        let unread = (group ?? [row]).filter { $0.read_at == nil }.map(\.id)
+        // The focused comment acknowledges its own reply receipt only after
+        // the same stable viewport exposure used by a feed-originated thread.
+        let unread = (group ?? [row]).filter { $0.kind != "reply_added" && $0.read_at == nil }.map(\.id)
         if activity.enqueue(.read, ids: unread) {
             Task { await saveActivityChanges() }
         }
@@ -662,5 +691,16 @@ struct MultiplayerReferencesView: View {
         } catch {
             notices.show("Couldn’t request access")
         }
+    }
+}
+
+struct ActivityUnreadDot: View {
+    let isUnread: Bool
+
+    var body: some View {
+        Circle()
+            .fill(isUnread ? Style.Color.linkAccent : .clear)
+            .frame(width: 7, height: 7)
+            .accessibilityHidden(true)
     }
 }
