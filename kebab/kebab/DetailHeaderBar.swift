@@ -188,7 +188,7 @@ struct SharedEntryDetailHeader: View {
         // for the text before choosing how much of the roster to preview.
         let textWidth = min(readingWidth, 156)
         let available = CGFloat(collaborationWidth) - textWidth - Style.Spacing.x2
-        return (1...min(3, total)).reversed().first { visible in
+        return (1...min(2, total)).reversed().first { visible in
             let bubbles = visible < total ? visible + 1 : visible
             let width = avatarDiameter + CGFloat(bubbles - 1) * (avatarDiameter - avatarOverlap)
             return width <= available
@@ -198,10 +198,8 @@ struct SharedEntryDetailHeader: View {
     private func avatarStack(_ people: [EntryIdentity.Person], visible: Int) -> some View {
         let remaining = people.count - visible
         return HStack(spacing: -avatarOverlap) {
-            ForEach(Array(people.prefix(visible).enumerated()), id: \.offset) { index, person in
-                let overlapsNext = index + 1 < visible || remaining > 0
-                IdentityAvatar(person: person, diameter: avatarDiameter,
-                               initialsOffset: overlapsNext ? -avatarOverlap / 2 : 0)
+            ForEach(Array(people.prefix(visible).enumerated()), id: \.offset) { _, person in
+                IdentityAvatar(person: person, diameter: avatarDiameter)
                     .overlay { Circle().strokeBorder(Style.Color.background, lineWidth: 1) }
             }
             if remaining > 0 {
