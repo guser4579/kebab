@@ -48,11 +48,22 @@ Build 123 is the composer and Activity Center alignment pass from
   [iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Verified-Composer-SE.xcresult) ·
   [Show Less regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Feed-Regression.xcresult) ·
   [Activity navigation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Activity-Navigation-Regression.xcresult).
+- The legacy contextual-sheet probe timed out waiting for Edit entry at
+  the same step on the Build 122 baseline and Build 123. The scoped
+  verification kept that legacy result separate.
+  [Build 122 result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Sheet-Build-122-Baseline.xcresult) ·
+  [Build 123 result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Sheet-Owned-Entry.xcresult).
 - [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Kebab-1.0-123.xcarchive) ·
   [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/ipa-verification.json) ·
   [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/ipa-sha256.txt).
 - Apple accepted the signed upload on December 29, 2026 at 8:21:04 p.m. ET.
   [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/upload.log).
+- App Store Connect showed `1.0 (123)` as **Testing** in both
+  `kebab-beta` and `kebab-beta-ext` by 8:25 p.m. ET. Internal assignment
+  was automatic. External testers were enabled through TestFlight Beta
+  App Review.
+  [Internal confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Build-123-Internal.jpg) ·
+  [External confirmation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Build-123-External.jpg).
 
 ## Client 122
 
