@@ -11,6 +11,7 @@ struct GrowingTextView: UIViewRepresentable {
     @Binding var requestFocus: Bool
     let maxHeight: CGFloat
     var isRoomy = false
+    var compactOpticalAdjustment: CGFloat = 0
     var formatting: FormattingBarModel? = nil
     var showsDocumentFormatting = true
     var accessibilityID = "composer-editor"
@@ -26,8 +27,12 @@ struct GrowingTextView: UIViewRepresentable {
     /// Routes a pasted bare URL into the staged-link attachment.
     var onPasteLink: ((URL) -> Void)?
 
-    private var textInsetTop: CGFloat { isRoomy ? 14 : 12 }
-    private var textInsetBottom: CGFloat { isRoomy ? 12 : 10 }
+    private var textInsets: UIEdgeInsets {
+        UIEdgeInsets(top: isRoomy ? 14 : 12 - compactOpticalAdjustment,
+                     left: leadingInset,
+                     bottom: isRoomy ? 12 : 10 + compactOpticalAdjustment,
+                     right: trailingInset)
+    }
     private var minHeight: CGFloat { isRoomy ? Style.Layout.composerSingleLineHeight : 44 }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -36,10 +41,7 @@ struct GrowingTextView: UIViewRepresentable {
         let textView = ComposerDocumentTextView()
         textView.backgroundColor = .clear
         textView.isScrollEnabled = false
-        textView.textContainerInset = UIEdgeInsets(
-            top: textInsetTop, left: leadingInset,
-            bottom: textInsetBottom, right: trailingInset
-        )
+        textView.textContainerInset = textInsets
         textView.textContainer.lineFragmentPadding  = 0
         textView.textContainer.widthTracksTextView  = true
         textView.textContainer.lineBreakMode        = .byWordWrapping
@@ -66,12 +68,8 @@ struct GrowingTextView: UIViewRepresentable {
         textView.pasteImporter = pasteImporter
         textView.onPasteLink = onPasteLink
         context.coordinator.editor.adopt(text)
-        if textView.textContainerInset.left != leadingInset
-            || textView.textContainerInset.right != trailingInset {
-            var inset = textView.textContainerInset
-            inset.left = leadingInset
-            inset.right = trailingInset
-            textView.textContainerInset = inset
+        if textView.textContainerInset != textInsets {
+            textView.textContainerInset = textInsets
             textView.setNeedsLayout()
         }
         context.coordinator.requestFocus(for: textView)
@@ -282,6 +280,9 @@ struct ComposerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.partialSheets) private var partialSheets
     @ScaledMetric(relativeTo: .body) private var terminalHeight: CGFloat = 132
+    // SwiftUI's Inter Medium placeholder and TextKit's Inter Regular ink
+    // sit on opposite sides of the row center at the same font size.
+    @ScaledMetric(relativeTo: .body) private var opticalLineAdjustment: CGFloat = 0.5
     @State private var focused = false
     @State private var showsOptions = false
     @State private var attachmentRequest: ComposerAttachmentRequest?
@@ -460,11 +461,13 @@ struct ComposerView: View {
                     .lineLimit(1)
                     .padding(.leading, leading)
                     .padding(.top, 11)
+                    .offset(y: opticalLineAdjustment)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
             GrowingTextView(text: $text, isFocused: $focused, requestFocus: $requestFocus,
                             maxHeight: max(44, min(maxHeight, terminalHeight)),
+                            compactOpticalAdjustment: opticalLineAdjustment,
                             showsDocumentFormatting: false, accessibilityLabel: placeholder, selection: selection,
                             leadingInset: leading, trailingInset: Style.Spacing.base,
                             onFocus: onFocus, onUserEdit: voice.stop,

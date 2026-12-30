@@ -210,20 +210,7 @@ struct MultiplayerActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Text("Activity Center").font(Style.Typography.face(16, .medium))
-                HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Back")
-                    Spacer()
-                }
-            }
-            .padding(.horizontal, Style.Spacing.x4)
-            Rectangle().fill(Style.Color.separator).frame(height: 1)
+            DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if let savedInvitation {
@@ -310,6 +297,7 @@ struct MultiplayerActivityView: View {
             }
             .refreshable { await refresh() }
         }
+        .ignoresSafeArea(edges: .top)
         .background(Style.Color.background.ignoresSafeArea())
         .foregroundStyle(Style.Color.primaryText)
         .navigationBarBackButtonHidden(true)

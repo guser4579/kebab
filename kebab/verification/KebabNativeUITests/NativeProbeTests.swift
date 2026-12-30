@@ -31,7 +31,10 @@ final class NativeProbeTests: XCTestCase {
             let message = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(string: "http://127.0.0.1:55543/api/v1/message/\(id)")!)) as? [String: Any]
             let body = (message?["Text"] as? String ?? "") + (message?["HTML"] as? String ?? "")
             let range = try XCTUnwrap(body.range(of: #"\d{6}"#, options: .regularExpression))
-            app.typeText(String(body[range]))
+            let code = app.textFields.firstMatch
+            XCTAssertTrue(code.waitForExistence(timeout: 6))
+            tap(code)
+            code.typeText(String(body[range]))
         }
         XCTAssertTrue(app.buttons["notifications-bell"].waitForExistence(timeout: 15))
     }
@@ -361,6 +364,179 @@ final class NativeProbeTests: XCTestCase {
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(activity.waitForExistence(timeout: 8))
         XCTAssertTrue(feedEntry.isHittable)
+    }
+
+    func testClient123ActivityAlignmentLight() throws {
+        try verifyActivityHeader123(appearance: "light", includeComment: true)
+    }
+
+    func testClient123ActivityAlignmentDark() throws {
+        try verifyActivityHeader123(appearance: "dark")
+    }
+
+    private func verifyActivityHeader123(appearance: String, includeComment: Bool = false) throws {
+        try launch(as: "blake", gateway: 55566, fixture: "invitation-114", appearance: appearance)
+        tap(app.buttons["notifications-bell"])
+        let activity = app.staticTexts["Activity Center"]
+        let back = app.buttons["Back"].firstMatch
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        XCTAssertTrue(activity.waitForExistence(timeout: 8))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 12))
+        let activityTitle = activity.frame
+        let activityBack = back.frame
+        capture("123-activity-initial")
+        app.scrollViews.firstMatch.swipeUp(velocity: .slow)
+        let row = try XCTUnwrap(rows.allElementsBoundByIndex.first {
+            $0.isHittable && abs($0.frame.midY - app.frame.midY) < 95
+        })
+        let rowY = row.frame.midY
+        XCTAssertEqual(activity.frame, activityTitle)
+        XCTAssertEqual(back.frame, activityBack)
+        capture("123-activity-scrolled")
+
+        tap(row)
+        let entry = app.staticTexts["Entry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        let entryTitle = entry.frame
+        let entryBack = back.frame
+        capture("123-entry-header")
+        tap(back)
+        XCTAssertTrue(activity.waitForExistence(timeout: 8))
+        XCTAssertTrue(row.isHittable)
+        XCTAssertEqual(row.frame.midY, rowY, accuracy: 3)
+        XCTAssertEqual(activity.frame, activityTitle)
+        XCTAssertEqual(back.frame, activityBack)
+        capture("123-activity-return")
+
+        if includeComment {
+            tap(row)
+            XCTAssertTrue(entry.waitForExistence(timeout: 10))
+            let reply = app.textViews["composer-editor"].firstMatch
+            clearComposerFixtureIfNeededInPlace(reply)
+            let sample = "Header comparison " + UUID().uuidString.prefix(5)
+            tap(reply)
+            reply.typeText(String(sample))
+            tap(app.buttons["Send comment"])
+            let body = app.staticTexts[String(sample)].firstMatch
+            XCTAssertTrue(body.waitForExistence(timeout: 12))
+            XCTAssertTrue(commentAction("Open comment").waitForExistence(timeout: 10))
+            scrollToBody(body)
+            tap(body)
+            let comment = app.staticTexts["Comment"]
+            XCTAssertTrue(comment.waitForExistence(timeout: 10))
+            capture("123-comment-header")
+            XCTAssertEqual(comment.frame.midY, entryTitle.midY, accuracy: 0.5)
+            XCTAssertEqual(back.frame, entryBack)
+        }
+
+        print("header activityTitle=\(activityTitle) activityBack=\(activityBack) entryTitle=\(entryTitle) entryBack=\(entryBack)")
+        XCTAssertEqual(activityTitle.midX, entryTitle.midX, accuracy: 0.5)
+        XCTAssertEqual(activityTitle.midY, entryTitle.midY, accuracy: 0.5)
+        XCTAssertEqual(activityTitle.height, entryTitle.height, accuracy: 0.5)
+        XCTAssertEqual(activityBack, entryBack)
+    }
+
+    func testClient123CompactComposerLight() throws {
+        try verifyComposer123(appearance: "light")
+    }
+
+    func testClient123CompactComposerDark() throws {
+        try verifyComposer123(appearance: "dark")
+    }
+
+    func testClient123CompactComposerAccessibilityLarge() throws {
+        try verifyComposer123(appearance: "dark", oneLine: "A note")
+    }
+
+    func testClient123CompactComposerReduceMotion() throws {
+        try withReduceMotion { try verifyComposer123(appearance: "light") }
+    }
+
+    private func verifyComposer123(appearance: String, oneLine: String = "Make an entry") throws {
+        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
+        let editor = app.textViews["composer-editor"].firstMatch
+        let capsule = app.descendants(matching: .any)["composer-capsule"].firstMatch
+        let plus = app.buttons["composer-options-toggle"].firstMatch
+        let mic = app.buttons["Start dictation"]
+        let send = app.buttons["Send entry"].firstMatch
+        let extra = " and keep writing until it wraps into two or more lines."
+        let removeLink = app.buttons["Remove link"].firstMatch
+        if removeLink.exists {
+            tap(removeLink)
+            XCTAssertTrue(removeLink.waitForNonExistence(timeout: 5))
+        }
+        // A previous interrupted run can leave this synthetic fixture open.
+        if editor.value as? String == oneLine + extra {
+            tap(send)
+            XCTAssertTrue(send.waitForNonExistence(timeout: 6))
+        }
+        func snapshot(_ state: String) {
+            print("composer \(state) capsule=\(capsule.frame) editor=\(editor.frame) plus=\(plus.frame) mic=\(mic.frame)")
+            capture("123-composer-\(state)")
+        }
+
+        XCTAssertEqual(editor.label, "Make an entry")
+        XCTAssertTrue(send.waitForNonExistence(timeout: 5))
+        let idleHeight = capsule.frame.height
+        snapshot("empty")
+        tap(editor)
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            keyboard.frame.height > 150 && capsule.frame.maxY <= keyboard.frame.minY + 2
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+        XCTAssertFalse(send.exists)
+        snapshot("focused")
+        editor.typeText(oneLine)
+        XCTAssertEqual(editor.value as? String, oneLine)
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.isEnabled)
+        XCTAssertEqual(capsule.frame.height, idleHeight, accuracy: 1)
+        snapshot("one-line")
+
+        let bottom = capsule.frame.maxY
+        let plusY = plus.frame.midY
+        let micY = mic.frame.midY
+        let sendY = send.frame.midY
+        editor.typeText(extra)
+        XCTAssertGreaterThan(capsule.frame.height, idleHeight + 8)
+        XCTAssertEqual(capsule.frame.maxY, bottom, accuracy: 1)
+        XCTAssertEqual(plus.frame.midY, plusY, accuracy: 1)
+        XCTAssertEqual(mic.frame.midY, micY, accuracy: 1)
+        XCTAssertEqual(send.frame.midY, sendY, accuracy: 1)
+        snapshot("wrapped")
+
+        tap(plus)
+        selectComposerPhoto()
+        assertPhotoPreviews(1)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        snapshot("attachment")
+        openRichComposer121()
+        XCTAssertTrue(app.textViews["full-screen-text-editor"].firstMatch.waitForExistence(timeout: 8))
+        assertPhotoPreviews(1)
+        capture("123-composer-rich-text")
+        tap(app.buttons["Close editor"])
+        XCTAssertTrue(app.textViews["full-screen-text-editor"].firstMatch.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        tap(attachmentPreviews.buttons["composer-remove-photo-1"])
+        XCTAssertTrue(attachmentPreviews.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, oneLine + extra)
+        tap(send)
+        XCTAssertTrue(send.waitForNonExistence(timeout: 6))
+    }
+
+    private func clearComposerFixtureIfNeededInPlace(_ editor: XCUIElement) {
+        guard let existing = editor.value as? String, !existing.isEmpty else { return }
+        tap(editor)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeKey(.delete, modifierFlags: [])
+        let empty = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (editor.value as? String ?? "").isEmpty
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [empty], timeout: 6), .completed)
     }
 
     func testClient115UnifiedContextualSheets() throws {
@@ -866,6 +1042,10 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testClient122PillVisibilityWithReduceMotion() throws {
+        try withReduceMotion { try verifyFeedViewport(appearance: "dark") }
+    }
+
+    private func withReduceMotion(_ scenario: () throws -> Void) throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
         let accessibility = settings.descendants(matching: .any)
@@ -902,7 +1082,7 @@ final class NativeProbeTests: XCTestCase {
             }
         }
         waitFor(reduceMotion, value: "1", timeout: 6)
-        try verifyFeedViewport(appearance: "dark")
+        try scenario()
     }
 
     private func verifyFeedViewport(appearance: String, verifyInactivity: Bool = false,
