@@ -69,11 +69,13 @@ spacing, and the contextual sheet entrance haptic. The signed source is
   [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/ipa-verification.json) ·
   [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/ipa-sha256.txt).
 - Apple accepted 1.0 (128) at 10:27:24 a.m. ET on December 30, 2026.
-  App Store Connect still showed **Processing** at 10:48:33 AM ET. Build 128
-  was absent from the `kebab-beta` Builds tab and unavailable in the
-  `kebab-beta-ext` build picker. Both group assignments are pending
-  Apple processing.
-  [App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios) ·
+  After processing, App Store Connect assigned the build to the internal
+  `kebab-beta` group automatically. Build 128 was then added to
+  `kebab-beta-ext` with automatic tester notification enabled. Both groups
+  listed **1.0 (128)** as **Testing** when checked at 10:53 a.m. ET on
+  December 30, 2026.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
   [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-128-Evidence.wZwuVL/upload.log).
 
 ## Client 127
