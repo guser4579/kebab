@@ -7,6 +7,7 @@ import Combine
 import SwiftUI
 
 struct CommentDetailView: View {
+    @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
     let comment: Entry
     let rootId: UUID
@@ -311,7 +312,7 @@ struct CommentDetailView: View {
             guard rootID == self.rootId else { return }
             feedViewModel.evictDownloadedAttachments(from: [displayedComment] + threadEntries + [contextRoot].compactMap { $0 })
             setThread([])
-            dismiss()
+            if onActivitySourceRevoked == nil { dismiss() }
         }
         .onReceive(feedViewModel.entryWrites.updates) { update in
             if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {

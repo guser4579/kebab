@@ -8,6 +8,7 @@ import SwiftUI
 import Supabase
 
 struct EntryDetailView: View {
+    @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
     let entry: Entry
     @ObservedObject var feedViewModel: FeedViewModel
@@ -310,7 +311,8 @@ struct EntryDetailView: View {
                     guard let fresh = try await feedViewModel.authorizedEntry(id: displayedRootEntry.id) else {
                         feedViewModel.evictDownloadedAttachments(from: [displayedRootEntry] + threadEntries)
                         setThread([])
-                        dismiss()
+                        if let onActivitySourceRevoked { onActivitySourceRevoked(displayedRootEntry.id) }
+                        else { dismiss() }
                         return
                     }
                     guard !Task.isCancelled else { return }
@@ -334,7 +336,7 @@ struct EntryDetailView: View {
             guard rootID == displayedRootEntry.id else { return }
             feedViewModel.evictDownloadedAttachments(from: [displayedRootEntry] + threadEntries)
             setThread([])
-            dismiss()
+            if onActivitySourceRevoked == nil { dismiss() }
         }
         .onReceive(feedViewModel.entryWrites.updates) { update in
             if let index = threadEntries.firstIndex(where: { $0.id == update.entry.id }) {

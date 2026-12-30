@@ -14,6 +14,7 @@ import { runInvitation113 } from "./multiplayer_invitation_113_test.mjs";
 import { runClient118 } from "./multiplayer_client_118_test.mjs";
 import { runLegacyInvitation119 } from "./multiplayer_legacy_invitation_119_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
+import { runActivityAuthorizationGate } from "./multiplayer_activity_authorization_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -219,9 +220,9 @@ async function verifyPrivateMixedPost({ writer, outsider, jpeg, video }) {
   console.log("Private mixed post retained exact JPEG and MP4 bytes after partial transfer failure and retry.");
 }
 
-async function observeShare({ recipient, outsider, subjectID, checklistOnly = false }) {
+async function observeShare({ recipient, outsider, subjectID, checklistOnly = false, outsiderOwnSignals = false }) {
   stage = "user-scoped Realtime subscription";
-  function subscribe(user) {
+  function subscribe(user, filterUser = recipient) {
     const url = new URL(origin.replace("https:", "wss:") + "/realtime/v1/websocket");
     url.search = new URLSearchParams({ apikey: keys.publishable, vsn: "1.0.0" });
     const socket = new WebSocket(url);
@@ -240,7 +241,7 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
             broadcast: { ack: false, self: false }, presence: { enabled: false, key: "" },
             postgres_changes: [{
               event: "INSERT", schema: "public", table: "multiplayer_realtime_signals",
-              filter: `user_id=eq.${recipient.id}`
+              filter: `user_id=eq.${filterUser.id}`
             }]
           }
         }
@@ -280,7 +281,7 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
     return { socket, ready, signalCount: () => signalCount };
   }
   const own = subscribe(recipient);
-  const other = subscribe(outsider);
+  const other = subscribe(outsider, outsiderOwnSignals ? outsider : recipient);
   await Promise.all([own.ready, other.ready]);
   return async () => {
     stage = "recipient receives a Realtime signal and outsider receives none";
@@ -737,6 +738,12 @@ try {
   } else if (process.argv.includes("--native-focus")) {
     stage = "native focused thread and realtime reply";
     await runHostedFocus({ request, signIn, observeShare, origin, publishable: keys.publishable });
+  } else if (process.argv.includes("--activity-authorization") || process.argv.includes("--activity-authorization-native")) {
+    await runActivityAuthorizationGate({
+      request, signIn, observeShare: checkRealtime ? observeShare : undefined,
+      onStage: (value) => { stage = value; },
+      native: process.argv.includes("--activity-authorization-native") ? { origin, publishable: keys.publishable } : undefined
+    });
   } else {
     await runHostedContract();
   }
@@ -745,8 +752,7 @@ try {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
   const testFrame = error instanceof Error
-    ? error.stack?.split("\n").find(line => /multiplayer_(?:client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/.test(line))
-       ?.match(/multiplayer_(?:client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/)?.[0]
+    ? error.stack?.split("\n").map(line => line.match(/multiplayer_(?:activity_authorization|client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/)?.[0]).find(Boolean)
     : undefined;
   console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {

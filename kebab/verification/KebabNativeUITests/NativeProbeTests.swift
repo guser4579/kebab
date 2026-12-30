@@ -3738,6 +3738,59 @@ final class NativeProbeTests: XCTestCase {
         wait(for: [done], timeout: 10)
     }
 
+    func testHostedActivityRevocationClearsOpenEntryAndInbox() throws {
+        continueAfterFailure = false
+        let fixture = URL(string: "http://127.0.0.1:55574")!
+        let session = try JSONDecoder().decode(FocusSession.self, from: Data(contentsOf: fixture.appendingPathComponent("session")))
+        func signal(_ action: String) {
+            let finished = expectation(description: action)
+            Task {
+                defer { finished.fulfill() }
+                var request = URLRequest(url: fixture.appendingPathComponent(action), timeoutInterval: 10)
+                request.httpMethod = "POST"
+                do {
+                    let (_, response) = try await URLSession.shared.data(for: request)
+                    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                } catch {
+                    XCTFail("Fixture action failed")
+                }
+            }
+            wait(for: [finished], timeout: 12)
+        }
+
+        app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+        app.launchArguments = ["-multiplayer_v1", "YES", "-multiplayer_production_qa", "YES",
+                               "-multiplayer_realtime_v1", "YES", "-kebab.appearance", "dark"]
+        app.launchEnvironment = [
+            "KEBAB_MULTIPLAYER_SUPABASE_URL": session.origin,
+            "KEBAB_MULTIPLAYER_SUPABASE_KEY": session.publishable,
+            "KEBAB_MULTIPLAYER_QA_EMAIL": session.email,
+            "KEBAB_MULTIPLAYER_QA_OTP": session.otp
+        ]
+        app.launch()
+        let bell = app.buttons["notifications-bell"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 30))
+        tap(bell)
+        let notice = app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        capture("125-hosted-revocation-inbox-before")
+        tap(notice)
+        let entry = app.staticTexts["Synthetic Activity Center authorization entry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        capture("125-hosted-revocation-entry-open")
+
+        signal("revoke")
+        let center = app.staticTexts["Activity Center"]
+        XCTAssertTrue(center.waitForExistence(timeout: 6))
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(entry.exists)
+        capture("125-hosted-revocation-inbox-after")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(bell.waitForExistence(timeout: 8))
+        XCTAssertFalse(entry.exists)
+        signal("finish")
+    }
+
     private struct FocusSession: Decodable {
         let email: String
         let otp: String

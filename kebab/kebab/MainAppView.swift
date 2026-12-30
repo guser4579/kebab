@@ -1,6 +1,10 @@
 import SwiftUI
 import Supabase
 
+extension EnvironmentValues {
+    @Entry var onActivitySourceRevoked: ((UUID) -> Void)?
+}
+
 @Observable
 private final class FeedTextDraft {
     private let storageKey: String
@@ -475,7 +479,12 @@ struct MainAppView: View {
                 )
             }
         case .entry(let id):
-            if let entry = activityTarget, entry.id == id { multiplayerDetail(entry) }
+            if let entry = activityTarget, entry.id == id {
+                multiplayerDetail(entry)
+                    .environment(\.onActivitySourceRevoked) { rootID in
+                        Task { await reconcileInvitationAccess(rootID) }
+                    }
+            }
         }
     }
 
@@ -495,6 +504,7 @@ struct MainAppView: View {
             if let target = activityTarget, target.id == rootID || target.root_id == rootID,
                activityPath.last == .entry(target.id) {
                 activityPath.removeLast()
+                activityTarget = nil
             }
             multiplayerActivityRefreshRevision &+= 1
             await refreshActivityBell()

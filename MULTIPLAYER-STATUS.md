@@ -9,6 +9,33 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Activity Center authorization gate
+
+Three hosted fixture accounts reproduced the mismatch after revoke and
+leave. The base inbox returned zero rows. The identity inbox returned
+one generic row after revoke and two after leave, with no entry or actor
+details. The former member could still read two previously delivered
+Realtime hints, while new collaborator activity did not reach that account.
+
+`20261231210000_multiplayer_activity_authorization.sql`, hosted as
+`20261230035027`, checks caller membership before the shared inbox
+limit, scopes historical Realtime hints to active members, and sends the
+former member an entry-scoped cache eviction signal. It preserves Hide
+from All as a feed preference. The native client now lets Activity own the
+pop for a revoked detail, so the detail and cached row clear together.
+
+Both inboxes returned zero after revocation and leave in local and hosted
+retests. The newly authorized collaborator received the share, the
+remaining accounts received their expected reply activity, and the former
+member could not load the root/thread or update the receipt. The native
+hosted test verified the open detail and inbox row cleared and Back returned
+to All. The four-account hosted multiplayer regression also passed.
+[Baseline](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-authorization-baseline.log) ·
+[Hosted rerun](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-authorization-after.log) ·
+[Migration receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-activity-authorization-receipt.json) ·
+[Native result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/Hosted-Native-Revocation-Fresh.xcresult) ·
+[Hosted multiplayer regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-125-Evidence.vNDTg0/hosted-multiplayer-regression.log).
+
 ## Client 124
 
 Build 124 adds one soft iOS impact at the start of each shared Kebab sheet
