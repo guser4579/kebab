@@ -1,0 +1,77 @@
+# Kebab engineering guide
+
+## Authority for a change
+
+Read the current [Decision Ledger](MULTIPLAYER-DECISION-LEDGER.md), relevant
+Product Vault material and [release status](MULTIPLAYER-STATUS.md). Start from
+the authorized source and distinguish signed source from branch head. The
+latest approved product decision governs intended behavior. The current
+source and signed-build evidence establish actual behavior. Earlier records
+describe their version. Research informs a recommendation and does not
+approve a product change.
+
+For a Vault or repository discrepancy, record the titles, dates or commits,
+owning rule, observed behavior and proposed disposition. Link the governing
+source and mark history as historical where warranted. Edit the canonical
+repository decision when its owner has approved a change. Updates to
+external copies require the applicable access and intent. If a source is
+unavailable, identify the reference and the specific decision it would affect.
+Continue where the existing rule is clear.
+
+## UI and motion registry
+
+Use the implementation owner below for current values. The
+[Build 133 component inventory](INFRASTRUCTURE-AUDIT.md) is a dated snapshot
+with measurements. New roles belong in the closest existing owner.
+
+| Surface | Owner and reuse rule |
+| --- | --- |
+| Color, typography, time and spacing | [Style](kebab/kebab/Style.swift) owns adaptive foregrounds and surfaces, Inter roles, time conventions, spacing, icon grid and standard page offset. Keep Activity dots, links, hierarchical metadata and the Explore palette in their assigned roles. Reuse semantic tokens and their existing light/dark pairs. |
+| Assets and icons | [Icon](kebab/kebab/Icon.swift) owns glyph/grid and template sizing. Use the supplied licensed asset where specified. The action grid, glyph and hit area are distinct. Verify optical alignment, monochrome tint, labels and recognizable artwork at size. |
+| Sheets, curves, safe area and material | [PartialSheetSurface](kebab/kebab/PartialSheetSurface.swift), [DraggableSheet](kebab/kebab/DraggableSheet.swift) and [Style](kebab/kebab/Style.swift) own the single sheet slot, keyboard, gutters, device-edge contour, translucent material, scrim, exit and interactive return. Native system presentations retain their own chrome. Roster and reaction lookups share [ContextualSheetStatus](kebab/kebab/ContextualSheetStatus.swift). Content still owns lifecycle and access. |
+| Header and Back | [StickyHeaderView](kebab/kebab/StickyHeaderView.swift), [DetailHeaderBar](kebab/kebab/DetailHeaderBar.swift), [BackChevronButton](kebab/kebab/BackChevronButton.swift) and [PopGestureEnabler](kebab/kebab/PopGestureEnabler.swift). Retain the compact, leading-column and full-target footprints. Back exposes an explicit label. Push origin, selected content and scroll restoration belong to navigation. |
+| Feed, thread and floating actions | [EntryRowView](kebab/kebab/EntryRowView.swift), [CommentRowView](kebab/kebab/CommentRowView.swift), [EntryContentView](kebab/kebab/EntryContentView.swift), [FocusedThread](kebab/kebab/FocusedThread.swift) and [ThreadRail](kebab/kebab/ThreadRail.swift). Keep shared roots on ordinary rows, body alignment distinct from avatar rails, media breakout separate, and the composer and Show Less independently floating above the feed. Viewport visibility governs Show Less. |
+| Activity and identity | [MultiplayerViews](kebab/kebab/MultiplayerViews.swift), [ActivityCenterStore](kebab/kebab/ActivityCenterStore.swift), [EntryIdentity](kebab/kebab/EntryIdentity.swift) and [DetailHeaderBar](kebab/kebab/DetailHeaderBar.swift). Preserve parent entry context, exact child preview, unread rail, avatar role and accessible group controls. The roster belongs in shared detail. |
+| Composer, attachments and links | [ComposerView](kebab/kebab/ComposerView.swift), [ComposerDocumentEditor](kebab/kebab/ComposerDocumentEditor.swift), [ComposerPhotoPreviews](kebab/kebab/ComposerPhotoPreviews.swift), [EntryImageStripView](kebab/kebab/EntryImageStripView.swift) and [SourceCardView](kebab/kebab/SourceCardView.swift). Keep draft staging, posted content, system pickers and authorized playback/delivery distinct. |
+| Reactions and feedback | [EntryReactionViews](kebab/kebab/EntryReactionViews.swift), [TransientNotice](kebab/kebab/TransientNotice.swift) and [SuccessToast](kebab/kebab/SuccessToast.swift). Reuse chips, one picker surface, authorized contributor lookup and interruptible notices. Notice expiry concerns the visible notice. Data and retry truth live in the responsible store. |
+
+Motion should have a state or interaction purpose. Use the existing role in
+`Style.Animation` and verify entrance, cancellation, interruption, exit,
+keyboard and Reduce Motion. A single measured contextual-sheet entrance
+owns the current soft impact. Drag, keyboard, content changes and dismissal
+follow the presenter without another entrance trigger. Read state is
+independent of animation and haptic delivery. See the exact
+[presentation rules](INFRASTRUCTURE-PLAN.md#motion-and-haptic-rules).
+
+Accessibility acceptance includes labels and actions, predictable focus order,
+Dynamic Type up to Accessibility Large, hit geometry, contrast and Reduce
+Motion. Check rendered states at both screen sizes as relevant. Record XCTest
+metadata, spoken assistive-technology checks and device evidence separately.
+
+## Domain contract index
+
+| Contract owner | Invariant to preserve and verify |
+| --- | --- |
+| [EntryRepository](kebab/kebab/EntryRepository.swift), [EntryMutationQueue](kebab/kebab/EntryMutationQueue.swift), [CollectionRepository](kebab/kebab/CollectionRepository.swift) | Entries and replies retain stable canonical IDs. Authors edit/delete own content. Viewer hide leaves other accounts and direct authorized access intact. Shared tombstones preserve permitted descendants. Preserve revision checks, idempotent filing and scope membership. |
+| [FeedStore](kebab/kebab/FeedStore.swift), [ResurfaceStore](kebab/kebab/ResurfaceStore.swift) | One root per feed row. All uses the server keyset for creation, shared replies and explicit resurface. Reads and reactions preserve order. Reconcile queued writes and preserve the stable live edge during scroll. Counter behavior remains a tracked issue for the bug audit. |
+| [ActivityCenterStore](kebab/kebab/ActivityCenterStore.swift), [ActivityReplyPreview](kebab/kebab/ActivityReplyPreview.swift) | Viewer, root, reply and authorized receipt remain explicit. Cache projection redacts protected bodies. Match exact targets, preserve grouped context and Back origin, and keep 450 ms sustained read exposure separate from the 900 ms visible hold. Check self, other viewer, out-of-scope and revoked cases. |
+| [EntryReactions](kebab/kebab/EntryReactions.swift), [ReminderStore](kebab/kebab/ReminderStore.swift) | Desired-state reactions belong to an exact object, actor and emoji. Eligible new reaction activity goes only to the content author. Reminders use private occurrence identity and preserve due, cancelled, rescheduled and snoozed distinctions. Check idempotency, stale intents, access loss and new unread state. |
+| [MultiplayerRepository](kebab/kebab/MultiplayerRepository.swift), [MultiplayerRealtimeInvalidator](kebab/kebab/MultiplayerRealtimeInvalidator.swift), [migrations](supabase/migrations) | Active grants and server authorization govern reads/writes, roster and signed URLs. Existing-user direct sharing, reusable onboarding links and access revocation keep their approved semantics. Realtime signals are scoped invalidation. Verify authorized and denied cases, historical access loss and cache/pending-write eviction. |
+| [SearchCorpusStore](kebab/kebab/SearchCorpusStore.swift), [LocalStore](kebab/kebab/LocalStore.swift), [AttachmentStorage](kebab/kebab/AttachmentStorage.swift), [EntryMarkdownExport](kebab/kebab/EntryMarkdownExport.swift) | Respect account generation and scoped caches on relaunch and sign-out. Preserve private/shared boundaries for Search, attachment delivery, links and exports. Send to AI uses fresh authorized owner reads, safe Markdown and user-directed native Share/Copy. Import and new external AI processing require a separate decision. |
+
+## Decision record for a feature or maintenance pass
+
+Use the issue, task brief or implementation audit to record the baseline,
+user job, source references and owner. Include the accepted decision, a
+meaningful rejected alternative, scope limits, checkable acceptance criteria,
+required approval and intended evidence. For a visual change, name the
+locked native reference, supported variants and any research that affected
+the decision. For state changes, name the exact identities, authority,
+offline/retry and negative cases.
+
+Use [the autonomy plan](AUTONOMY-IMPLEMENTATION-PLAN.md#autonomous-feature-loop)
+from discovery through handoff. Codex can make scoped maintenance choices,
+test, review visuals and prepare artifacts. Product meaning, access/privacy
+behavior, migrations, ordering, notification meaning, major navigation,
+external AI and unsupported redesigns need explicit authority. Report
+deferred decisions in the audit and keep the approved implementation.

@@ -1,0 +1,107 @@
+# Kebab verification and release
+
+Run from the repository root. Select project-owned simulators, a disposable
+loopback Supabase/Mailpit stack and an evidence directory outside the worktree.
+Record the repository commit at build time and the exact simulator app path.
+Avoid booting extra simulators when the host is close to its process limit.
+
+## App suites
+
+```sh
+xcodebuild -project kebab/kebab.xcodeproj -scheme kebab -configuration Debug \
+  -destination "platform=iOS Simulator,id=$KEBAB_SIMULATOR" \
+  -parallel-testing-enabled NO -jobs 2 -resultBundlePath "$KEBAB_EVIDENCE/Debug.xcresult" test
+
+xcodebuild -project kebab/kebab.xcodeproj -scheme kebab -configuration Release \
+  -destination "platform=iOS Simulator,id=$KEBAB_SIMULATOR" ENABLE_TESTABILITY=YES \
+  -parallel-testing-enabled NO -jobs 2 -resultBundlePath "$KEBAB_EVIDENCE/Release.xcresult" test
+```
+
+Give retries new artifact paths. Preserve initial failures, isolate their
+cause and report the final complete suite counts. An existing source outside
+the authorized task can stay tracked for the bug audit. Test counts can differ
+when Debug-only cases are correctly absent from Release.
+
+## Native evidence
+
+Build the main scheme for Debug simulator. Build the separate verification
+scheme with `xcodebuild build-for-testing -project
+kebab/verification/KebabNativeUITests.xcodeproj -scheme KebabNativeUITests
+-destination "platform=iOS Simulator,id=$KEBAB_SIMULATOR"`. Use that build's
+`.xctestrun` and the main scheme's Debug `.app`.
+
+Fixtures are defined by the tests and use their existing ports and seeded
+identity conventions. Start a fresh fixture when its prior mutations would
+change the scenario. Other tests may deliberately reuse a fixture. Reset an
+app or simulator keychain only on a task-owned simulator. An expired or
+aged-out Mailpit identity needs a fresh seed. A signed avatar assertion
+requires a cold avatar cache. Keep real account credentials and production
+data out of simulator output.
+
+| Coverage | Native case and fixture |
+| --- | --- |
+| Exact Activity targeting, read, feed order and swipe | Run `testSharedActivity131ChronologyAndExactRead` first to create replies, then run `testSharedActivity131ActivitySwipeRestoresExactRow` in a separate invocation on the same fixture and simulator. Start `shared_feed_activity_130_simulator.mjs --follow-up` (55583). XCTest may schedule selected tests by name. |
+| Offline reply recovery and Send to AI | `testSharedActivity131OwnOfflineReplyPromotesOnceAfterRelaunch`, `testSharedActivity131MarkdownShareAndOffline`. Same follow-up fixture. |
+| Dark Accessibility Large Activity | `testActivityPreviews132DarkAccessibility`. Set the simulator's content size to Accessibility Large and use `shared_feed_activity_130_simulator.mjs --reply-previews` (55584). Call `/__test/first` and then `/__test/second` on port 55584 to seed the preview pair before the test. |
+| Keyboard, contextual sheet, Reduce Motion and composer | `testClient115UnifiedContextualSheets` and `testClient123CompactComposerReduceMotion`. Start `multiplayer_invitation_simulator.mjs --extended-activity` (55566). |
+| Dark collection and subcollection navigation | `testCollection126NavigationDarkReduceMotion`. Start `multiplayer_invitation_simulator.mjs --collection-navigation` (55567). |
+| Explicit resurface and rapid history | `testClient102ChecklistResurfaceAndPagination`. Start `multiplayer_client_101_local.mjs --serve <synthetic-avatar.jpg>` with `KEBAB_VISUAL_PROXY_PORT=55554`, then run the same fixture with `--seed-visual --client-102`. |
+| Reactions and reminder presentation | `testReactions127AccessibilityLarge`. Set Accessibility Large and start `multiplayer_invitation_simulator.mjs --reactions-127` (55568). |
+
+Fixture scripts are under [supabase/tests](../../supabase/tests).
+For the existing native app overrides, the underlying local API/Mailpit are
+at ports 55540/55543. Set `KEBAB_LOCAL_GATEWAY_PORT=55540` for matching
+scripts. The runner installs the provided app without removing its data.
+
+```sh
+python3 kebab/verification/run_native_scenario.py \
+  --simulator "$KEBAB_SIMULATOR" --app "$KEBAB_DEBUG_APP" \
+  --app-source "$KEBAB_APP_SOURCE" --xctestrun "$KEBAB_XCTESTRUN" \
+  --out "$KEBAB_EVIDENCE/Light-Activity" \
+  --test testSharedActivity131ActivitySwipeRestoresExactRow \
+  --expect-screenshot autonomy-back-light-detail
+```
+
+The runner keeps `Tests.xcresult`, the movie, raw logs, exported attachments
+and an `evidence.json` report. Each requested test must pass exactly once.
+Each required PNG must resolve once for the specified simulator. The reported
+app source is the commit provided from the build record. The harness commit,
+dirty flag, device and build number are recorded independently. Inspect
+rendering, keyboard transitions, dot/scroll behavior and other interaction
+details yourself. The manifest establishes evidence presence and test
+results. XCTest accessibility labels, values and actions do not establish
+spoken VoiceOver traversal or physical haptic feel.
+
+## Service checks
+
+Run the relevant checked-in loopback contracts, for example
+`shared_feed_activity_130_test.mjs`, `reactions_activity_127_test.mjs` and
+`reminder_activity_128_test.mjs`, with the local gateway configuration.
+Cover retries and isolation for the author, active member, outsider and
+revoked viewer. Keep results aligned with what the environment actually
+supports.
+
+Where authorized, the existing hosted harness verifies Realtime delivery
+and protected reads using tagged synthetic accounts. Use the narrow matching
+contract, keep its cleanup output and report both authorized and outsider
+observations. Harness execution and schema deployment are separate decisions.
+
+## Release and handoff
+
+1. Check approved scope, clean source, current version/build and any existing
+   Apple build before allocating a number. Documentation and test-harness
+   work carries forward the signed runtime source. Record the source diff.
+2. For a runtime release, archive the authorized Release source with the
+   existing Apple Distribution team and app identifier. Export using the
+   approved distribution settings. Validate bundle/version, entitlements,
+   embedded signing, absence of debug launch configuration, and IPA hash.
+   Save source SHA, artifact paths and validation results outside the repo.
+3. Upload the authorized exact build using the established TestFlight
+   workflow. Wait for processing, verify against App Store Connect and add
+   or confirm the build in each requested group. Capture independent build
+   records or screenshots for `kebab-beta` and `kebab-beta-ext`. Sign-off
+   from a device and an Apple upload receipt have separate meanings.
+4. Update the governing record and release status with finished test counts,
+   rendered evidence, signed source, archive and individual group status.
+   Include skipped or blocked checks, actual physical-device evidence and
+   any decisions for Sean. Verify upstream matches the clean branch.
