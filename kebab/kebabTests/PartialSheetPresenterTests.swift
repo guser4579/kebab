@@ -52,6 +52,7 @@ struct PartialSheetPresenterTests {
     @Test(arguments: [false, true])
     func feedbackChangesOnlyAtTheStartOfEachEntrance(reduceMotion: Bool) {
         let presenter = PartialSheetPresenter()
+        #expect(PartialSheetPresenter.entranceImpactIntensity == 0.80)
         presenter.reduceMotion = reduceMotion
         let id = UUID()
 

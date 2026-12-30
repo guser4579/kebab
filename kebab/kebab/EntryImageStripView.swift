@@ -193,6 +193,7 @@ struct EntryMediaStack: View {
     let insets: EntryCardInsets
     var spacing: CGFloat = 12
     var bodyToFilesSpacing: CGFloat = Style.Spacing.x2
+    var lastRunSpacing: CGFloat? = nil
 
     private enum Kind { case photos, videos, documents }
     private struct Run: Identifiable {
@@ -219,17 +220,19 @@ struct EntryMediaStack: View {
     }
 
     var body: some View {
-        ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
+        let media = runs
+        ForEach(Array(media.enumerated()), id: \.element.id) { index, run in
             let followsBody = index == 0 && !entry.content.isEmpty
+            let followingSpace = index == media.count - 1 ? lastRunSpacing ?? spacing : spacing
             if run.kind == .photos {
                 EntryImageStripView(attachments: run.attachments, insets: insets)
                     .padding(.top, followsBody ? Style.Spacing.bodyToPhotoGallery : 0)
-                    .padding(.bottom, spacing)
+                    .padding(.bottom, followingSpace)
                     .layoutValue(key: EntryFullWidthMedia.self, value: run.attachments.count > 1)
             } else {
                 EntryFilesView(attachments: run.attachments)
                     .padding(.top, followsBody ? bodyToFilesSpacing : 0)
-                    .padding(.bottom, spacing)
+                    .padding(.bottom, followingSpace)
             }
         }
     }

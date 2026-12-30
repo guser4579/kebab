@@ -54,21 +54,26 @@ struct CommentRowView: View {
                         .frame(height: 4)
 
                     contentText
-                    if !comment.isContentHidden && !comment.isTombstone {
-                        EntryMediaStack(entry: comment, insets: insets,
-                                        spacing: Style.Spacing.x2, bodyToFilesSpacing: 0)
+                    let showsMedia = !comment.isContentHidden && !comment.isTombstone
+                    let preservesMediaGap = delivery != nil || comment.linkAttachment != nil
+                    if showsMedia {
+                        EntryMediaStack(entry: comment, insets: insets, spacing: Style.Spacing.x2,
+                                        bodyToFilesSpacing: 0, lastRunSpacing: preservesMediaGap ? nil : 0)
                         if let link = comment.linkAttachment {
                             SourceCardView(attachment: link)
                                 .padding(.top, Style.Spacing.x2)
                         }
                     }
 
-                    if delivery == nil { EntryReactionChips(entry: comment) }
+                    if delivery == nil {
+                        let hasMedia = !comment.imageAttachments.isEmpty || !comment.visibleFileAttachments.isEmpty
+                        let mediaGap = showsMedia && hasMedia && !preservesMediaGap ? Style.Spacing.x2 : 0
+                        let actionGap = showsReplyAffordance ? Style.Spacing.x3 : 0
+                        EntryReactionChips(entry: comment, emptyGap: mediaGap + actionGap)
+                    }
 
                     if showsReplyAffordance {
-                        Color.clear
-                            .frame(height: 12)
-
+                        if delivery != nil { Color.clear.frame(height: Style.Spacing.x3) }
                         actionRow
                     }
                 }

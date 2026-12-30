@@ -65,26 +65,19 @@ struct EntryContentView: View {
             } else if !entry.content.isEmpty {
                 contentText
 
-                if !hasImages && !hasFiles {
-                    Color.clear.frame(height: hasLinkCard ? Style.Spacing.x2 : Style.Spacing.x3)
+                if !hasImages && !hasFiles && hasLinkCard {
+                    Color.clear.frame(height: Style.Spacing.x2)
                 }
             }
 
-            EntryMediaStack(entry: entry, insets: insets)
+            EntryMediaStack(entry: entry, insets: insets, lastRunSpacing: hasLinkCard ? nil : 0)
 
             if let link = entry.displayedRootLink, !entry.isContentHidden {
                 SourceCardView(attachment: link)
-
-                Color.clear
-                    .frame(height: 12)
             }
 
-            if entry.content.isEmpty && !hasLinkCard && !hasImages && !hasFiles {
-                Color.clear
-                    .frame(height: 12)
-            }
-
-            EntryReactionChips(entry: entry)
+            EntryReactionChips(entry: entry, emptyGap:
+                    (!entry.isTombstone || entry.content.isEmpty) ? Style.Spacing.x3 : 0)
             EntryRootActionRow(
                 entry: entry,
                 feedViewModel: sharingViewModel,

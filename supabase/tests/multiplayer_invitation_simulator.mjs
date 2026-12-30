@@ -9,8 +9,9 @@ import { buildShareEmailHandler } from "../functions/multiplayer-share-email/han
 
 const collectionNavigation = process.argv.includes("--collection-navigation");
 const reactionActivity = process.argv.includes("--reactions-127");
-const port = reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
-const fixtureName = reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
+const activityPolish = process.argv.includes("--activity-128");
+const port = activityPolish ? 55579 : reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
+const fixtureName = activityPolish ? "activity-128" : reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
 const backend = "http://127.0.0.1:55540";
 const mail = "http://127.0.0.1:55543";
 const suffix = randomUUID();
@@ -128,6 +129,26 @@ if (reactionActivity) {
     }
   });
 }
+if (activityPolish) {
+  const rows = [
+    ["128 candidate · historical", "HISTORICAL NOTE", "2026-12-30T13:48:21.000Z"],
+    ["128 candidate · with note", "Review the photos and return to the question you wanted to think through before deciding what to send next.", "2026-12-30T13:48:23.000Z"],
+    ["128 candidate · no note", null, "2026-12-30T13:48:24.000Z"],
+    ["128 candidate · future", "FUTURE NOTE", "2036-12-30T13:50:00.000Z"]
+  ];
+  for (const [title, note, fire_at] of rows) {
+    const id = await createEntry(call, author, title);
+    await call("/rest/v1/rpc/write_entry_reminder_127", {
+      jwt: author.jwt, method: "POST", body: {
+        p_entry_id: id, p_changed_at: new Date().toISOString(),
+        p_reminder: { fire_at, mode: "scheduled", created_at: "2026-09-01T12:00:00Z", note }
+      }
+    });
+  }
+}
+let activity128Response = "normal";
+let activity128Requests = 0;
+let activity128Aborts = 0;
 const client118 = process.argv.includes("--client-118");
 if (client118) {
   const old = { user_id: author.id, content: "Basalt archival thought", created_at: "2020-01-01T00:00:00Z" };
@@ -225,6 +246,24 @@ const server = createServer(async (req, res) => {
     if (client118 && pathname.startsWith("/__test/feed-delay/")) {
       slowFeed = pathname.endsWith("/on");
       return res.end("OK");
+    }
+    if (activityPolish && pathname.startsWith("/__test/inbox/")) {
+      const mode = pathname.split("/").at(-1);
+      if (mode === "stats") return res.end(JSON.stringify({ requests: activity128Requests, aborts: activity128Aborts }));
+      activity128Response = mode;
+      return res.end("OK");
+    }
+    if (activityPolish && pathname === "/rest/v1/rpc/multiplayer_activity_page_127") {
+      activity128Requests++;
+      const mode = activity128Response;
+      if (mode === "slow") {
+        res.on("close", () => { if (!res.writableFinished) activity128Aborts++; });
+        await new Promise(resolve => setTimeout(resolve, 17_000));
+        if (res.destroyed) return;
+      } else if (mode === "malformed" || mode === "failure") {
+        res.writeHead(mode === "failure" ? 503 : 200, { "Content-Type": "application/json" });
+        return res.end(mode === "failure" ? '{"code":"fixture","message":"Temporary outage"}' : '[{"id":"invalid-id"}]');
+      }
     }
     if (offline) return req.socket.destroy();
     if (failInvitation && pathname === "/rest/v1/rpc/multiplayer_create_invitation_114") {

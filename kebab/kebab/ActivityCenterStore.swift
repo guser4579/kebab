@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import Supabase
 
 nonisolated struct ActivityReplyCue: Decodable, Equatable, Sendable {
@@ -92,45 +93,70 @@ nonisolated struct ActivityGroup: Identifiable, Equatable {
 
 @MainActor @Observable
 final class ActivityCenterStore {
+    enum LoadState: Equatable {
+        case initialLoading, loaded, confirmedEmpty, refreshing, failed
+    }
+
+    private static let log = Logger(subsystem: "com.sean.kebab", category: "Activity Center")
+
     private struct Snapshot: Codable {
         let rows: [MultiplayerActivity]
         let pending: [ActivityChange]
         let hasMore: Bool
+        var reminderPolicyVerified: Bool?
+        var openedReminders: [ReminderOccurrence]?
     }
 
     private let repository: MultiplayerRepository?
     private let viewer: UUID?
     private let generation: UUID
+    private let currentViewer: () -> UUID?
+    private let fetchPage: (UUID?) async throws -> [MultiplayerActivity]
     private var serverRows: [MultiplayerActivity] = []
     private var replyCues: [UUID: ActivityReplyCue] = [:]
     private(set) var pending: [ActivityChange] = []
-    private(set) var loading = false
-    private(set) var hasLoaded = false
-    private(set) var hasMore = true
-    private(set) var stale = false
+    private(set) var state: LoadState = .initialLoading
+    private(set) var hasMore = false
+    private(set) var hasAppliedPage = false
+    private var hasSnapshot = false
+    private var openedReminders: [ReminderOccurrence] = []
+    private var mutationRevision = 0
+    private var receivedRefreshSignal = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     private(set) var actionError: String?
     private(set) var lastDismissal: [UUID] = []
     private var syncing = false
     private var requestID = UUID()
     private var cueRequestID = UUID()
 
-    init(repository: MultiplayerRepository?, viewer: UUID?) {
+    init(repository: MultiplayerRepository?, viewer: UUID?,
+         currentViewer: (() -> UUID?)? = nil,
+         fetchPage: ((UUID?) async throws -> [MultiplayerActivity])? = nil) {
         self.repository = repository
         self.viewer = viewer
+        self.currentViewer = currentViewer ?? { repository?.supabase.auth.currentSession?.user.id }
+        self.fetchPage = fetchPage ?? { cursor in
+            guard let repository else { throw CancellationError() }
+            return try await repository.activityPage(before: cursor)
+        }
         generation = LocalStore.writeGeneration
         if let viewer, let snapshot = LocalStore.load(Snapshot.self, from: Self.cacheKey(viewer)) {
-            serverRows = snapshot.rows
+            serverRows = snapshot.reminderPolicyVerified == true ? snapshot.rows :
+                snapshot.rows.filter { $0.kind != "reminder_due" }
             pending = snapshot.pending
-            hasMore = snapshot.hasMore
-            hasLoaded = true
-            stale = true
+            openedReminders = snapshot.openedReminders ?? []
+            hasMore = snapshot.hasMore || serverRows.count < snapshot.rows.count
+            hasSnapshot = true
         }
     }
 
     private static func cacheKey(_ viewer: UUID) -> String { "activity-center-v125-\(viewer)" }
 
+    var canLoadEarlier: Bool { hasMore && !serverRows.isEmpty }
+
     var rows: [MultiplayerActivity] {
-        serverRows.map { row in
+        if let active = currentViewer(), active != viewer { return [] }
+        return serverRows.map { row in
             pending.reduce(row) { value, change in
                 change.notificationIDs.contains(row.id) ? change.applying(to: value) : value
             }
@@ -160,7 +186,10 @@ final class ActivityCenterStore {
     func evict(root: UUID) {
         requestID = UUID()
         cueRequestID = UUID()
-        loading = false
+        if refreshTask != nil { Self.log.notice("Refresh invalidated by access change") }
+        refreshTask?.cancel()
+        refreshTask = nil
+        receivedRefreshSignal = false
         // A redacted status may have no root key. Let the next authorized
         // page restore those rows instead of keeping unidentified history.
         let revoked = Set(serverRows.filter { $0.root_id == nil || $0.root_id == root || $0.entry_id == root }.map(\.id))
@@ -170,48 +199,110 @@ final class ActivityCenterStore {
         pending.removeAll { $0.notificationIDs.contains(where: revoked.contains) }
         lastDismissal.removeAll(where: revoked.contains)
         replyCues.removeValue(forKey: root)
+        state = serverRows.isEmpty ? .failed : .loaded
+        openedReminders.removeAll { $0.entryId == root }
         persist(pending: pending)
     }
 
-    func refresh(loadMore: Bool = false) async {
-        guard let repository, let viewer, repository.supabase.auth.currentSession?.user.id == viewer else { return }
-        if loadMore && (!hasMore || loading) { return }
-        let request = UUID()
-        requestID = request
-        loading = true
-        defer { if requestID == request { loading = false } }
-        if loadMore {
-            do {
-                let page = try await repository.activityPage(before: serverRows.last?.id)
-                guard requestID == request, !Task.isCancelled else { return }
-                let knownIDs = Set(serverRows.map(\.id))
-                serverRows.append(contentsOf: page.filter { !knownIDs.contains($0.id) })
-                hasMore = page.count == 50
-                persist(pending: pending)
-            } catch {
-                if requestID == request && !Task.isCancelled { stale = true }
-            }
+    func refresh(loadMore: Bool = false, followingSignal: Bool = false) async {
+        if let refreshTask {
+            if followingSignal { receivedRefreshSignal = true }
+            Self.log.debug("Joined active activity refresh")
+            await refreshTask.value
             return
         }
+        guard let viewer, currentViewer() == viewer, generation == LocalStore.writeGeneration else {
+            Self.log.notice("Activity refresh unavailable for current account")
+            state = .failed
+            return
+        }
+        let cursor = loadMore ? serverRows.last?.id : nil
+        if loadMore && (!hasMore || cursor == nil) { return }
+
+        let request = UUID()
+        requestID = request
+        state = (hasSnapshot || hasAppliedPage || !serverRows.isEmpty) ? .refreshing : .initialLoading
+        Self.log.debug("Activity request started, pagination=\(loadMore)")
+        let task = Task { [weak self] in
+            guard let self else { return }
+            var nextCursor = cursor
+            repeat {
+                self.receivedRefreshSignal = false
+                await self.load(request: request, viewer: viewer, cursor: nextCursor)
+                guard self.requestID == request else { return }
+                nextCursor = nil
+            } while self.receivedRefreshSignal && self.currentViewer() == viewer
+            self.refreshTask = nil
+        }
+        refreshTask = task
+        await task.value
+    }
+
+    private func load(request: UUID, viewer: UUID, cursor: UUID?) async {
         do {
-            var fetched = try await repository.activityPage()
-            var canContinue = fetched.count == 50
-            let previousCount = serverRows.count
-            while canContinue, fetched.count < previousCount, let cursor = fetched.last?.id {
-                let page = try await repository.activityPage(before: cursor)
-                guard requestID == request, !Task.isCancelled else { return }
-                fetched.append(contentsOf: page)
-                canContinue = page.count == 50
+            // If a receipt action completes during the fetch, read again so
+            // no older page can undo its durable read/dismiss/snooze state.
+            while requestID == request && !Task.isCancelled {
+                let expectedMutation = mutationRevision
+                var fetched = try await fetchPage(cursor)
+                if let cursor, fetched.contains(where: { $0.id == cursor }) {
+                    throw ActivityPagingError.repeatedCursor
+                }
+                var canContinue = fetched.count == 50
+                let desiredCount = cursor == nil ? serverRows.count : 0
+                var cursors: Set<UUID> = []
+                while canContinue, fetched.count < desiredCount, let last = fetched.last?.id {
+                    guard cursors.insert(last).inserted else { throw ActivityPagingError.repeatedCursor }
+                    let page = try await fetchPage(last)
+                    fetched.append(contentsOf: page)
+                    canContinue = page.count == 50
+                }
+                guard requestID == request, !Task.isCancelled else {
+                    Self.log.notice("Discarded superseded activity response")
+                    return
+                }
+                guard currentViewer() == viewer, generation == LocalStore.writeGeneration else {
+                    Self.log.notice("Discarded activity response after account change")
+                    state = .failed
+                    return
+                }
+                guard expectedMutation == mutationRevision else { continue }
+                Self.log.debug("Decoded activity response, count=\(fetched.count)")
+                var seen: Set<UUID> = []
+                let combined = cursor == nil ? fetched : serverRows + fetched
+                serverRows = combined.filter { seen.insert($0.id).inserted }
+                hasMore = canContinue
+                hasAppliedPage = true
+                hasSnapshot = true
+                state = serverRows.isEmpty ? .confirmedEmpty : .loaded
+                persist(pending: pending)
+                Self.log.debug("Applied activity state, count=\(self.serverRows.count), more=\(canContinue)")
+                return
             }
-            guard requestID == request, !Task.isCancelled,
-                  repository.supabase.auth.currentSession?.user.id == viewer else { return }
-            serverRows = fetched
-            hasMore = canContinue
-            hasLoaded = true
-            stale = false
-            persist(pending: pending)
         } catch {
-            if requestID == request && !Task.isCancelled { stale = true }
+            guard requestID == request else {
+                Self.log.notice("Activity request cancelled or superseded")
+                return
+            }
+            if error is DecodingError {
+                Self.log.error("Activity response could not be decoded")
+            } else if error is CancellationError || Task.isCancelled {
+                Self.log.notice("Activity request cancelled")
+            } else {
+                Self.log.error("Activity request failed, type=\(String(reflecting: type(of: error)), privacy: .public)")
+            }
+            state = .failed
+        }
+    }
+
+    private enum ActivityPagingError: Error { case repeatedCursor }
+
+    func markReminderOpened(_ occurrence: ReminderOccurrence) {
+        guard occurrence.userId == viewer, !openedReminders.contains(occurrence) else { return }
+        openedReminders.append(occurrence)
+        if !persist(pending: pending) {
+            openedReminders.removeLast()
+            actionError = "Couldn’t save the reminder acknowledgement on this device."
         }
     }
 
@@ -239,10 +330,29 @@ final class ActivityCenterStore {
         guard let repository, let viewer, !syncing else { return }
         syncing = true
         defer { syncing = false }
+        while let occurrence = openedReminders.first, !Task.isCancelled, currentViewer() == viewer {
+            do {
+                if let id = try await repository.markReminderOpened(occurrence) {
+                    guard currentViewer() == viewer else { return }
+                    mutationRevision += 1
+                    if let index = serverRows.firstIndex(where: { $0.id == id }) {
+                        serverRows[index].read_at = serverRows[index].read_at ?? .now
+                    }
+                }
+            } catch {
+                guard (error as? PostgrestError)?.code == "PT404" else { break }
+            }
+            openedReminders.removeAll { $0 == occurrence }
+            if !persist(pending: pending) {
+                openedReminders.insert(occurrence, at: 0)
+                break
+            }
+        }
         while let change = pending.first, !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == viewer {
             do {
                 try await repository.changeActivity(change)
                 guard repository.supabase.auth.currentSession?.user.id == viewer else { return }
+                mutationRevision += 1
                 let ids = Set(change.notificationIDs)
                 serverRows = serverRows.map { ids.contains($0.id) ? change.applying(to: $0) : $0 }
                 if [.read, .dismiss, .snooze].contains(change.action) {
@@ -271,7 +381,8 @@ final class ActivityCenterStore {
             return redacted
         }
         return LocalStore.save(Snapshot(rows: safeRows, pending: pending,
-                                        hasMore: hasMore || safeRows.count < serverRows.count),
+                                        hasMore: hasMore || safeRows.count < serverRows.count,
+                                        reminderPolicyVerified: true, openedReminders: openedReminders),
                                as: Self.cacheKey(viewer), generation: generation,
                                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

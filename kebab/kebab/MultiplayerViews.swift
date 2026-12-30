@@ -189,7 +189,7 @@ struct MultiplayerActivityView: View {
     let repository: MultiplayerRepository
     let activity: ActivityCenterStore
     var refreshRevision: Int = 0
-    let open: (UUID) async -> Bool
+    let open: (UUID, Date?) async -> Bool
     var onRead: () async -> Void = {}
     var openInvitation: (PendingInvitation) -> Void = { _ in }
     @State private var savedInvitation: PendingInvitation?
@@ -200,7 +200,8 @@ struct MultiplayerActivityView: View {
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
     @State private var requestError: String?
-    @State private var refreshID = UUID()
+    @State private var inboxRefreshTask: Task<Void, Never>?
+    @State private var refreshedRevision: Int?
     @State private var requestsFailed = false
     @State private var scope = ActivityGroup.Scope.inbox
     @State private var expanded: Set<ActivityGroup.ID> = []
@@ -217,9 +218,10 @@ struct MultiplayerActivityView: View {
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             if !activity.lastDismissal.isEmpty { dismissalUndo }
+            if groups.isEmpty { inboxStatus }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    inboxStatus
+                    if !groups.isEmpty { inboxStatus }
                     if scope == .inbox { requests }
                     historyControls
                     activityGroups
@@ -227,6 +229,9 @@ struct MultiplayerActivityView: View {
                 .scrollTargetLayout()
             }
             .scrollPosition(id: $scrollAnchor, anchor: .top)
+            .onChange(of: groups.map(\.id)) { _, current in
+                if let scrollAnchor, !current.contains(scrollAnchor) { self.scrollAnchor = nil }
+            }
             .refreshable { await refresh() }
         }
         .ignoresSafeArea(edges: .top)
@@ -234,7 +239,11 @@ struct MultiplayerActivityView: View {
         .foregroundStyle(Style.Color.primaryText)
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
-        .task(id: refreshRevision) { await refresh() }
+        .task(id: refreshRevision) {
+            let followingSignal = refreshedRevision != nil && refreshedRevision != refreshRevision
+            refreshedRevision = refreshRevision
+            await refresh(followingSignal: followingSignal)
+        }
         .navigationDestination(isPresented: $showsDecision) {
             if let decision { decisionDestination(decision) }
         }
@@ -249,7 +258,7 @@ struct MultiplayerActivityView: View {
                                      metadata: Style.Timestamp.absolute(for: request.created_at))
                 }
                 Text("Requested access to a private reference").font(Style.Typography.body())
-                Button("Open private entry") { Task { _ = await open(request.target_entry_id) } }
+                Button("Open private entry") { Task { _ = await open(request.target_entry_id, nil) } }
                 HStack {
                     Button("Decline") { Task { await resolve(request, approve: false) } }
                         .buttonStyle(.bordered)
@@ -269,7 +278,7 @@ struct MultiplayerActivityView: View {
                                      metadata: Style.Timestamp.absolute(for: request.created_at))
                 }
                 Text("Requested access to a shared link").font(Style.Typography.body())
-                Button("Open entry") { Task { _ = await open(request.entry_id) } }
+                Button("Open entry") { Task { _ = await open(request.entry_id, nil) } }
                 HStack {
                     Button("Decline") { Task { await decide(request, approve: false) } }
                         .buttonStyle(.bordered)
@@ -338,7 +347,7 @@ struct MultiplayerActivityView: View {
             }
             .id(group.id)
         }
-        if activity.hasMore && activity.hasLoaded {
+        if activity.canLoadEarlier {
             Button("Load earlier activity") { Task { await activity.refresh(loadMore: true) } }
                 .frame(minHeight: 44)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
@@ -348,17 +357,27 @@ struct MultiplayerActivityView: View {
     private func activityLabel(_ row: MultiplayerActivity, title: String, unread: Bool,
                                indented: Bool = false, disclosure: Bool? = nil,
                                additionalActors: String? = nil) -> some View {
-        HStack(alignment: .top, spacing: Style.Spacing.x2) {
+        HStack(alignment: .center, spacing: Style.Spacing.x2) {
             Circle().fill(unread ? Style.Color.linkAccent : .clear)
                 .frame(width: 7, height: 7)
-                .padding(.top, 7)
                 .accessibilityHidden(true)
             ProfileRail(person: row.actor ?? .init(name: "Kebab"),
                         symbol: row.kind == "reminder_due" ? "clock-01" : nil) {
                 VStack(alignment: .leading, spacing: Style.Spacing.base) {
                     IdentityMetadata(person: row.actor ?? .init(name: row.kind == "reminder_due" ? "Reminder" : "Kebab"),
                                      metadata: Style.Timestamp.absolute(for: row.created_at))
-                    if row.kind != "reminder_due" {
+                    if row.kind == "reminder_due" {
+                        let payload = ReminderNotificationContent.Payload(note: row.reminder_note, preview: row.root_label)
+                        Text(payload.primary)
+                            .font(Style.Typography.body())
+                            .lineLimit(4)
+                        if let preview = payload.secondary {
+                            Text(preview)
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                                .lineLimit(2)
+                        }
+                    } else {
                         HStack(spacing: Style.Spacing.x2) {
                             Text(title).font(Style.Typography.body())
                             if let disclosure {
@@ -374,17 +393,11 @@ struct MultiplayerActivityView: View {
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
                     }
-                    if let label = row.root_label {
+                    if row.kind != "reminder_due", let label = row.root_label {
                         Text(label)
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
                             .lineLimit(2)
-                    }
-                    if let note = row.reminder_note, !note.isEmpty {
-                        Text(note)
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.secondary)
-                            .lineLimit(3)
                     }
                     if scope == .snoozed, let until = row.snoozed_until {
                         Text("Until \(Style.Timestamp.absolute(for: until))")
@@ -491,7 +504,7 @@ struct MultiplayerActivityView: View {
         isOpeningEntry = true
         defer { isOpeningEntry = false }
         if let id = row.entry_id {
-            guard await open(id) else { return }
+            guard await open(id, row.kind == "reminder_due" ? row.created_at : nil) else { return }
         } else {
             guard row.kind.hasPrefix("access_") else {
                 requestError = "That update is no longer available."
@@ -509,22 +522,30 @@ struct MultiplayerActivityView: View {
     }
 
     private var inboxStatus: some View {
-        let isEmpty = groups.isEmpty && !activity.hasMore && accessRequests.isEmpty &&
+        let isEmpty = groups.isEmpty && !activity.canLoadEarlier && accessRequests.isEmpty &&
             linkRequests.isEmpty && savedInvitation == nil
-        let showsStatus = requestError != nil || activity.actionError != nil ||
-            activity.stale || requestsFailed || !activity.hasLoaded || isEmpty || !activity.pending.isEmpty
+        let failed = activity.state == .failed || requestsFailed
+        let showsStatus = requestError != nil || activity.actionError != nil || failed ||
+            activity.state == .initialLoading || activity.state == .refreshing || isEmpty || !activity.pending.isEmpty
         return VStack(alignment: .leading, spacing: Style.Spacing.base) {
             if let error = requestError ?? activity.actionError { Text(error) }
-            if activity.stale || requestsFailed {
-                Text(activity.hasLoaded ? "Showing last synced activity" : "Couldn’t load activity")
+            if failed {
+                Text(activity.rows.isEmpty ? "Couldn’t load activity" : "Showing last synced activity")
                 Button("Retry") { Task { await refresh() } }
                     .frame(minHeight: 44)
                     .foregroundStyle(Style.Color.linkAccent)
                     .accessibilityLabel("Retry loading activity")
-            } else if !activity.hasLoaded {
-                ProgressView("Loading activity…")
-            } else if isEmpty {
-                Text("No activity yet")
+            } else {
+                switch activity.state {
+                case .initialLoading:
+                    ProgressView("Loading activity…")
+                case .refreshing:
+                    ProgressView(groups.isEmpty ? "Loading activity…" : "Refreshing activity…")
+                case .confirmedEmpty, .loaded:
+                    if isEmpty { Text(scope == .inbox ? "No activity yet" : "No activity in this view") }
+                case .failed:
+                    EmptyView()
+                }
             }
             if !activity.pending.isEmpty {
                 Text("Activity changes will sync when connected.")
@@ -532,6 +553,7 @@ struct MultiplayerActivityView: View {
         }
         .font(Style.Typography.meta())
         .foregroundStyle(Style.Color.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Style.Layout.entryContentPadding)
         .padding(.vertical, showsStatus ? Style.Layout.entryContentPadding : 0)
     }
@@ -553,26 +575,32 @@ struct MultiplayerActivityView: View {
         .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
-    private func refresh() async {
-        guard let viewer = repository.supabase.auth.currentSession?.user.id else { return }
-        let request = UUID()
-        refreshID = request
-        func isCurrent() -> Bool {
-            !Task.isCancelled && refreshID == request &&
-                repository.supabase.auth.currentSession?.user.id == viewer
+    private func refresh(followingSignal: Bool = false) async {
+        async let page: Void = activity.refresh(followingSignal: followingSignal)
+        if let inboxRefreshTask {
+            await inboxRefreshTask.value
+        } else {
+            let task = Task { await refreshRequests() }
+            inboxRefreshTask = task
+            await task.value
+            inboxRefreshTask = nil
         }
+        await page
+        await saveActivityChanges()
+    }
+
+    private func refreshRequests() async {
+        guard let viewer = repository.supabase.auth.currentSession?.user.id else { return }
         async let incoming = try? repository.incomingAccessRequests()
         async let incomingLinks = try? repository.incomingLinkRequests()
         let local = InvitationVault.pending
         savedInvitation = local?.acceptingUser == nil || local?.acceptingUser == viewer ? local : nil
-        await activity.refresh()
         let requests = await incoming
         let links = await incomingLinks
-        guard isCurrent() else { return }
+        guard repository.supabase.auth.currentSession?.user.id == viewer else { return }
         requestsFailed = requests == nil || links == nil
         if let requests { accessRequests = requests }
         if let links { linkRequests = links }
-        await saveActivityChanges()
     }
 
     private func decide(_ request: SharedEntryLinkRequest, approve: Bool) async {

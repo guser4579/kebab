@@ -18,6 +18,8 @@ import { runActivityAuthorizationGate } from "./multiplayer_activity_authorizati
 import { runActivityCenterContract } from "./multiplayer_activity_center_test.mjs";
 import { runReactionsActivity127, runReactionsNative127 } from "./reactions_activity_127_test.mjs";
 
+import { runReminderActivity128 } from "./reminder_activity_128_test.mjs";
+
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
 const fixtureTag = randomUUID();
@@ -750,6 +752,8 @@ try {
   } else if (process.argv.includes("--reactions-127-native")) {
     stage = "native live reaction delivery";
     await runReactionsNative127({ request, signIn, observeShare, origin, publishable: keys.publishable });
+  } else if (process.argv.includes("--activity-polish-128")) {
+    await runReminderActivity128({ request, signIn, onStage: value => { stage = value; } });
   } else if (process.argv.includes("--reactions-127")) {
     await runReactionsActivity127({ request, signIn, observeShare: checkRealtime ? observeShare : undefined, onStage: value => { stage = value; } });
   } else if (process.argv.includes("--activity-center")) {

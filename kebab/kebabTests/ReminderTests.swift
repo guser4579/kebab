@@ -553,7 +553,7 @@ struct ReminderTests {
         #expect(reminder.mode == .scheduled)
         #expect(harness.store.reminder(for: entry.id)?.fireAt == fireAt)
         #expect(harness.scheduler.scheduled[entry.id]?.fireAt == fireAt)
-        #expect(harness.scheduler.scheduled[entry.id]?.title == "You wanted this back")
+        #expect(harness.scheduler.scheduled[entry.id]?.title == "Reminder")
         #expect(harness.repository.rows[entry.id]?.fireAt == fireAt)
         #expect(harness.store.lifecycle(for: entry.id) == .scheduled)
     }
@@ -912,7 +912,7 @@ struct ReminderTests {
             ReminderNotificationRequest(
                 entryId: orphanId,
                 fireAt: harness.clock.now.addingTimeInterval(86_400),
-                title: "You wanted this back",
+                title: "Reminder",
                 body: "ghost"
             )
         )
@@ -1086,7 +1086,7 @@ struct ReminderTests {
 
     @Test
     func theNotificationTitleIsTheSameForEveryReminderIncludingRandom() {
-        #expect(ReminderNotificationContent.title == "You wanted this back")
+        #expect(ReminderNotificationContent.title == "Reminder")
     }
 
     @Test
@@ -1179,5 +1179,40 @@ struct ReminderTests {
         // the entries themselves are untouched.
         #expect(entries.map(\.id) == orderBefore)
         #expect(harness.store.lifecycle(for: entries[1].id) == .firedUnread)
+    }
+}
+
+@Suite
+struct ReminderActivityPayloadTests {
+    @Test func noteWinsAndTheEntrySuppliesContext() {
+        let payload = ReminderNotificationContent.Payload(note: "  Check this question.  ", preview: "An on-device draft")
+        #expect(payload.primary == "Check this question.")
+        #expect(payload.secondary == "An on-device draft")
+        #expect(payload.systemBody == payload.primary)
+        let noNote = ReminderNotificationContent.Payload(note: "  ", preview: "An on-device draft")
+        #expect(noNote.primary == "An on-device draft")
+        #expect(noNote.systemBody == noNote.primary)
+        #expect(noNote.secondary == nil)
+    }
+
+    @Test func reminderOccurrenceSurvivesWholeSecondSnapshotEncoding() throws {
+        let created = Date(timeIntervalSinceReferenceDate: 800_000_000.123)
+        let fire = Date(timeIntervalSinceReferenceDate: 810_000_000.456)
+        let reminder = EntryReminder(entryId: UUID(), userId: UUID(), fireAt: fire, mode: .scheduled,
+                                     note: nil, createdAt: created)
+        let occurrence = ReminderOccurrence(reminder)
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        encoder.dateEncodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .iso8601
+        let recovered = try decoder.decode(ReminderOccurrence.self, from: encoder.encode(occurrence))
+        #expect(recovered == occurrence)
+        #expect(recovered.createdAt == created)
+        #expect(recovered.fireAt == fire)
+
+        let persistence = LocalStoreReminderPersistence()
+        let key = "test-reminder-exact-\(UUID().uuidString)"
+        persistence.save(ReminderMirror(reminders: [reminder]), key: key)
+        #expect(persistence.load(key: key)?.reminders.first == reminder)
     }
 }

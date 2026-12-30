@@ -66,6 +66,7 @@ struct MainAppView: View {
     @State private var multiplayerActivityRefreshRevision = 0
     @State private var multiplayerTarget: Entry?
     @State private var activityTarget: Entry?
+    @State private var activityOpenedReminder = false
     @State private var hasUnreadActivity = false
     @Binding private var sharedLink: SharedEntryLink?
     @Binding private var onboarding: PendingInvitation?
@@ -377,19 +378,33 @@ struct MainAppView: View {
         }
     }
 
-    /// Notification tap → the entry's normal detail screen. Resolved from
-    /// warm scopes or the on-device corpus first (instant, offline-safe);
-    /// only a genuine miss goes to the server.
+    /// Personal entries remain available offline. Reauthorize shared
+    /// destinations and independently queue the exact notification receipt.
     private func handleReminderDeepLink(_ entryId: UUID) {
+        let occurrence = reminderStore.deepLinkOccurrence
         reminderStore.deepLinkEntryId = nil
+        if let occurrence {
+            activityStore.markReminderOpened(occurrence)
+            Task {
+                await activityStore.sync()
+                await refreshActivityBell()
+            }
+        }
         if let local = scopeCoordinator.entry(id: entryId) ?? searchCorpusStore.entry(id: entryId),
-           !local.isPending {
-            presentReminderDeepLink(local)
+           !local.isPending, !local.isTombstone,
+           local.share_context_id == nil, local.user_id == authViewModel.currentUserId {
+            presentReminderDeepLink(local, occurrence: occurrence)
             return
         }
         Task {
-            if let fetched = await feedViewModel.fetchEntry(id: entryId) {
-                presentReminderDeepLink(fetched)
+            let fetched: Entry?
+            if occurrence != nil, feedViewModel.multiplayer != nil {
+                fetched = try? await feedViewModel.authorizedEntry(id: entryId)
+            } else {
+                fetched = await feedViewModel.fetchEntry(id: entryId)
+            }
+            if let fetched, !fetched.isTombstone {
+                presentReminderDeepLink(fetched, occurrence: occurrence)
             } else {
                 // Deleted, or unreachable while offline: never leave a
                 // notification tap pointing at a broken screen.
@@ -398,7 +413,11 @@ struct MainAppView: View {
         }
     }
 
-    private func presentReminderDeepLink(_ entry: Entry) {
+    private func presentReminderDeepLink(_ entry: Entry, occurrence: ReminderOccurrence?) {
+        if let occurrence, let schedule = reminderStore.reminder(for: entry.id),
+           ReminderOccurrence(schedule) == occurrence {
+            reminderStore.markOpened(entryId: entry.id)
+        }
         reminderDeepLinkEntry = entry
         isReminderDeepLinkActive = true
     }
@@ -464,11 +483,15 @@ struct MainAppView: View {
         return true
     }
 
-    private func openActivityEntry(_ id: UUID) async -> Bool {
+    private func openActivityEntry(_ id: UUID, reminderFireAt: Date?) async -> Bool {
         guard activityPath.last == .center,
               let entry = await authorizedActivityEntry(id),
               activityPath.last == .center else { return false }
-        pushActivityEntry(entry)
+        if let reminderFireAt, let schedule = reminderStore.reminder(for: id),
+           abs(schedule.fireAt.timeIntervalSince(reminderFireAt)) < 0.001 {
+            reminderStore.markOpened(entryId: id)
+        }
+        pushActivityEntry(entry, openedReminder: reminderFireAt != nil)
         return true
     }
 
@@ -496,9 +519,10 @@ struct MainAppView: View {
         }
     }
 
-    private func pushActivityEntry(_ entry: Entry) {
+    private func pushActivityEntry(_ entry: Entry, openedReminder: Bool = false) {
         guard activityPath.last == .center else { return }
         activityTarget = entry
+        activityOpenedReminder = openedReminder
         activityPath.append(.entry(entry.id))
     }
 
@@ -542,6 +566,7 @@ struct MainAppView: View {
         case .entry(let id):
             if let entry = activityTarget, entry.id == id {
                 multiplayerDetail(entry)
+                    .environment(\.activityOwnsReminderAcknowledgement, activityOpenedReminder)
                     .environment(\.onActivitySourceRevoked) { rootID in
                         Task { await reconcileInvitationAccess(rootID) }
                     }
@@ -1204,7 +1229,7 @@ struct MainAppView: View {
             .animation(.easeOut(duration: 0.25), value: reminderStore.foregroundDelivery)
             // Notification tap lands in the entry's normal detail screen —
             // no special reminder screen exists.
-            .onChange(of: reminderStore.deepLinkEntryId) { _, id in
+            .onChange(of: reminderStore.deepLinkEntryId, initial: true) { _, id in
                 if let id { handleReminderDeepLink(id) }
             }
             .onAppear { isFeedOnScreen = true }
@@ -1212,6 +1237,7 @@ struct MainAppView: View {
             .navigationDestination(isPresented: $isReminderDeepLinkActive) {
                 if let entry = reminderDeepLinkEntry {
                     EntryDetailView(entry: entry, feedViewModel: feedViewModel)
+                        .environment(\.activityOwnsReminderAcknowledgement, true)
                 }
             }
             .navigationDestination(isPresented: $isSearchActive) {

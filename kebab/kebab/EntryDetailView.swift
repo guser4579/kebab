@@ -7,7 +7,12 @@ import Combine
 import SwiftUI
 import Supabase
 
+extension EnvironmentValues {
+    @Entry var activityOwnsReminderAcknowledgement = false
+}
+
 struct EntryDetailView: View {
+    @Environment(\.activityOwnsReminderAcknowledgement) private var activityOwnsReminderAcknowledgement
     @Environment(\.onActivitySourceRevoked) private var onActivitySourceRevoked
 
     let entry: Entry
@@ -394,7 +399,9 @@ struct EntryDetailView: View {
             // and while we're here, a reminder that fires for THIS entry
             // shouldn't interrupt with a banner.
             reminderStore.currentlyViewedEntryId = displayedRootEntry.id
-            reminderStore.markOpened(entryId: displayedRootEntry.id)
+            if !activityOwnsReminderAcknowledgement {
+                reminderStore.markOpened(entryId: displayedRootEntry.id)
+            }
         }
         .onDisappear {
             if reminderStore.currentlyViewedEntryId == displayedRootEntry.id {

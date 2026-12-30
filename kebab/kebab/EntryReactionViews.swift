@@ -68,7 +68,11 @@ struct AddEntryReactionButton: View {
 }
 
 struct EntryReactionChips: View {
+    static let groupSpacing = Style.Spacing.base
+    static let chipPadding = Style.Spacing.base
+
     let entry: Entry
+    var emptyGap: CGFloat = 0
     @Environment(\.entryReactions) private var store
     @Environment(\.partialSheets) private var sheets
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -83,10 +87,11 @@ struct EntryReactionChips: View {
                             .transition(reduceMotion ? .identity : .opacity)
                     }
                 }
+                .padding(.vertical, Self.groupSpacing)
                 .transition(reduceMotion ? .identity : .opacity)
             } else {
                 // Keep the subscription mounted even before the first chip.
-                Color.clear.frame(height: 0).accessibilityHidden(true)
+                Color.clear.frame(height: emptyGap).accessibilityHidden(true)
             }
         }
         .onAppear { updateWatch() }
@@ -116,8 +121,7 @@ struct EntryReactionChips: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: reaction.count)
         }
         .foregroundStyle(reaction.selected ? Style.Color.linkAccent : Style.Color.secondary)
-        .padding(.horizontal, Style.Spacing.x2)
-        .padding(.vertical, Style.Spacing.base)
+        .padding(Self.chipPadding)
         .background(
             reaction.selected ? Style.Color.linkAccent.opacity(0.1) : Style.Color.elevatedSurface,
             in: Capsule()

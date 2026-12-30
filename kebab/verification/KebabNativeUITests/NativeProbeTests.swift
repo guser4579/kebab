@@ -1085,6 +1085,132 @@ final class NativeProbeTests: XCTestCase {
         try scenario()
     }
 
+    // Run this evidence scenario only on Build 127. Build 128 has the paired
+    // expectation below using the same loopback traffic and delays.
+    func testActivity128BaselineStarvation() throws {
+        guard ProcessInfo.processInfo.environment["KEBAB_TEST_SIGNED_BASELINE"] == "127" else {
+            throw XCTSkip("Requires the separate Build 127 baseline installation")
+        }
+        try verifyActivity128ConcurrentRefresh(expectsStarvation: true)
+    }
+
+    func testActivity128ConcurrentRefreshStillRendersRows() throws {
+        try verifyActivity128ConcurrentRefresh(expectsStarvation: false)
+    }
+
+    private func verifyActivity128ConcurrentRefresh(expectsStarvation: Bool) throws {
+        try launch(as: "avery", gateway: 55579, fixture: "activity-128", appearance: "light")
+        try setVisual103("inbox/slow", port: 55579)
+        defer { try? setVisual103("inbox/normal", port: 55579) }
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+        let item = app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch
+        let initial = app.staticTexts["Loading activity…"]
+        XCTAssertTrue(initial.waitForExistence(timeout: 5))
+        let start = Date()
+        app.scrollViews.firstMatch.swipeDown()
+        for _ in 0..<4 {
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            Thread.sleep(forTimeInterval: 3)
+        }
+        XCTAssertGreaterThan(Date().timeIntervalSince(start), 17)
+        if expectsStarvation {
+            XCTAssertFalse(item.exists)
+            XCTAssertTrue(initial.exists)
+            capture("128-before-foreground-starvation")
+        } else {
+            XCTAssertTrue(item.waitForExistence(timeout: 8))
+            capture("128-after-concurrent-refresh-rows")
+        }
+        try setVisual103("inbox/normal", port: 55579)
+        XCTAssertTrue(item.waitForExistence(timeout: 25))
+    }
+
+    func testActivity128ReminderLayoutAndRetry() throws {
+        try launch(as: "avery", gateway: 55579, fixture: "activity-128", appearance: "light")
+        try setVisual103("inbox/malformed", port: 55579)
+        defer { try? setVisual103("inbox/normal", port: 55579) }
+        tap(app.buttons["notifications-bell"])
+        let retry = app.buttons["Retry loading activity"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 12))
+        capture("128-decode-failure-retry")
+        try setVisual103("inbox/normal", port: 55579)
+        tap(retry)
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        let note = rows.matching(NSPredicate(format: "label CONTAINS %@", "Review the photos")).firstMatch
+        let noNote = rows.matching(NSPredicate(format: "label CONTAINS %@", "128 candidate · no note")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        XCTAssertTrue(noNote.exists)
+        XCTAssertTrue(note.label.contains("128 candidate · with note"))
+        XCTAssertTrue(note.label.range(of: "Review the photos")!.lowerBound <
+                      note.label.range(of: "128 candidate · with note")!.lowerBound)
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "HISTORICAL NOTE")).firstMatch.exists)
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "FUTURE NOTE")).firstMatch.exists)
+        capture("128-light-reminder-note-and-preview")
+        tap(note)
+        XCTAssertTrue(app.staticTexts["128 candidate · with note"].waitForExistence(timeout: 12))
+        tap(app.buttons["Back"])
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertEqual(note.value as? String, "Read")
+        try setVisual103("network/down", port: 55579)
+        defer { try? setVisual103("network/up", port: 55579) }
+        app.terminate()
+        app.launch()
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(retry.waitForExistence(timeout: 15))
+        XCTAssertGreaterThan(rows.count, 0)
+        capture("128-offline-relaunch-stale-rows")
+    }
+
+    func testActivity128DarkReminders() throws {
+        try launch(as: "avery", gateway: 55579, fixture: "activity-128", appearance: "dark")
+        tap(app.buttons["notifications-bell"])
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        let note = rows.matching(NSPredicate(format: "label CONTAINS %@", "Review the photos")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 8))
+        capture("128-dark-reminder-note-accessibility")
+    }
+
+    func testActivity128EntryAndCommentReactionSpacing() throws {
+        try launch(as: "avery", gateway: 55579, fixture: "activity-128", appearance: "light")
+        let entry = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "128 media and reactions")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 12))
+        let add = app.buttons.matching(identifier: "add-entry-reaction")
+        XCTAssertTrue(add.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(add.firstMatch.label, "Add reaction")
+        capture("128-feed-entry-attachment-and-reactions")
+        tap(entry)
+
+        let comment = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "128 multiline comment")).firstMatch
+        XCTAssertTrue(comment.waitForExistence(timeout: 10))
+        scrollToBody(comment)
+        let chips = app.descendants(matching: .any).matching(identifier: "entry-reaction-chip")
+        let chip = chips.matching(NSPredicate(format: "label == %@", "light bulb")).firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(chip.frame.width, 44)
+        capture("128-light-multiline-comment-and-reactions")
+        tap(chip)
+        XCTAssertTrue(chip.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(comment.exists)
+        let commentAdd = try XCTUnwrap(add.allElementsBoundByIndex.filter { $0.frame.midY > comment.frame.midY }.first)
+        tap(commentAdd)
+        let option = app.buttons.matching(identifier: "reaction-emoji-option")
+            .matching(NSPredicate(format: "label == %@", "light bulb")).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 8))
+        tap(option)
+        XCTAssertTrue(chip.waitForExistence(timeout: 8))
+    }
+
+    func testActivity128EmptyInbox() throws {
+        try launch(as: "blake", gateway: 55579, fixture: "activity-128", appearance: "dark")
+        tap(app.buttons["notifications-bell"])
+        XCTAssertTrue(app.staticTexts["No activity yet"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch.exists)
+        capture("128-dark-confirmed-empty")
+    }
+
     func testReactions127PickerReminderAndOfflineRecovery() throws {
         try verifyReactions127Author(appearance: "light")
     }
