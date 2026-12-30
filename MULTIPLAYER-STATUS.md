@@ -9,6 +9,51 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 123
+
+Build 123 is the composer and Activity Center alignment pass from
+`d121af359997063b6c98ec6dbf944091789d6a4a`. The signed source is
+`7efa18aa605229aa9548db681ed38d7605e9836a` on `codex/polish-123`.
+
+- The shared compact composer moves the Inter Medium placeholder down and
+  the TextKit Inter Regular line up by a Dynamic Type-scaled half point at
+  the default size. The top and bottom text insets still have the same
+  combined height. The compact capsule and controls keep their measured
+  height and bottom anchors through wrapping, keyboard movement, and
+  attachment previews. The full-screen editor keeps its own insets.
+- Activity Center uses the Entry and Comment `DetailHeaderBar` and the same
+  top safe-area treatment. The previous Activity title center was 84 pt
+  from the top of the display and the detail title center was 72 pt.
+  Build 123 measured 72 pt for both. The chevron hit frame was
+  `(16, 50, 24, 44)` in both screens. The sampled chevron and divider
+  pixels matched Entry and Comment. Scroll position and Back were exercised
+  across repeated pushes and interactive swipe-back.
+- Reviewed iPhone 17 light and iPhone SE dark screenshots for empty,
+  focused, one-line, wrapped, keyboard-visible, photo and full-screen
+  editor states. The sampled text centers were within half a point of the
+  capsule center. The Activity screenshots use the rendered Entry and
+  Comment screens as the reference and include Accessibility Large.
+  [Composer comparison](</Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Visual/Review/Composer optical alignment.png>) ·
+  [Header comparison in light mode](</Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Visual/Review/Header comparison light.png>) ·
+  [Header comparison in dark mode and Accessibility Large](</Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Visual/Review/Header comparison dark.png>) ·
+  [Pixel measurements](</Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Visual/Composer pixel measurements.txt>) ·
+  [Full screenshots](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Visual/Review).
+- Debug passed 312 tests and Release passed 311 tests across 26 suites each.
+  Nine targeted native runs passed, including photo picker and editor
+  handoff, Reduce Motion, Accessibility Large, Activity restoration and
+  the full-height feed with Show Less.
+  [Debug](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Debug.xcresult) ·
+  [Release](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Release.xcresult) ·
+  [iPhone 17](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Verified-Composer-17.xcresult) ·
+  [iPhone SE](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Verified-Composer-SE.xcresult) ·
+  [Show Less regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Feed-Regression.xcresult) ·
+  [Activity navigation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Activity-Navigation-Regression.xcresult).
+- [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Kebab-1.0-123.xcarchive) ·
+  [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/ipa-verification.json) ·
+  [IPA SHA-256](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/ipa-sha256.txt).
+- Apple accepted the signed upload on December 29, 2026 at 8:21:04 p.m. ET.
+  [Upload receipt](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/upload.log).
+
 ## Client 122
 
 Build 122 corrects the Show Less presentation from Build 121. The expanded
