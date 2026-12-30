@@ -49,8 +49,7 @@ Build 123 is the composer and Activity Center alignment pass from
   [Show Less regression](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Feed-Regression.xcresult) ·
   [Activity navigation](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Activity-Navigation-Regression.xcresult).
 - The legacy contextual-sheet probe timed out waiting for Edit entry at
-  the same step on the Build 122 baseline and Build 123. The scoped
-  verification kept that legacy result separate.
+  the same step on the Build 122 baseline and Build 123.
   [Build 122 result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Sheet-Build-122-Baseline.xcresult) ·
   [Build 123 result](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Sheet-Owned-Entry.xcresult).
 - [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-TestFlight-123-Evidence.JpjngX/Kebab-1.0-123.xcarchive) ·
