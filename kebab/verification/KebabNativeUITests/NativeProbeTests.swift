@@ -1237,11 +1237,13 @@ final class NativeProbeTests: XCTestCase {
         let rootChips = chips.allElementsBoundByIndex.prefix(10)
         XCTAssertGreaterThan(Set(rootChips.map { Int($0.frame.midY) }).count, 1)
         XCTAssertTrue(rootChips.allSatisfy { $0.frame.width >= 44 && $0.frame.height >= 44 })
-        if !chips.firstMatch.isHittable { scrollToBody(chips.firstMatch, scrollWhileOffscreen: true) }
+        let adds = app.buttons.matching(identifier: "add-entry-reaction")
+        let entryAction = adds.matching(NSPredicate(format: "label == %@", "Add reaction to entry")).firstMatch
+        scrollToBody(entryAction, scrollWhileOffscreen: true)
         capture("129-\(evidence ?? appearance)-wrapped-entry-attachment")
         scrollToBody(comment, scrollWhileOffscreen: true)
-        let adds = app.buttons.matching(identifier: "add-entry-reaction")
-        XCTAssertTrue(adds.matching(NSPredicate(format: "label == %@", "Add reaction to comment")).firstMatch.exists)
+        let commentAction = adds.matching(NSPredicate(format: "label == %@", "Add reaction to comment")).firstMatch
+        scrollToBody(commentAction, scrollWhileOffscreen: true)
         capture("129-\(evidence ?? appearance)-multiline-comment")
         tap(app.buttons["Back"])
 
