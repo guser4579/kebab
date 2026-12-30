@@ -170,3 +170,18 @@ These notes record the initial rollout gates. Later Build entries and the
   hit geometry and route assertions. Maintain signed source, simulator
   evidence, owner-reported device checks and group availability as distinct
   release evidence. Workflow-only work uses the existing signed source.
+
+## Build 134 audit corrections
+
+- The jump counter counts genuine new eligible roots arriving above the
+  viewer's current anchor. Refreshing or reconciling access, edits,
+  removals, reactions and movement of an existing root produce no new-entry
+  count. Returning to the live edge still settles chronological moves.
+- An optimistic removal clears every projection of that root in its
+  feed scope. A later failed delete cannot restore a snapshot after an
+  intervening access loss. Authorized tombstones preserve their existing role.
+- Database timestamps honor explicit offsets. Feed ordering compares actual
+  instants and preserves verbatim server cursors for pagination.
+- Compact visuals retain effective targets of at least 44 × 44 points by
+  treating their layout slot and hit region separately. Current activity
+  read and notification rules continue to supply existing feedback.

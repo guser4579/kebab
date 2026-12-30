@@ -39,6 +39,10 @@ the findings, risk, and test requirements.
 
 ## Decisions requiring human approval
 
+This table records the open decisions at the start of Build 133. The
+[Build 134 audit brief and decision record](BUG-AUDIT.md) settle the
+new-entry counter, minimum hit area and current Markdown/export scope.
+
 | Later decision | Reason |
 | --- | --- |
 | Scroll-to-top count semantics | Decide whether a moved existing root belongs alongside newly created entries, when the count resets, and whether it is scope-specific before repairing the intermittent counter. |

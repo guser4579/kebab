@@ -5,6 +5,9 @@ The Build 133 archive was signed from `1fa899471d70bdacca6c23e07c23a70dad7ec900`
 Sean reports completed physical-device verification for Build 133. Distribution is a
 separate fact. The recorded TestFlight release is Build 132.
 
+This audit records the Build 133 baseline. The [Build 134 audit](BUG-AUDIT.md)
+updates the counter, hit-area and export contracts.
+
 ## Sources and reconciliation
 
 | Source | Result |

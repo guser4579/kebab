@@ -57,6 +57,10 @@ verification commit.
 
 ## Decisions for Sean
 
+This list records the decisions open during Build 133 foundation work.
+The [Build 134 audit](BUG-AUDIT.md) records the subsequently settled counter,
+minimum effective touch area, and export scope.
+
 - Meaning, scope and reset behavior of the new-entry counter, including whether
   activity on an existing root should count.
 - Which compact Back and floating hit footprints should widen and how that
