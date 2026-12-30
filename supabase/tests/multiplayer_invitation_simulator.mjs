@@ -7,13 +7,15 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { call, login, createEntry } from "./multiplayer_live_test.mjs";
 import { buildShareEmailHandler } from "../functions/multiplayer-share-email/handler.mjs";
 
-const port = 55566;
+const collectionNavigation = process.argv.includes("--collection-navigation");
+const port = collectionNavigation ? 55567 : 55566;
+const fixtureName = collectionNavigation ? "collection-126" : "invitation-114";
 const backend = "http://127.0.0.1:55540";
 const mail = "http://127.0.0.1:55543";
 const suffix = randomUUID();
 const [author, recipient] = await Promise.all([
-  login(`avery-invitation-114-${suffix}@kebab.example`),
-  login(`blake-invitation-114-${suffix}@kebab.example`)
+  login(`avery-${fixtureName}-${suffix}@kebab.example`),
+  login(`blake-${fixtureName}-${suffix}@kebab.example`)
 ]);
 
 async function create(name, title) {
@@ -66,6 +68,40 @@ if (extendedActivity) {
       }
     });
   }
+}
+const navigationCollections = [];
+if (collectionNavigation) {
+  const seedCollection = (name, parent, entry) => {
+    const id = randomUUID();
+    const parentID = parent?.id ?? null;
+    execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
+      "-U", "postgres", "-d", "postgres", "-v", `owner=${author.id}`, "-v", `id=${id}`,
+      "-v", `name=${name}`, "-v", `parent=${parentID ?? ""}`, "-v", `entry=${entry ?? ""}`], {
+      input: `insert into public.collections(id, name, parent_id, created_by)
+        values (:'id'::uuid, :'name', nullif(:'parent', '')::uuid, :'owner'::uuid);
+        insert into public.collection_members(collection_id, user_id) values (:'id'::uuid, :'owner'::uuid);
+        insert into public.collection_entries(collection_id, entry_id)
+          select :'id'::uuid, nullif(:'entry', '')::uuid where :'entry' <> '';`,
+      stdio: ["pipe", "ignore", "pipe"]
+    });
+    const collection = { id, name, parent_id: parentID, item_count: entry ? 1 : 0, updated_at: new Date().toISOString() };
+    navigationCollections.push(collection);
+    return collection;
+  };
+  const longParentEntry = await createEntry(call, author, "126 parent destination");
+  const longChildEntry = await createEntry(call, author, "126 long child destination");
+  const childEntry = await createEntry(call, author, "126 child destination");
+  const family = seedCollection("Family", null);
+  seedCollection("Calvin", family);
+  seedCollection("Jay", family, childEntry);
+  seedCollection("Vacation Planning for the Whole Family", family);
+  seedCollection("Inbox", null);
+  for (const name of ["Letters", "Maps", "Notes", "Places", "Recipes", "Reading", "Sites", "Tools", "Trips"]) {
+    seedCollection(name, null);
+  }
+  const longParent = seedCollection("Work Design and Technology Archive", null, longParentEntry);
+  seedCollection("AI", longParent);
+  seedCollection("Artificial Intelligence Planning Archive", longParent, longChildEntry);
 }
 const client118 = process.argv.includes("--client-118");
 if (client118) {
@@ -193,13 +229,14 @@ const server = createServer(async (req, res) => {
         return res.end(JSON.stringify({ code: "PT409", message: "Fixture revision conflict" }));
       }
     }
-    if (extendedActivity && pathname === "/rest/v1/rpc/get_my_collections" && req.headers.authorization) {
+    if ((extendedActivity || collectionNavigation) && pathname === "/rest/v1/rpc/get_my_collections" && req.headers.authorization) {
       // The local schema's stub lacks the two computed production fields.
       const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
-      const rows = viewer.id === author.id ? [{
+      const sheetFixture = extendedActivity ? [{
         id: collectionFixtureID, name: "Sheet fixture", parent_id: null,
         item_count: client122 ? 1 : 0, updated_at: new Date().toISOString()
       }] : [];
+      const rows = viewer.id === author.id ? [...sheetFixture, ...navigationCollections] : [];
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify(rows));
     }

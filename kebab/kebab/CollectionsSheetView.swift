@@ -155,3 +155,53 @@ struct CollectionsSheetView: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+/// A destination picker, using the same sheet slot and surface as the
+/// collection actions. It only changes which feed is visible.
+struct SubcollectionSelectorView: View {
+    let parent: Collection
+    let children: [Collection]
+    let selection: CollectionFilter?
+    let onSelect: (Collection) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        EntryPartialSheet(onDismiss: onDismiss) {
+            VStack(spacing: 0) {
+                row(parent, title: "All of \(parent.name)", isSelected: selection == .all(parentId: parent.id))
+                ForEach(children) { child in
+                    row(child, title: child.name, isSelected: selection == .single(id: child.id))
+                }
+            }
+            .padding(.top, 12)
+            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+        }
+    }
+
+    private func row(_ collection: Collection, title: String, isSelected: Bool) -> some View {
+        Button {
+            onSelect(collection)
+        } label: {
+            HStack(spacing: Style.Spacing.x3) {
+                Text(title)
+                    .font(Style.Typography.body())
+                    .foregroundStyle(Style.Color.primaryText)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Style.Color.primaryText)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.vertical, Style.Spacing.x3)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}

@@ -20,31 +20,33 @@ struct FeedStoreOrderingTests {
 
     private static let user = UUID()
 
-    @Test("Expanded feed rows stay expanded when they leave and return to the viewport")
-    func expandedRowVisibility() {
-        var expansion = FeedExpansionState()
-        let entry = UUID()
+    @Test("Show Less uses the maximum visible height with hysteresis at either edge", arguments: [400.0, 1200.0])
+    func expandedRowVisibility(height: CGFloat) {
         let viewport = CGRect(x: 0, y: 0, width: 375, height: 500)
-        func visibility(at y: CGFloat) -> FeedExpansionState.Visibility {
-            FeedExpansionState.Visibility(row: CGRect(x: 0, y: y, width: 375, height: 1200), viewport: viewport)
-        }
+        let maximumVisibleHeight = min(height, viewport.height)
+        for leavingAtTop in [true, false] {
+            var expansion = FeedExpansionState()
+            let entry = UUID()
+            func update(overlap: CGFloat) {
+                let y = leavingAtTop ? overlap - height : viewport.height - overlap
+                let row = CGRect(x: 0, y: y, width: 375, height: height)
+                expansion.updateVisibility(of: entry, to: .init(row: row, viewport: viewport))
+            }
 
-        expansion.expand(entry)
-        #expect(expansion.entryToCollapse == entry)
-        expansion.updateVisibility(of: entry, to: visibility(at: -1199))
-        #expect(expansion.entryToCollapse == entry)
-        expansion.updateVisibility(of: entry, to: visibility(at: -1200))
-        #expect(expansion.entryToCollapse == nil)
-        expansion.updateVisibility(of: entry, to: visibility(at: -1199))
-        #expect(expansion.entryToCollapse == nil)
-        #expect(expansion.expandedIDs == [entry])
-        expansion.updateVisibility(of: entry, to: visibility(at: -1188))
-        #expect(expansion.entryToCollapse == entry)
-        expansion.updateVisibility(of: entry, to: visibility(at: 500))
-        expansion.updateVisibility(of: entry, to: visibility(at: 496))
-        #expect(expansion.entryToCollapse == nil)
-        expansion.updateVisibility(of: entry, to: visibility(at: 480))
-        #expect(expansion.entryToCollapse == entry)
+            expansion.expand(entry)
+            #expect(expansion.entryToCollapse == entry)
+            update(overlap: maximumVisibleHeight * 0.27)
+            #expect(expansion.entryToCollapse == entry)
+            update(overlap: maximumVisibleHeight * 0.25)
+            #expect(expansion.entryToCollapse == nil)
+            update(overlap: 0)
+            #expect(expansion.entryToCollapse == nil)
+            update(overlap: maximumVisibleHeight * 0.27)
+            #expect(expansion.entryToCollapse == nil)
+            #expect(expansion.expandedIDs == [entry])
+            update(overlap: maximumVisibleHeight * 0.31)
+            #expect(expansion.entryToCollapse == entry)
+        }
     }
 
     @Test("The pill targets the most recently expanded visible entry")

@@ -38,6 +38,7 @@ struct EntryRowView: View {
     /// renders quietly in the bottom-right metadata area. Collection scopes
     /// already carry that context and pass false.
     var showsCollectionProvenance: Bool = false
+    var onCollectionTapped: (() -> Void)?
     var opensFromSearch = false
 
     // Feed-only long-body collapsing (~8 rendered lines). Expansion is
@@ -171,16 +172,33 @@ struct EntryRowView: View {
                     .allowsHitTesting(!entry.isPending)
 
                 if showsCollectionProvenance, let provenance = entry.collection_name {
-                    Text(provenance.collectionDisplayName)
-                        .font(Style.Typography.meta())
-                        .foregroundStyle(Style.Color.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .trailing)
-                        .padding(.top, 8)
-                        .allowsHitTesting(false)
+                    collectionProvenance(provenance)
                 }
             }
         }
+    }
+
+    private func collectionProvenance(_ name: String) -> some View {
+        let label = Text(name.collectionDisplayName)
+            .font(Style.Typography.meta())
+            .foregroundStyle(Style.Color.secondary)
+            .lineLimit(1)
+            .frame(minHeight: 24)
+        return Group {
+            if let onCollectionTapped {
+                Button(action: onCollectionTapped) {
+                    label.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(name)
+                .accessibilityHint("Opens this collection")
+                .accessibilityIdentifier("entry-collection")
+            } else {
+                label.allowsHitTesting(false)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.top, 8)
     }
 
     private var bottomSeparator: some View {

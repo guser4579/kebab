@@ -1085,11 +1085,161 @@ final class NativeProbeTests: XCTestCase {
         try scenario()
     }
 
+    func testCollection126NavigationLight() throws {
+        try verifyCollectionNavigation(appearance: "light")
+    }
+
+    func testCollection126NavigationDark() throws {
+        try verifyCollectionNavigation(appearance: "dark")
+    }
+
+    func testCollection126NavigationDarkReduceMotion() throws {
+        try withReduceMotion { try verifyCollectionNavigation(appearance: "dark") }
+    }
+
+    private func verifyCollectionNavigation(appearance: String) throws {
+        try launch(as: "avery", gateway: 55567, fixture: "collection-126", appearance: appearance)
+        let tabs = app.scrollViews["collection-navigation"]
+        let family = tabs.buttons["Family"]
+        let inbox = tabs.buttons["Inbox"]
+        let all = tabs.buttons["All"]
+        let grabber = app.descendants(matching: .any)["sheet-grabber"].firstMatch
+
+        XCTAssertTrue(family.waitForExistence(timeout: 12))
+        tap(family)
+        XCTAssertTrue(family.isSelected)
+        XCTAssertFalse(grabber.exists)
+        XCTAssertFalse(tabs.buttons["Jay"].exists)
+        capture("126-selected-parent-\(appearance)")
+
+        let editor = app.textViews["composer-editor"].firstMatch
+        tap(editor)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        tap(family)
+        let parent = app.buttons["All of Family"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 8))
+        XCTAssertTrue(parent.isSelected)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        capture("126-selector-parent-\(appearance)")
+        tap(app.buttons["Jay"])
+        let breadcrumb = tabs.buttons["Family, Jay"]
+        XCTAssertTrue(breadcrumb.waitForExistence(timeout: 8))
+        XCTAssertTrue(breadcrumb.isSelected)
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["126 child destination"].waitForExistence(timeout: 8))
+        capture("126-selected-child-\(appearance)")
+
+        tap(breadcrumb)
+        XCTAssertTrue(app.buttons["Jay"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Jay"].isSelected)
+        capture("126-selector-child-\(appearance)")
+        let longFamilyChild = "Vacation Planning for the Whole Family"
+        tap(app.buttons[longFamilyChild])
+        let familyLongBreadcrumb = tabs.buttons["Family, \(longFamilyChild)"]
+        XCTAssertTrue(familyLongBreadcrumb.waitForExistence(timeout: 8))
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 8))
+        capture("126-short-parent-long-child-\(appearance)")
+        tap(familyLongBreadcrumb)
+        XCTAssertTrue(parent.waitForExistence(timeout: 6))
+        tap(parent)
+        XCTAssertTrue(family.waitForExistence(timeout: 6))
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 8))
+        tap(inbox)
+        XCTAssertTrue(inbox.isSelected)
+        tap(inbox)
+        XCTAssertFalse(grabber.exists)
+        capture("126-parent-without-children-\(appearance)")
+        tap(all)
+
+        let childBody = app.staticTexts["126 child destination"]
+        XCTAssertTrue(childBody.waitForExistence(timeout: 8))
+        tap(childBody)
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        tap(back)
+        let childMetadata = app.buttons.matching(identifier: "entry-collection")
+            .matching(NSPredicate(format: "label == %@", "Jay")).firstMatch
+        let feed = app.scrollViews["feed-viewport"].firstMatch
+        for _ in 0..<6 where !childMetadata.exists { feed.swipeUp() }
+        scrollToBody(childMetadata)
+        tap(childMetadata)
+        XCTAssertTrue(breadcrumb.waitForExistence(timeout: 8))
+        XCTAssertTrue(breadcrumb.isSelected)
+        XCTAssertFalse(back.isHittable)
+        XCTAssertTrue(childBody.waitForExistence(timeout: 8))
+        tap(all)
+
+        let longChild = "Artificial Intelligence Planning Archive"
+        let longParent = "Work Design and Technology Archive"
+        let longMetadata = app.buttons.matching(identifier: "entry-collection")
+            .matching(NSPredicate(format: "label == %@", longChild)).firstMatch
+        scrollToBody(longMetadata)
+        tap(longMetadata)
+        let longBreadcrumb = tabs.buttons["\(longParent), \(longChild)"]
+        XCTAssertTrue(longBreadcrumb.waitForExistence(timeout: 8))
+        XCTAssertTrue(longBreadcrumb.isSelected)
+        XCTAssertTrue(longBreadcrumb.isHittable)
+        XCTAssertGreaterThanOrEqual(longBreadcrumb.frame.minX, tabs.frame.minX - 1)
+        XCTAssertLessThanOrEqual(longBreadcrumb.frame.maxX, tabs.frame.maxX + 1)
+        XCTAssertTrue(app.staticTexts["126 long child destination"].waitForExistence(timeout: 8))
+        capture("126-both-long-\(appearance)")
+
+        tap(longBreadcrumb)
+        let shortChild = app.buttons["AI"]
+        XCTAssertTrue(shortChild.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons[longChild].isSelected)
+        capture("126-long-selector-\(appearance)")
+        tap(shortChild)
+        let longParentShortChild = tabs.buttons["\(longParent), AI"]
+        XCTAssertTrue(longParentShortChild.waitForExistence(timeout: 8))
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 6))
+        capture("126-long-parent-short-child-\(appearance)")
+
+        tap(longParentShortChild)
+        XCTAssertTrue(grabber.waitForExistence(timeout: 8))
+        let outside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        outside.tap()
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(longParentShortChild.isSelected)
+
+        for _ in 0..<8 {
+            let frame = all.frame
+            if !frame.isEmpty && tabs.frame.contains(frame) { break }
+            tabs.swipeRight()
+        }
+        XCTAssertTrue(tabs.frame.contains(all.frame))
+        tap(all)
+        XCTAssertTrue(all.isSelected)
+        let parentMetadata = app.buttons.matching(identifier: "entry-collection")
+            .matching(NSPredicate(format: "label == %@", longParent)).firstMatch
+        scrollToBody(parentMetadata)
+        tap(parentMetadata)
+        let parentTab = tabs.buttons[longParent]
+        XCTAssertTrue(parentTab.waitForExistence(timeout: 8))
+        XCTAssertTrue(parentTab.isSelected)
+        XCTAssertFalse(back.isHittable)
+        tap(parentTab)
+        XCTAssertTrue(grabber.waitForExistence(timeout: 8))
+        let handle = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 220)))
+        XCTAssertTrue(grabber.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(parentTab.isSelected)
+    }
+
+    func testCollection126OrdinaryShowLess() throws {
+        try verifyFeedViewport(appearance: "light", lineCount: 13, gateway: 55567, fixture: "collection-126")
+    }
+
+    func testCollection126LongShowLess() throws {
+        try verifyFeedViewport(appearance: "dark", lineCount: 42, gateway: 55567, fixture: "collection-126")
+    }
+
     private func verifyFeedViewport(appearance: String, verifyInactivity: Bool = false,
-                                    returnViaQuickTop: Bool = false) throws {
-        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
+                                    returnViaQuickTop: Bool = false, lineCount: Int = 26,
+                                    gateway: Int = 55566, fixture: String = "invitation-114") throws {
+        try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: appearance)
         let title = "A long feed entry " + UUID().uuidString.prefix(6)
-        let text = ([String(title)] + (1...26).map { "Line \($0) keeps moving through the feed." })
+        let text = ([String(title)] + (1...lineCount).map { "Line \($0) keeps moving through the feed." })
             .joined(separator: "\n")
         let editor = app.textViews["composer-editor"].firstMatch
         clearComposerFixtureIfNeeded(editor)
@@ -1152,12 +1302,15 @@ final class NativeProbeTests: XCTestCase {
         // Begin alongside the glass at composer height. The pan must reach
         // the feed in this strip and leave the pill up while the row is visible.
         let bodyTop = body.frame.minY
-        drag(-172, from: composer.frame.midY)
+        drag(lineCount < 20 ? -130 : -172, from: composer.frame.midY)
         XCTAssertLessThan(body.frame.minY, bodyTop - 80)
         XCTAssertTrue(pill.exists)
         capture("122-scrolling-with-pill-\(appearance)")
-        for _ in 0..<14 where pill.exists { drag(-200, from: composer.frame.midY - 65) }
+        for _ in 0..<28 where pill.exists { drag(-64, from: composer.frame.midY - 65) }
         XCTAssertFalse(pill.exists)
+        if gateway == 55567 {
+            XCTAssertGreaterThan(body.frame.maxY, viewport.frame.minY, "The pill fades before the expanded entry fully leaves")
+        }
         XCTAssertEqual(viewport.frame, expandedViewport)
         drag(-144, from: composer.frame.midY)
         capture("122-scrolling-without-pill-\(appearance)")

@@ -247,6 +247,32 @@ struct MainAppView: View {
         return collectionsViewModel.collections.first { $0.id == id }?.name
     }
 
+    private func selectCollection(_ collection: Collection) {
+        if collection.parentId != nil {
+            scopeCoordinator.activate(.sub(collection.id))
+            feedViewModel.activeCollectionFilter = .single(id: collection.id)
+        } else {
+            scopeCoordinator.activate(.parent(collection.id))
+            feedViewModel.activeCollectionFilter = .all(parentId: collection.id)
+            scopeCoordinator.prefetch(collectionsViewModel.subCollections(for: collection.id).map { .sub($0.id) })
+        }
+    }
+
+    private func showSubcollectionSelector(parent: Collection, children: [Collection]) {
+        partialSheets.present { sheet in
+            SubcollectionSelectorView(
+                parent: parent,
+                children: children,
+                selection: feedViewModel.activeCollectionFilter,
+                onSelect: { destination in
+                    sheet.dismiss()
+                    selectCollection(destination)
+                },
+                onDismiss: { sheet.dismiss() }
+            )
+        }
+    }
+
     private func showCollectionsSheet(_ context: CollectionsSheetContext) {
         partialSheets.present { sheet in
             CollectionsSheetView(
@@ -703,30 +729,8 @@ struct MainAppView: View {
                             scopeCoordinator.activate(.all)
                             feedViewModel.activeCollectionFilter = nil
                         },
-                        onSelectParent: { parent in
-                            scopeCoordinator.activate(.parent(parent.id))
-                            // A parent becoming active makes its subs likely
-                            // next stops: warm their newest pages.
-                            scopeCoordinator.prefetch(
-                                collectionsViewModel.subCollections(for: parent.id).map { .sub($0.id) }
-                            )
-                            // Tabs don't toggle: re-tapping the selected parent
-                            // stays put (already its aggregate view).
-                            feedViewModel.activeCollectionFilter = .all(parentId: parent.id)
-                        },
-                        onSelectSub: { sub in
-                            // Chips are optional refinements that toggle:
-                            // re-tapping the active one returns to the parent
-                            // aggregate (no explicit "All" control).
-                            if feedViewModel.activeCollectionFilter == .single(id: sub.id),
-                               let parentId = sub.parentId {
-                                scopeCoordinator.activate(.parent(parentId))
-                                feedViewModel.activeCollectionFilter = .all(parentId: parentId)
-                            } else {
-                                scopeCoordinator.activate(.sub(sub.id))
-                                feedViewModel.activeCollectionFilter = .single(id: sub.id)
-                            }
-                        },
+                        onSelectParent: selectCollection,
+                        onShowSubcollections: showSubcollectionSelector,
                         onPlusTapped: {
                             // Drop the keyboard first so the sheet (or the
                             // full-screen flow) never presents underneath it.
@@ -771,12 +775,16 @@ struct MainAppView: View {
                                 feedViewModel: feedViewModel,
                                 containerHeight: geometry.size.height,
                                 bottomClearance: feedEndClearance(in: scope, bottomSafeArea: geometry.safeAreaInsets.bottom),
+                                visibilityBottomInset: geometry.safeAreaInsets.bottom + composerHeight,
                                 tracksExpandedVisibility: scope == activeScope && isFeedOnScreen,
                                 settlingEntryId: settlingEntryId,
                                 expandedEntries: feedExpansions[scope]?.expandedIDs ?? [],
                                 onExpand: { feedExpansions[scope, default: FeedExpansionState()].expand($0) },
                                 onExpandedVisibility: { id, visibility in
-                                    feedExpansions[scope]?.updateVisibility(of: id, to: visibility)
+                                    guard let current = feedExpansions[scope] else { return }
+                                    var updated = current
+                                    updated.updateVisibility(of: id, to: visibility)
+                                    if updated != current { feedExpansions[scope] = updated }
                                 },
                                 onMoreTapped: { entry in
                                     activeEntryMenuEntry = entry
@@ -806,6 +814,11 @@ struct MainAppView: View {
                                 },
                                 onReminderTapped: { entry in
                                     openReminderSheet(for: entry, start: .editCurrent)
+                                },
+                                collectionDestination: { id in
+                                    guard let collection = collectionsViewModel.collections.first(where: { $0.id == id })
+                                    else { return nil }
+                                    return { selectCollection(collection) }
                                 },
                                 reminderStore: reminderStore
                             )

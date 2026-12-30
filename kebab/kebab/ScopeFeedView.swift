@@ -1,17 +1,21 @@
 import SwiftUI
 
-struct FeedExpansionState {
+struct FeedExpansionState: Equatable {
     nonisolated enum Visibility: Equatable, Sendable {
         case outside
         case atEdge
         case visible
 
         init(row: CGRect, viewport: CGRect) {
+            let maximumVisibleHeight = min(row.height, viewport.height)
             let overlap = row.intersection(viewport)
-            // A row already on screen stays eligible until it fully leaves.
-            // Require 12 points on return to filter out bounce and rounding.
-            if overlap.isEmpty { self = .outside }
-            else if overlap.height < 12 { self = .atEdge }
+            guard maximumVisibleHeight > 0, !overlap.isEmpty else {
+                self = .outside
+                return
+            }
+            let fraction = overlap.height / maximumVisibleHeight
+            if fraction <= 0.25 { self = .outside }
+            else if fraction < 0.3 { self = .atEdge }
             else { self = .visible }
         }
     }
@@ -57,6 +61,7 @@ struct ScopeFeedView: View {
     @ObservedObject var feedViewModel: FeedViewModel
     let containerHeight: CGFloat
     let bottomClearance: CGFloat
+    let visibilityBottomInset: CGFloat
     let tracksExpandedVisibility: Bool
     let settlingEntryId: UUID?
     let expandedEntries: [UUID]
@@ -66,6 +71,7 @@ struct ScopeFeedView: View {
     let onResurfaceTapped: (Entry) -> Void
     let onPendingWarningTapped: (Entry) -> Void
     let onReminderTapped: (Entry) -> Void
+    let collectionDestination: (UUID) -> (() -> Void)?
 
     /// Reminder metadata for the rows. Observed so a reminder set, removed,
     /// or fired anywhere re-renders the affected row — and nothing else.
@@ -143,7 +149,9 @@ struct ScopeFeedView: View {
                         onReminderTapped: { onReminderTapped(entry) },
                         // Only All shows an entry's collection home —
                         // collection scopes already are that context.
-                        showsCollectionProvenance: store.scope == .all
+                        showsCollectionProvenance: store.scope == .all,
+                        onCollectionTapped: store.scope == .all
+                            ? entry.collection_id.flatMap(collectionDestination) : nil
                     )
                     .overlay {
                         if isExpanded && tracksExpandedVisibility {
@@ -153,7 +161,11 @@ struct ScopeFeedView: View {
                                 .onGeometryChange(for: FeedExpansionState.Visibility.self) { geometry in
                                     let space = NamedCoordinateSpace.scrollView(axis: .vertical)
                                     let row = geometry.frame(in: space)
-                                    let viewport = CGRect(origin: .zero, size: geometry.bounds(of: space)?.size ?? .zero)
+                                    let size = geometry.bounds(of: space)?.size ?? .zero
+                                    // Exclude the floating composer's area only from
+                                    // the visibility calculation, not from the viewport.
+                                    let viewport = CGRect(x: 0, y: 0, width: size.width,
+                                                          height: max(0, size.height - visibilityBottomInset))
                                     return FeedExpansionState.Visibility(row: row, viewport: viewport)
                                 } action: { onExpandedVisibility(entry.id, $0) }
                                 .onDisappear { onExpandedVisibility(entry.id, .outside) }
