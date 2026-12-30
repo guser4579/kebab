@@ -2315,7 +2315,12 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertLessThan(body.frame.minY, bodyTop - 80)
         XCTAssertTrue(pill.exists)
         capture("122-scrolling-with-pill-\(appearance)")
-        for _ in 0..<28 where pill.exists { drag(-64, from: composer.frame.midY - 65) }
+        for _ in 0..<28 where pill.exists {
+            // Accessibility sizes can wrap each fixture line several times.
+            // Cover the body quickly, then sample the visibility boundary in short steps.
+            let farFromBoundary = body.frame.maxY - viewport.frame.minY > viewport.frame.height
+            drag(farFromBoundary ? -220 : -64, from: composer.frame.midY - 65)
+        }
         XCTAssertFalse(pill.exists)
         if gateway == 55567 {
             XCTAssertGreaterThan(body.frame.maxY, viewport.frame.minY, "The pill fades before the expanded entry fully leaves")

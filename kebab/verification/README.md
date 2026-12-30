@@ -41,6 +41,7 @@ data out of simulator output.
 | Coverage | Native case and fixture |
 | --- | --- |
 | Exact Activity targeting, read, feed order and swipe | Run `testSharedActivity131ChronologyAndExactRead` first to create replies, then run `testSharedActivity131ActivitySwipeRestoresExactRow` in a separate invocation on the same fixture and simulator. Start `shared_feed_activity_130_simulator.mjs --follow-up` (55583). XCTest may schedule selected tests by name. |
+| Genuine new-root count while off the live edge | Run `testNewEntryCounter134ExcludesSharedMovesAndDeletedArrivals` with a fresh `shared_feed_activity_130_simulator.mjs --new-entry-counter` fixture (55585). It verifies an existing shared move, a genuine remote arrival, a removed arrival and the restored live edge. |
 | Offline reply recovery and Send to AI | `testSharedActivity131OwnOfflineReplyPromotesOnceAfterRelaunch`, `testSharedActivity131MarkdownShareAndOffline`. Same follow-up fixture. |
 | Dark Accessibility Large Activity | `testActivityPreviews132DarkAccessibility`. Set the simulator's content size to Accessibility Large and use `shared_feed_activity_130_simulator.mjs --reply-previews` (55584). Call `/__test/first` and then `/__test/second` on port 55584 to seed the preview pair before the test. |
 | Keyboard, contextual sheet, Reduce Motion and composer | `testClient115UnifiedContextualSheets` and `testClient123CompactComposerReduceMotion`. Start `multiplayer_invitation_simulator.mjs --extended-activity` (55566). |
