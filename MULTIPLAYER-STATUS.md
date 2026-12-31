@@ -9,6 +9,37 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 136 rollout
+
+Version **1.0 (136)** signed from
+`b9739319473a6aeeff886cec5d61c7700244d976` on
+`codex/activity-accessibility-136`.
+
+- Creating, copying, regenerating and revoking links leaves feed position
+  and unread activity unchanged. Actual joins can move the existing
+  entry and generate an unread receipt for eligible existing participants.
+  The joiner receives no self notification.
+- The unread reply dot holds for **2,700 ms**. Exact reply acknowledgement
+  still requires **450 ms** of exposure. Shared control sizing and
+  flexible text rows keep the default layout and center larger text.
+- Supabase project `bjhyaqjimicxtgulvnrl` recorded
+  `20270101030000_shared_activity_136.sql` as
+  `kebab_share_link_activity_136_d074094ce632`, version
+  `20261231004352`. Live joins, keyset ordering, revocation and Realtime
+  isolation passed. All **seven** synthetic accounts were cleaned up.
+- Debug passed **358** tests and Release passed **357**, each across
+  **34** suites. All **nine** native scenarios passed. The rendered
+  review included iPhone 17, iPhone 17 Pro Max and iPhone SE with
+  larger type, keyboard, light and dark appearances and Reduce Motion.
+  Spoken VoiceOver and physical iPhone push delivery remain unverified.
+- Apple accepted the push-enabled archive at **7:51:50 p.m. ET** on
+  December 30, 2026. App Store Connect showed Build 136 processing.
+  [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/upload.log).
+
+[Verification, screenshots and recordings](ACTIVITY-ACCESSIBILITY-136-VERIFICATION.md) ·
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/Kebab-1.0-136.xcarchive) ·
+[IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/ipa-verification.json).
+
 ## Client 135 rollout
 
 Version **1.0 (135)** signed from

@@ -11,6 +11,12 @@ layout hierarchy. [Apple Dynamic Type guidance](https://developer.apple.com/desi
 · [Build 135 verification](NOTIFICATION-DELIVERY-135-VERIFICATION.md)
 · [Build 134 native baseline](BUG-AUDIT-VERIFICATION.md).
 
+The repository engineering guide supplies the component design standards and
+domain contracts for this pass. A separately maintained Product Vault Index
+or Design Standards document was unavailable in the accessible local sources.
+[Design standards and domain contracts](KEBAB-ENGINEERING-GUIDE.md)
+· [Decision Ledger](MULTIPLAYER-DECISION-LEDGER.md).
+
 ## Changes
 
 - The All-feed cursor and the overline now use separate timestamps. Creation
@@ -40,4 +46,68 @@ layout hierarchy. [Apple Dynamic Type guidance](https://developer.apple.com/desi
 
 ## Verification and release
 
-Results will be recorded after the native and hosted runs.
+The signed application source is `b9739319473a6aeeff886cec5d61c7700244d976`
+on `codex/activity-accessibility-136`. Debug passed **358** tests and
+Release passed **357**, each across **34** suites. The native fixture
+requires a fresh sign-in code from each request. After the fixture retry,
+all **nine** native scenarios passed against Build 136.
+[Debug results](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Debug-final.xcresult)
+· [Release results](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Release-final.xcresult)
+· [Seven targeted Activity and timing tests](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Dot-Timing.xcresult).
+
+### Native evidence
+
+Each manifest links the original screenshots and simulator recording. The
+visual review included feed and detail changes after the join, nested reply
+dots, keyboard and attachment transitions, centered control rails, expanded
+headers, grouped previews and sheet action layouts. The default compact
+composer measured 48 points in the native run. It measured 50 at XL and
+51 at XXL. XCTest checked 44 × 44 point control targets. The compact editor
+scrolls its text once it reaches its height limit with the keyboard up,
+and keeps the bottom control row visible.
+
+| Scenario | Simulator and settings | Native manifest |
+| --- | --- | --- |
+| Link creation and confirmed join | iPhone 17 Pro Max · default, light | [Before, after and unread join](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Link-Activity/evidence.json) |
+| Default compact and expanded composer | iPhone 17 · default, light | [Default controls](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Composer-Default-Final/evidence.json) |
+| Composer at the first size above default | iPhone SE · XL, light | [XL controls](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Composer-XL-Final/evidence.json) |
+| Composer at the second size above default | iPhone 17 · XXL, dark | [XXL controls](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Composer-XXL/evidence.json) |
+| Compact and expanded composer, keyboard and photo transitions | iPhone SE · Accessibility Large, dark | [Accessibility Large recording](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Composer-Accessibility/Interaction.mp4) · [Manifest](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Composer-Accessibility/evidence.json) |
+| Grouped Activity previews and Back | iPhone SE · Accessibility Large, dark | [Activity Center](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Dark-Accessibility/evidence.json) |
+| Exact nested targets, independent receipts and cross-surface synchronization | iPhone 17 Pro Max · default, light | [Nested replies](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Exact-Replies/evidence.json) |
+| Entry Actions, Reminder, Share and collection sheets | iPhone 17 Pro Max · XXL, light | [Contextual sheets](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Sheets-XXL/evidence.json) |
+| Reaction chips, picker and attribution | iPhone 17 Pro Max · XXL, dark, Reduce Motion | [Reactions](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Native-Reactions-Reduce/evidence.json) |
+
+### Hosted verification
+
+Applied `20270101030000_shared_activity_136.sql` to Supabase project
+`bjhyaqjimicxtgulvnrl`. Its hosted ledger entry is
+`kebab_share_link_activity_136_d074094ce632`, version `20261231004352`.
+The additive migration retains the existing feed cursor and old RPC
+fields, adds the meaningful activity projection, and leaves historical
+rows intact. The 135 notification dispatch configuration was untouched.
+[Migration](supabase/migrations/20270101030000_shared_activity_136.sql)
+· [Hosted ledger and checksums](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/migration-hosted.json).
+
+Local contracts passed for unopened links, regenerated and revoked links,
+retry-safe joins, feed keyset stability and three independent reply receipts.
+Hosted tests verified the authorized and denied feed, roster and receipt
+cases. Recipient/outsider Realtime observations were **3/0** for both join
+scenarios and **1/0** in the separate authorization scenario. Previously
+delivered activity and content signals were unavailable after revocation.
+Both hosted runs verified removal of all **seven** synthetic accounts.
+[Link contract](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/local-link-final.log)
+· [Feed and receipts contract](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/local-shared-regression.log)
+· [Hosted join results](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/hosted-136.log)
+· [Hosted authorization results](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/hosted-authorization.log).
+
+### Signed candidate
+
+Apple Distribution signing and strict local verification passed for
+`com.sean.kebab`, **1.0 (136)**. The archive contains the production APNs
+entitlement with Activity push enabled. The test-only branch changes do
+not affect the signed application. Spoken VoiceOver traversal and physical
+iPhone push delivery were outside the simulator verification. The native
+assertions exercised accessibility metadata and target geometry.
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/Kebab-1.0-136.xcarchive)
+· [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/ipa-verification.json).

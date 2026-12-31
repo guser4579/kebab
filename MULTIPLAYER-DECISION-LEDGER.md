@@ -208,3 +208,22 @@ These notes record the initial rollout gates. Later Build entries and the
   and background behavior. Visible remote payloads containing private copy,
   extra alert actions and changes to notification preferences remain outside
   this decision. [Notification discovery](NOTIFICATION-DISCOVERY.md)
+
+## Build 136 share links and larger text
+
+- Invitation creation may establish the owner’s share context. Creating,
+  copying, replacing or revoking a link adds no shared activity to the
+  feed or inbox and cannot send a push. Older internal audit events
+  remain available for their existing operational purpose.
+- A genuine join keeps the canonical membership event and one receipt per
+  eligible existing participant. The joiner receives no self receipt.
+  The server uses the time of a join or shared reply in its established
+  chronological ordering. Meaningful activity is separate from the feed
+  cursor, creation and manual resurfacing. An existing root can move
+  without incrementing the new-entry counter. Unread feed counts keep
+  their exact-reply scope, while the Activity bell includes eligible joins.
+- The unread reply dot holds for 2,700 ms from exposure. Exact read
+  acknowledgement still requires 450 ms of meaningful viewport exposure.
+  Larger text uses content-sized rows, shared centers and bounded glyph
+  sizing, with the existing default layout and design hierarchy.
+  [Implementation and verification](ACTIVITY-ACCESSIBILITY-136-VERIFICATION.md)

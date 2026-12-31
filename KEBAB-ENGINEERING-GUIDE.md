@@ -53,8 +53,8 @@ metadata, spoken assistive-technology checks and device evidence separately.
 | Contract owner | Invariant to preserve and verify |
 | --- | --- |
 | [EntryRepository](kebab/kebab/EntryRepository.swift), [EntryMutationQueue](kebab/kebab/EntryMutationQueue.swift), [CollectionRepository](kebab/kebab/CollectionRepository.swift) | Entries and replies retain stable canonical IDs. Authors edit/delete own content. Viewer hide leaves other accounts and direct authorized access intact. Shared tombstones preserve permitted descendants. Preserve revision checks, idempotent filing and scope membership. |
-| [FeedStore](kebab/kebab/FeedStore.swift), [ResurfaceStore](kebab/kebab/ResurfaceStore.swift), [DatabaseTimestamp](kebab/kebab/DatabaseTimestamp.swift) | One root per feed row. All uses the server keyset for creation, shared replies and explicit resurface. Preserve raw cursors and compare offset-aware instants. The counter tracks only genuine new eligible roots above the current anchor. Refresh, known or access-reconciled rows, replies, reactions and explicit moves are separate from new arrivals. Removal clears both a displayed root and its staged copy. |
-| [ActivityCenterStore](kebab/kebab/ActivityCenterStore.swift), [ActivityReplyPreview](kebab/kebab/ActivityReplyPreview.swift) | Viewer, root, reply and authorized receipt remain explicit. Cache projection redacts protected bodies. Match exact targets, preserve grouped context and Back origin, and keep 450 ms sustained read exposure separate from the 900 ms visible hold. Check self, other viewer, out-of-scope and revoked cases. |
+| [FeedStore](kebab/kebab/FeedStore.swift), [ResurfaceStore](kebab/kebab/ResurfaceStore.swift), [DatabaseTimestamp](kebab/kebab/DatabaseTimestamp.swift) | One root per feed row. All uses the server keyset for creation, confirmed membership joins, shared replies and explicit resurface. Keep the overline on its separate meaningful-activity timestamp. Creating or managing a link creates no Activity receipt. Preserve raw cursors and compare offset-aware instants. The counter tracks only genuine new eligible roots above the current anchor. Refresh, known or access-reconciled rows, replies, reactions and explicit moves are separate from new arrivals. Removal clears both a displayed root and its staged copy. |
+| [ActivityCenterStore](kebab/kebab/ActivityCenterStore.swift), [ActivityReplyPreview](kebab/kebab/ActivityReplyPreview.swift) | Viewer, root, reply and authorized receipt remain explicit. Cache projection redacts protected bodies. Match exact targets, preserve grouped context and Back origin, and keep 450 ms sustained read exposure separate from the 2,700 ms visible hold. Check self, other viewer, out-of-scope and revoked cases. |
 | [EntryReactions](kebab/kebab/EntryReactions.swift), [ReminderStore](kebab/kebab/ReminderStore.swift) | Desired-state reactions belong to an exact object, actor and emoji. Eligible new reaction activity goes only to the content author. Reminders use private occurrence identity and preserve due, cancelled, rescheduled and snoozed distinctions. Check idempotency, stale intents, access loss and new unread state. |
 | [MultiplayerRepository](kebab/kebab/MultiplayerRepository.swift), [MultiplayerRealtimeInvalidator](kebab/kebab/MultiplayerRealtimeInvalidator.swift), [migrations](supabase/migrations) | Active grants and server authorization govern reads/writes, roster and signed URLs. Existing-user direct sharing, reusable onboarding links and access revocation keep their approved semantics. Realtime signals are scoped invalidation. Verify authorized and denied cases, historical access loss and cache/pending-write eviction. |
 | [SearchCorpusStore](kebab/kebab/SearchCorpusStore.swift), [LocalStore](kebab/kebab/LocalStore.swift), [AttachmentStorage](kebab/kebab/AttachmentStorage.swift), [EntryMarkdownExport](kebab/kebab/EntryMarkdownExport.swift) | Respect account generation and scoped caches on relaunch and sign-out. Preserve private/shared boundaries for Search, attachment delivery, links and exports. Send to AI uses fresh authorized owner reads, safe Markdown and user-directed native Share/Copy. Import and new external AI processing require a separate decision. |
@@ -91,3 +91,15 @@ content in memory from authorized client reads. `ActivityTargetExposure`
 keeps the read threshold consistent for exact visible targets. Preview,
 system delivery and receipt acknowledgement each have their own lifecycle.
 [Notification discovery](NOTIFICATION-DISCOVERY.md)
+
+## Larger text and aligned controls
+
+Keep the default title rail and control footprints. Give larger text its
+measured line height, let the title or byline wrap when its width runs out,
+and center adjacent glyphs against the associated text group. The compact
+composer's plus, dictation and Send use the same minimum row height as its
+text view. The action row stays on the last line when the draft wraps.
+TextKit resolves the same content-size trait for styled and plain text.
+Bound icon growth within the appropriate grid and keep at least 44 × 44
+points for controls. Use flexible sheet rows within the existing material
+and dismissal behavior. [Build 136 audit](ACTIVITY-ACCESSIBILITY-136-VERIFICATION.md)
