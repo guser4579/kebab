@@ -52,3 +52,22 @@ release testing on a registered iPhone and confirm the embedded entitlement
 reads `aps-environment=production`. Use a Kebab-scoped production APNs key.
 Keep the TestFlight upload separate until the test phone receives and opens
 a fresh, authorized activity alert.
+
+## Build 137 badge synchronization
+
+Apply the 137 badge migration, deploy the existing notification-dispatch
+Edge function, then run [the badge schedule](stage_notification_badge_137.sql).
+It calls the authenticated `/badge` path once a minute only while there
+are opted-in recent installations. The 15-second alert job and its
+delivery group rules carry forward.
+
+The worker compares the live inbox total with each installation's last
+accepted signal. It sends a coalescible background wake on change and
+records APNs acceptance for the exact installation binding and scan.
+Transport failures wait for the next eligible scan. The app fetches the
+current count even if signals arrive out of order. iOS can delay or
+discard the wake. APNs acceptance alone establishes no device delivery.
+
+Pause the badge-only schedule by marking `kebab-notification-badge-137`
+inactive in Cron. The canonical receipts, existing notification
+dispatcher and on-device foreground reconciliation continue to operate.

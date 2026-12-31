@@ -162,10 +162,10 @@ async function simulateDevices(rpc, owner) {
     const updated = claim();
     assert.deepEqual(new Set(updated.map(row => row.device_id)), new Set(devices.slice(0, 2)));
     assert.deepEqual(updated.map(row => row.badge_count), [4, 4]);
+    updated.forEach(mark);
     initial.forEach(mark);
     assert.equal(sql(`select count(*) from kebab_private.notification_devices_135
-      where badge_binding_137 = :'binding'::uuid and badge_signaled_count_137 = 5;`, { binding }), "2");
-    updated.forEach(mark);
+      where badge_binding_137 = :'binding'::uuid and badge_signaled_count_137 = 4;`, { binding }), "2");
     for (const id of devices) await rpc(owner, "notification_unregister_device_135", { p_device: id });
     console.log("Two opted-in devices got the same decrement. Disabled badges and stale acknowledgements were excluded.");
   };

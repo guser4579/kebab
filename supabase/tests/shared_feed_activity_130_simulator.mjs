@@ -119,6 +119,13 @@ const server = createServer(async (req, res) => {
       } else if (links && pathname.endsWith("/join-link")) {
         await rpc(blake, "accept_invitation_114", { p_opaque_token: invitedLink, p_mutation_id: randomUUID() });
       } else if (previews && pathname.endsWith("/badge-baseline")) {
+        for (const [name, author] of [["second", casey], ["first", blake]]) {
+          const id = replyIDs.get(name);
+          if (id) {
+            await rpc(author, "delete_entry", { p_entry_id: id, p_expected_revision: 0, p_mutation_id: randomUUID() });
+            replyIDs.delete(name);
+          }
+        }
         const existing = await rpc(avery, "activity_page_127", {});
         const unread = existing.filter(row => !row.read_at).map(row => row.id);
         if (unread.length) await rpc(avery, "set_activity_state_127", {

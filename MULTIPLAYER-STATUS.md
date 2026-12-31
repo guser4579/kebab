@@ -9,6 +9,40 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 137 rollout
+
+Version **1.0 (137)** signed from `cae319cac6306ae2b530644fff7f7e0627a77e8d` on
+`codex/app-icon-badges-137`.
+
+- The native icon shows the authorized unread Activity Center event count
+  and clears at zero. Exact receipt viewing and per-user read semantics
+  control the count. Opening the app or Activity Center leaves unread
+  items intact.
+- The background wake is silent and bound to the current installation
+  login. The app fetches the count after a wake and reconciles on
+  foreground and reconnect. The local reminder carries no badge value.
+- Supabase recorded `20270101040000_app_icon_badge_137.sql` as
+  `kebab_app_icon_badge_137_785ae289a9ea`, version `20261231015840`.
+  The existing dispatcher is active at version **4**. Its separate
+  minute badge schedule passed its initial runs. Hosted badge,
+  authorization and Realtime isolation checks passed, with all **seven**
+  synthetic accounts cleaned up.
+- **361 Debug** and **360 Release** tests passed across **35** suites each.
+  Native iPhone 17 captures show the badge at **2**, **1** and absent
+  after the final exact read, with the unread total retained across an
+  offline relaunch. Disabling Badges in iOS removed the icon count
+  while leaving the reply unread. The iPhone SE reminder and offline
+  regression passed. Physical iPhone APNs delivery validation is pending.
+- Apple accepted the upload at **9:09:35 p.m. ET** on December 30, 2026.
+  Both `kebab-beta` and `kebab-beta-ext` showed **Testing** for
+  **1.0 (137)** by **9:13 p.m. ET**.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) · [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Group verification](/Users/seanforquer/Documents/Codex/Kebab-App-Icon-Badges-137-Evidence/Delivery/testflight-verification.json).
+
+[Badge audit and evidence](APP-ICON-BADGE-137-VERIFICATION.md) ·
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-App-Icon-Badges-137-Evidence/Delivery/Kebab-1.0-137.xcarchive) ·
+[IPA verification](/Users/seanforquer/Documents/Codex/Kebab-App-Icon-Badges-137-Evidence/Delivery/ipa-verification.json).
+
 ## Client 136 rollout
 
 Version **1.0 (136)** signed from

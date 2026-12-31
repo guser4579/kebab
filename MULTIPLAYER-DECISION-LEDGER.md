@@ -227,3 +227,20 @@ These notes record the initial rollout gates. Later Build entries and the
   Larger text uses content-sized rows, shared centers and bounded glyph
   sizing, with the existing default layout and design hierarchy.
   [Implementation and verification](ACTIVITY-ACCESSIBILITY-136-VERIFICATION.md)
+
+## Build 137 native icon badge
+
+- Count each eligible unread inbox event once, including pending access
+  items that already appear in Activity Center. Read, dismissed, snoozed,
+  withdrawn, self-authored and inaccessible events contribute zero. A
+  private reminder contributes after its existing durable occurrence
+  becomes due. Group headers and push deliveries add no events.
+- Apply the current count using iOS Badges permission. Opening the app
+  or Activity Center does not acknowledge events. Exact viewing and
+  existing receipt actions govern read state. Keep the last confirmed
+  count during interruptions within the same account. Clear on sign-out.
+- A background wake identifies a local login and asks the app to fetch
+  the current count. It supplies no count or preview to SpringBoard.
+  A queued wake for an earlier login cannot restore that account's
+  badge. Launch, foreground and reconnect recover from missed wakes.
+  [Badge implementation and verification](APP-ICON-BADGE-137-VERIFICATION.md).

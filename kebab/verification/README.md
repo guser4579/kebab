@@ -48,6 +48,7 @@ data out of simulator output.
 | Dark collection and subcollection navigation | `testCollection126NavigationDarkReduceMotion`. Start `multiplayer_invitation_simulator.mjs --collection-navigation` (55567). |
 | Explicit resurface and rapid history | `testClient102ChecklistResurfaceAndPagination`. Start `multiplayer_client_101_local.mjs --serve <synthetic-avatar.jpg>` with `KEBAB_VISUAL_PROXY_PORT=55554`, then run the same fixture with `--seed-visual --client-102`. |
 | Reactions and reminder presentation | `testReactions127AccessibilityLarge`. Set Accessibility Large and start `multiplayer_invitation_simulator.mjs --reactions-127` (55568). |
+| Native app icon badge | Use a fresh iPhone simulator with `shared_feed_activity_130_simulator.mjs --reply-previews` (55584). Run `testAppIconBadge137KeepsUnreadUntilExactActivityIsViewed` to grant notification permission and capture the Home Screen count through exact reads and offline relaunch. Run `testAppIconBadge137HonorsSystemBadgesSetting` on the same simulator and fixture to verify a system badge opt-out. Run the [physical delivery scenarios](../../APP-ICON-BADGE-137-VERIFICATION.md#physical-iphone-follow-up) separately. |
 
 Fixture scripts are under [supabase/tests](../../supabase/tests).
 For the existing native app overrides, the underlying local API/Mailpit are

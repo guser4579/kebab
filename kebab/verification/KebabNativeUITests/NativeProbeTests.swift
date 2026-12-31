@@ -1622,16 +1622,36 @@ final class NativeProbeTests: XCTestCase {
         let fixture = SharedActivityFixture.groupedPreviews
         try launchSharedActivity(as: "avery", fixture: fixture, appearance: "light")
         try sharedActivityFixture("badge-baseline", fixture: fixture)
-        let personal = app.staticTexts["130 Newer personal entry"]
-        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        try addBadgeIconToHomeScreenIfNeeded()
+        let title = "Badge permission fixture " + UUID().uuidString.prefix(6)
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        tap(draft)
+        draft.typeText(String(title))
+        tap(app.buttons["Send entry"].firstMatch)
+        let personal = app.staticTexts[String(title)]
+        scrollToBody(personal)
         tap(try XCTUnwrap(moreAction(above: personal)))
-        tap(app.buttons["Remind me"].firstMatch)
-        let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+        let remind = app.buttons["Remind me"].firstMatch
+        XCTAssertTrue(remind.waitForExistence(timeout: 8))
+        let settled = expectation(description: "Entry actions sheet settled")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { settled.fulfill() }
+        wait(for: [settled], timeout: 3)
+        tap(remind)
+        XCTAssertTrue(app.staticTexts["Remind me"].waitForExistence(timeout: 8))
+        let tomorrow = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
         XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
         tap(tomorrow)
+        let next = app.buttons["Next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        tap(next)
+        let set = app.buttons["Set reminder"]
+        XCTAssertTrue(set.waitForExistence(timeout: 8))
+        tap(set)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.buttons["Allow"].firstMatch
+        let allow = springboard.alerts.buttons["Allow"]
         if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(set.waitForNonExistence(timeout: 10))
         try sharedActivityFixture("first", fixture: fixture)
         try sharedActivityFixture("second", fixture: fixture)
         app.terminate()
@@ -1640,6 +1660,15 @@ final class NativeProbeTests: XCTestCase {
         let bell = app.buttons["notifications-bell"]
         XCTAssertTrue(bell.waitForExistence(timeout: 12))
         try assertHomeBadge(2, screenshot: "137-two-unread-home-screen")
+        app.activate()
+
+        try sharedActivityFixture("down", fixture: fixture)
+        defer { try? sharedActivityFixture("up", fixture: fixture) }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(bell.waitForExistence(timeout: 12))
+        try assertHomeBadge(2, screenshot: "137-offline-relaunch-keeps-badge")
+        try sharedActivityFixture("up", fixture: fixture)
         app.activate()
 
         let (_, blake, casey) = openExactPreviewGroup132()
@@ -1657,21 +1686,92 @@ final class NativeProbeTests: XCTestCase {
         try assertHomeBadge(0, screenshot: "137-cleared-home-screen")
     }
 
+    func testAppIconBadge137HonorsSystemBadgesSetting() throws {
+        let fixture = SharedActivityFixture.groupedPreviews
+        try launchSharedActivity(as: "avery", fixture: fixture, appearance: "light")
+        try sharedActivityFixture("badge-baseline", fixture: fixture)
+        try sharedActivityFixture("first", fixture: fixture)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["notifications-bell"].waitForExistence(timeout: 12))
+        try assertHomeBadge(1, screenshot: "137-badge-enabled")
+
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        let badges = settings.switches["Badges"].firstMatch
+        if !badges.exists {
+            let apps = settings.descendants(matching: .any).matching(identifier: "Apps").firstMatch
+            for _ in 0..<6 where !apps.exists || !apps.isHittable { settings.swipeUp() }
+            XCTAssertTrue(apps.isHittable, settings.debugDescription)
+            apps.tap()
+            let kebab = settings.descendants(matching: .any)
+                .matching(NSPredicate(format: "label ==[cd] %@", "kebab")).firstMatch
+            for _ in 0..<7 where !kebab.isHittable { settings.swipeUp() }
+            XCTAssertTrue(kebab.isHittable, settings.debugDescription)
+            kebab.tap()
+            let notifications = settings.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "Notifications")).firstMatch
+            XCTAssertTrue(notifications.waitForExistence(timeout: 8), settings.debugDescription)
+            notifications.tap()
+        }
+        XCTAssertTrue(badges.waitForExistence(timeout: 8))
+        XCTAssertEqual(badges.value as? String, "1")
+        let toggle = badges.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        defer {
+            settings.activate()
+            if badges.value as? String == "0" { toggle.tap() }
+        }
+        toggle.tap()
+        let disabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: badges)
+        XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed)
+        app.activate()
+        XCTAssertTrue(try waitForUnreads(1, fixture: fixture))
+        try assertHomeBadge(0, screenshot: "137-disabled-badge-unread-preserved")
+    }
+
+    private func addBadgeIconToHomeScreenIfNeeded() throws {
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let appLibrary = springboard.searchFields["App Library"].firstMatch
+        let icons = springboard.icons.matching(NSPredicate(format: "label ==[cd] %@", "kebab"))
+        var icon = visibleBadgeIcon(icons, in: springboard)
+        for _ in 0..<4 where icon == nil {
+            springboard.swipeLeft()
+            icon = visibleBadgeIcon(icons, in: springboard)
+        }
+        let candidate = try XCTUnwrap(icon, springboard.debugDescription)
+        if appLibrary.exists || !candidate.isHittable {
+            candidate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
+            let add = springboard.buttons["Add to Home Screen"].firstMatch
+            if add.waitForExistence(timeout: 3) { add.tap() }
+            else { XCUIDevice.shared.press(.home) }
+        }
+        app.activate()
+    }
+
+    private func visibleBadgeIcon(_ icons: XCUIElementQuery, in springboard: XCUIApplication) -> XCUIElement? {
+        icons.allElementsBoundByIndex.first {
+            let frame = $0.frame
+            return frame.width > 30 && springboard.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+    }
+
     private func assertHomeBadge(_ count: Int, screenshot: String) throws {
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = springboard.icons.matching(NSPredicate(format: "label BEGINSWITH[cd] %@", "kebab")).firstMatch
-        for _ in 0..<4 {
-            if icon.exists && icon.isHittable { break }
+        let icons = springboard.icons.matching(NSPredicate(format: "label ==[cd] %@", "kebab"))
+        var icon = visibleBadgeIcon(icons, in: springboard)
+        for _ in 0..<3 where icon == nil {
             springboard.swipeLeft()
+            icon = visibleBadgeIcon(icons, in: springboard)
         }
-        guard icon.exists && icon.isHittable else {
-            XCTFail("Kebab’s home screen icon was unavailable")
-            return
-        }
-        let value = (icon.value as? String) ?? ""
-        let amount = value.split { !$0.isNumber }.first.flatMap { Int($0) } ?? 0
-        XCTAssertEqual(amount, count, "Kebab icon value: \(value). Label: \(icon.label)")
+        let visible = try XCTUnwrap(icon, springboard.debugDescription)
+        let badge = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let value = visible.value as? String ?? ""
+            return (value.split { !$0.isNumber }.first.flatMap { Int($0) } ?? 0) == count
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 8), .completed,
+                       "Expected \(count), Home Screen icon value: \(String(describing: visible.value))")
         let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         evidence.name = screenshot
         evidence.lifetime = .keepAlways
