@@ -3,7 +3,7 @@ import Observation
 import Supabase
 import SwiftUI
 
-nonisolated struct EntryReaction: Decodable, Equatable, Identifiable, Sendable {
+nonisolated struct EntryReaction: Codable, Equatable, Identifiable, Sendable {
     let entry_id: UUID
     let emoji: String
     var count: Int
@@ -67,11 +67,17 @@ final class ReactionBucket {
     fileprivate var confirmed: [EntryReaction] = []
     fileprivate(set) var chips: [EntryReaction] = []
     fileprivate(set) var available = true
+    fileprivate(set) var loading = false
+    fileprivate var confirmedInSession = false
     fileprivate var watches = 0
     fileprivate var revision = 0
     let rootID: UUID
+    fileprivate var mayPersist: Bool
 
-    init(rootID: UUID) { self.rootID = rootID }
+    init(rootID: UUID, mayPersist: Bool) {
+        self.rootID = rootID
+        self.mayPersist = mayPersist
+    }
 }
 
 @Observable @MainActor
@@ -81,15 +87,23 @@ final class EntryReactionStore {
         let recent: [String]
     }
 
+    private struct Snapshot: Codable {
+        let rootID: UUID
+        let reactions: [EntryReaction]
+        let recordedAt: Date
+    }
+
     let repository: EntryReactionRepository
     private let viewer: UUID?
     private let generation = LocalStore.writeGeneration
-    private var buckets: [UUID: ReactionBucket] = [:]
+    @ObservationIgnored private var buckets: [UUID: ReactionBucket] = [:]
+    @ObservationIgnored private var snapshots: [UUID: Snapshot] = [:]
     private var pending: [ReactionIntent] = []
     private var refreshIDs: Set<UUID> = []
     private var fetchTask: Task<Void, Never>?
     private var writeTask: Task<Void, Never>?
     private var revokedRoots: Set<UUID> = []
+    private var sharedRoots: Set<UUID> = []
     private var realtimeConnected = false
     private(set) var recent: [String] = []
     var onError: ((String) -> Void)?
@@ -101,18 +115,54 @@ final class EntryReactionStore {
             let journal = LocalStore.load(Journal.self, from: Self.key(viewer))
             pending = journal?.pending ?? []
             recent = journal?.recent ?? []
+            snapshots = LocalStore.load([UUID: Snapshot].self, from: Self.snapshotKey(viewer)) ?? [:]
         }
     }
 
     private static func key(_ viewer: UUID) -> String { "entry-reactions-127-\(viewer)" }
+    private static func snapshotKey(_ viewer: UUID) -> String { "personal-reaction-snapshots-140-\(viewer)" }
+
     private var hasSession: Bool {
-        viewer != nil && repository.supabase.auth.currentSession?.user.id == viewer
+        viewer != nil && generation == LocalStore.writeGeneration
+            && repository.supabase.auth.currentSession?.user.id == viewer
+    }
+
+    /// Synchronous snapshot for the first frame. This lookup does not
+    /// start a request or register an observer during view construction.
+    func initialChips(for entry: Entry) -> [EntryReaction] {
+        guard isAvailable(entry) else { return [] }
+        if let bucket = buckets[entry.id] { return bucket.chips }
+        let confirmed = personalSnapshot(for: entry)?.reactions ?? []
+        return pending.filter { $0.entryID == entry.id }.reduce(confirmed) { $1.applying(to: $0) }
+    }
+
+    private func personalSnapshot(for entry: Entry) -> Snapshot? {
+        guard entry.user_id == viewer, entry.share_context_id == nil,
+              !sharedRoots.contains(entry.root_id ?? entry.id) else { return nil }
+        let snapshot = snapshots[entry.id]
+        return snapshot?.rootID == (entry.root_id ?? entry.id) ? snapshot : nil
+    }
+
+    /// A newly loaded thread publishes its comments only after their
+    /// first authorized reaction result. Warm rows keep their buckets.
+    func prepare(_ entries: [Entry]) async {
+        let ids = entries.compactMap { entry -> UUID? in
+            guard isAvailable(entry), !bucket(for: entry).confirmedInSession else { return nil }
+            return entry.id
+        }
+        for offset in stride(from: 0, to: ids.count, by: 100) {
+            guard hasSession, !Task.isCancelled else { return }
+            await fetch(Array(ids.dropFirst(offset).prefix(100)))
+        }
     }
 
     func watch(_ entry: Entry) -> ReactionBucket {
         let bucket = bucket(for: entry)
         bucket.watches += 1
-        requestRefresh([entry.id])
+        if !bucket.confirmedInSession {
+            bucket.loading = personalSnapshot(for: entry) == nil
+            requestRefresh([entry.id])
+        }
         return bucket
     }
 
@@ -148,7 +198,12 @@ final class EntryReactionStore {
             bucket.revision += 1
             bucket.confirmed = []
             bucket.chips = []
+            bucket.loading = false
+            bucket.confirmedInSession = false
         }
+        let previousCount = snapshots.count
+        snapshots = snapshots.filter { $0.key != id && $0.value.rootID != id }
+        if snapshots.count != previousCount { persistSnapshots() }
         pending.removeAll { $0.rootID == id || $0.entryID == id }
         _ = persist(pending, recent: recent)
     }
@@ -191,8 +246,17 @@ final class EntryReactionStore {
     }
 
     private func bucket(for entry: Entry) -> ReactionBucket {
+        let rootID = entry.root_id ?? entry.id
+        if entry.share_context_id != nil, sharedRoots.insert(rootID).inserted {
+            for bucket in buckets.values where bucket.rootID == rootID { bucket.mayPersist = false }
+            let count = snapshots.count
+            snapshots = snapshots.filter { $0.value.rootID != rootID }
+            if count != snapshots.count { persistSnapshots() }
+        }
         if let existing = buckets[entry.id] { return existing }
-        let bucket = ReactionBucket(rootID: entry.root_id ?? entry.id)
+        let bucket = ReactionBucket(rootID: rootID,
+                                    mayPersist: entry.user_id == viewer && !sharedRoots.contains(rootID))
+        bucket.confirmed = personalSnapshot(for: entry)?.reactions ?? []
         bucket.available = !revokedRoots.contains(bucket.rootID)
         buckets[entry.id] = bucket
         publish(bucket, id: entry.id)
@@ -225,15 +289,44 @@ final class EntryReactionStore {
         while hasSession, !refreshIDs.isEmpty, !Task.isCancelled {
             let ids = Array(refreshIDs.prefix(100))
             refreshIDs.subtract(ids)
-            let revisions = ids.reduce(into: [UUID: Int]()) { $0[$1] = buckets[$1]?.revision }
-            guard let result = try? await repository.fetch(ids), hasSession else { continue }
-            let groups = Dictionary(grouping: result, by: \.entry_id)
-            for id in ids {
-                guard let bucket = buckets[id], bucket.available, revisions[id] == bucket.revision else { continue }
-                bucket.confirmed = groups[id] ?? []
-                publish(bucket, id: id)
-            }
+            await fetch(ids)
         }
+    }
+
+    private func fetch(_ ids: [UUID]) async {
+        let revisions = ids.reduce(into: [UUID: Int]()) { $0[$1] = buckets[$1]?.revision }
+        let result = try? await repository.fetch(ids)
+        guard hasSession, !Task.isCancelled else { return }
+        let groups = result.map { Dictionary(grouping: $0, by: \.entry_id) }
+        var changed = false
+        for id in ids {
+            guard let bucket = buckets[id], bucket.available, revisions[id] == bucket.revision else { continue }
+            bucket.loading = false
+            guard let groups else { continue }
+            bucket.confirmed = groups[id] ?? []
+            bucket.confirmedInSession = true
+            changed = updateSnapshot(for: bucket, id: id) || changed
+            publish(bucket, id: id)
+        }
+        if changed { persistSnapshots() }
+    }
+
+    private func updateSnapshot(for bucket: ReactionBucket, id: UUID) -> Bool {
+        guard bucket.mayPersist else { return false }
+        guard bucket.confirmed.count <= 40 else { return snapshots.removeValue(forKey: id) != nil }
+        guard snapshots[id]?.reactions != bucket.confirmed else { return false }
+        snapshots[id] = Snapshot(rootID: bucket.rootID, reactions: bucket.confirmed, recordedAt: .now)
+        return true
+    }
+
+    private func persistSnapshots() {
+        guard let viewer else { return }
+        if snapshots.count > 120 {
+            let mostRecent = snapshots.sorted { $0.value.recordedAt > $1.value.recordedAt }.prefix(120)
+            snapshots = Dictionary(uniqueKeysWithValues: mostRecent.map { ($0.key, $0.value) })
+        }
+        LocalStore.save(snapshots, as: Self.snapshotKey(viewer), generation: generation,
+                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private func flush() async {
@@ -256,6 +349,7 @@ final class EntryReactionStore {
                 bucket.revision += 1
                 if sent, bucket.available {
                     bucket.confirmed = intent.applying(to: bucket.confirmed)
+                    if bucket.confirmedInSession, updateSnapshot(for: bucket, id: intent.entryID) { persistSnapshots() }
                 }
                 publish(bucket, id: intent.entryID)
                 requestRefresh([intent.entryID])

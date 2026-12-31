@@ -83,6 +83,7 @@ struct EntryDetailView: View {
     @State private var threadData: ThreadData?
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
+    @State private var attemptedThreadRead = false
     @State private var replySaveFailed = false
 
     init(
@@ -104,9 +105,9 @@ struct EntryDetailView: View {
         // fetch: the comments are already on-device, so seed from them here.
         // A cold miss yields the normal zero-comment layout and the fetch
         // fills it in.
-        let seed = feedViewModel.localThread(rootId: entry.id).comments
-        _threadEntries = State(initialValue: seed)
-        _threadData = State(initialValue: seed.isEmpty ? nil : ThreadData(entries: seed))
+        let seed = feedViewModel.localThread(rootId: entry.id)
+        _threadEntries = State(initialValue: seed.comments)
+        _threadData = State(initialValue: seed.data ?? (seed.comments.isEmpty ? nil : ThreadData(entries: seed.comments)))
     }
 
     private var presentation: FocusedThread {
@@ -214,6 +215,7 @@ struct EntryDetailView: View {
                             snapshot: .init(root: displayedRootEntry, comments: threadEntries, data: threadData),
                             feedViewModel: feedViewModel,
                             rootID: displayedRootEntry.id,
+                            loading: !attemptedThreadRead && threadData == nil,
                             onMoreTapped: showCommentMenu
                         )
                     }
@@ -312,12 +314,15 @@ struct EntryDetailView: View {
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
         .task(id: feedViewModel.readableThreadRevision(rootId: displayedRootEntry.id)) {
+            LatencyDiagnostics.mark(threadData == nil ? .threadColdStart : .threadSnapshotShown, count: threadEntries.count)
             await feedViewModel.refreshThread(rootId: displayedRootEntry.id, since: loadedThreadRevision) { entries, revision in
                 if threadData == nil || !FeedViewModel.isSameThread(entries, threadEntries) {
                     setThread(entries)
                 }
                 loadedThreadRevision = revision
             }
+            guard !Task.isCancelled else { return }
+            attemptedThreadRead = true
         }
         .task(id: scenePhase == .active ? displayedRootEntry.share_context_id : nil) {
             guard scenePhase == .active, displayedRootEntry.share_context_id != nil else { return }

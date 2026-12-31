@@ -8,11 +8,12 @@ import { call, login, createEntry } from "./multiplayer_live_test.mjs";
 import { buildShareEmailHandler } from "../functions/multiplayer-share-email/handler.mjs";
 
 const collectionNavigation = process.argv.includes("--collection-navigation");
+const smoothness = process.argv.includes("--smoothness-140");
 const reactionActivity = process.argv.includes("--reactions-127");
 const finalPolish = process.argv.includes("--polish-129");
 const activityPolish = finalPolish || process.argv.includes("--activity-128");
-const port = finalPolish ? 55581 : activityPolish ? 55579 : reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
-const fixtureName = finalPolish ? "polish-129" : activityPolish ? "activity-128" : reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
+const port = smoothness ? 55588 : finalPolish ? 55581 : activityPolish ? 55579 : reactionActivity ? 55568 : collectionNavigation ? 55567 : 55566;
+const fixtureName = smoothness ? "smoothness-140" : finalPolish ? "polish-129" : activityPolish ? "activity-128" : reactionActivity ? "reactions-127" : collectionNavigation ? "collection-126" : "invitation-114";
 const backend = "http://127.0.0.1:55540";
 const mail = "http://127.0.0.1:55543";
 const suffix = randomUUID();
@@ -131,7 +132,28 @@ if (reactionActivity) {
       p_content: "Reaction 127 exact comment", p_mutation_id: comment
     }
   });
+  if (smoothness) {
+    const anchor = randomUUID();
+    await call("/rest/v1/rpc/multiplayer_append_reply", {
+      method: "POST", jwt: author.jwt, body: {
+        p_entry_id: anchor, p_context_id: context, p_parent_id: shared,
+        p_content: "Smoothness fixture second reply", p_mutation_id: anchor
+      }
+    });
+    await call("/rest/v1/rpc/set_entry_reaction_127", {
+      method: "POST", jwt: author.jwt, body: {
+        p_entry_id: comment, p_emoji: "💡", p_active: true, p_mutation_id: randomUUID()
+      }
+    });
+  }
   const personal = await createEntry(call, author, "Reaction 127 personal thought");
+  if (smoothness) {
+    await call("/rest/v1/rpc/set_entry_reaction_127", {
+      method: "POST", jwt: author.jwt, body: {
+        p_entry_id: personal, p_emoji: "💡", p_active: true, p_mutation_id: randomUUID()
+      }
+    });
+  }
   await call("/rest/v1/rpc/write_entry_reminder_127", {
     method: "POST", jwt: author.jwt, body: {
       p_entry_id: personal, p_changed_at: new Date().toISOString(),
@@ -247,6 +269,10 @@ const share = buildShareEmailHandler({
 const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, backend).pathname;
+    if (smoothness && pathname.endsWith("/entry_reactions_127")) {
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      if (res.destroyed) return;
+    }
     if (pathname === "/open-universal") {
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("Content-Type", "text/html; charset=utf-8");

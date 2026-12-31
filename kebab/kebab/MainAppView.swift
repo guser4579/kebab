@@ -154,7 +154,8 @@ struct MainAppView: View {
          onboarding: Binding<PendingInvitation?> = .constant(nil),
          sharedLink: Binding<SharedEntryLink?> = .constant(nil)) {
         self.supabase = supabase
-        _reactionStore = State(initialValue: EntryReactionStore(supabase: supabase, viewer: authViewModel.currentUserId))
+        let reactions = EntryReactionStore(supabase: supabase, viewer: authViewModel.currentUserId)
+        _reactionStore = State(initialValue: reactions)
         _activityStore = State(initialValue: ActivityCenterStore(
             repository: multiplayerEnabled ? MultiplayerRepository(supabase: supabase) : nil,
             viewer: authViewModel.currentUserId))
@@ -181,7 +182,8 @@ struct MainAppView: View {
             supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
         _collectionsViewModel = StateObject(wrappedValue: CollectionsViewModel(supabase: supabase))
         _scopeCoordinator = StateObject(wrappedValue: FeedScopeCoordinator(
-            supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
+            supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled,
+            reactions: reactions))
         _searchCorpusStore = StateObject(wrappedValue: SearchCorpusStore(
             supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
         _profileStore = StateObject(wrappedValue: ProfileStore(supabase: supabase))
@@ -936,6 +938,7 @@ struct MainAppView: View {
                     }
                     .task {
                         reactionStore.onError = { [weak noticeCenter] in noticeCenter?.show($0) }
+                        feedViewModel.threadReactions = reactionStore
                         composerPhotos.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         composerFiles.onNotice = { [weak noticeCenter] in noticeCenter?.show($0) }
                         // Search infrastructure: per-user stores plus the
@@ -1051,7 +1054,8 @@ struct MainAppView: View {
                         // descendant) the instant the delete is issued, so
                         // Search can never offer a tappable copy of something
                         // already gone from the feed and the thread.
-                        feedViewModel.onEntryDeleteRequested = { [weak searchCorpusStore] id in
+                        feedViewModel.onEntryDeleteRequested = { [weak searchCorpusStore, weak feedViewModel] id in
+                            feedViewModel?.discardThreadSnapshot(id)
                             searchCorpusStore?.removeEntry(id: id)
                         }
                         // Deletes confirmed from any screen (detail included)
@@ -1381,6 +1385,7 @@ struct MainAppView: View {
             }
             // Returning to the foreground is a natural moment to drain the outbox.
             .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .background { activityStore.clearPreviewAuthorization() }
                 guard phase == .active else { return }
                 guard didActivateScene else {
                     // Initial stores already started their own hydration.

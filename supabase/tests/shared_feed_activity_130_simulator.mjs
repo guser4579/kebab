@@ -7,11 +7,12 @@ import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
 const links = process.argv.includes("--share-links-136");
 const latency = process.argv.includes("--latency-138");
-const previews = process.argv.includes("--reply-previews");
+const smoothness = process.argv.includes("--smoothness-140");
+const previews = smoothness || process.argv.includes("--reply-previews");
 const counter = process.argv.includes("--new-entry-counter");
 const followUp = previews || counter || process.argv.includes("--follow-up");
-const port = latency ? 55587 : links ? 55586 : counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
-const build = latency ? 138 : links ? 136 : counter ? 134 : previews ? 132 : followUp ? 131 : 130;
+const port = smoothness ? 55589 : latency ? 55587 : links ? 55586 : counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
+const build = smoothness ? 140 : latency ? 138 : links ? 136 : counter ? 134 : previews ? 132 : followUp ? 131 : 130;
 const suffix = randomUUID();
 const names = [
   ["avery", "Avery Carter — Design Research and Collaboration"],
@@ -175,6 +176,10 @@ const server = createServer(async (req, res) => {
     }
   }
   if (!online) return req.socket.destroy();
+  if (smoothness && pathname.endsWith("/multiplayer_entries_102")) {
+    await new Promise(resolve => setTimeout(resolve, 3200));
+    if (!online || req.destroyed) return;
+  }
   const isMeasuredFeed = latency && pathname.endsWith("/multiplayer_feed_page_130");
   const start = performance.now();
   if (isMeasuredFeed) {

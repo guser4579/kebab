@@ -76,18 +76,28 @@ struct EntryReactionChips: View {
     @State private var bucket: ReactionBucket?
 
     var body: some View {
+        let chips = bucket?.chips ?? store?.initialChips(for: entry) ?? []
         VStack(spacing: 0) {
-            if let store, let bucket, store.isAvailable(entry), !bucket.chips.isEmpty {
+            if let store, store.isAvailable(entry), !chips.isEmpty {
                 ReactionFlowLayout {
-                    ForEach(bucket.chips) { reaction in
+                    ForEach(chips) { reaction in
                         chip(reaction, store: store)
                             .transition(reduceMotion ? .identity : .opacity)
                     }
                 }
                 .padding(.vertical, Style.Spacing.reactionGroup)
                 .transition(reduceMotion ? .identity : .opacity)
+            } else if bucket?.loading == true {
+                Capsule()
+                    .fill(Style.Color.elevatedSurface)
+                    .frame(width: Style.Icon.actionHit, height: Style.Spacing.x3)
+                    .frame(height: Style.Icon.actionHit, alignment: .center)
+                    .padding(.vertical, Style.Spacing.reactionGroup)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+                    .transition(reduceMotion ? .identity : .opacity)
             } else {
-                // Keep the subscription mounted even before the first chip.
+                // Keep the subscription mounted after an empty result.
                 Color.clear.frame(height: showsActions ? Style.Spacing.replyBelowBody : 0).accessibilityHidden(true)
             }
         }

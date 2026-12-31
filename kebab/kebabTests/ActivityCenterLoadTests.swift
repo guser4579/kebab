@@ -35,6 +35,65 @@ struct ActivityCenterLoadTests {
                             root_id: root, root_label: "Retained entry")
     }
 
+    private func entry(id: UUID, root: UUID, owner: UUID, content: String, shared: UUID) -> Entry {
+        Entry(id: id, user_id: owner, parent_id: id == root ? nil : root, root_id: id == root ? nil : root,
+              depth: id == root ? 0 : 1, content: content, created_at: .now, pinned_at: nil,
+              isContentHidden: false, comment_count: nil, resurface_count: 0, fire_count: 0, attachments: nil,
+              collection_id: nil, collection_name: nil, collection_parent_id: nil, collection_parent_name: nil,
+              share_context_id: shared)
+    }
+
+    @Test func coherentPageKeepsAuthorizedPreviewsThroughRefreshAndEvictsOnRevoke() async {
+        let viewer = UUID(), root = UUID(), comment = UUID(), shared = UUID()
+        let row = MultiplayerActivity(id: UUID(), kind: "reply_added", entry_id: comment, created_at: .now,
+                                      root_id: root, root_label: "Root context")
+        var active = viewer
+        var transportFailed = false
+        var subjectsWithdrawn = false
+        let store = ActivityCenterStore(repository: nil, viewer: viewer, currentViewer: { active }, fetchPage: {
+            _ in [row]
+        }, fetchPreviewEntries: { _ in
+            if transportFailed { throw URLError(.notConnectedToInternet) }
+            let subject = entry(id: comment, root: root, owner: viewer, content: "Exact preview", shared: shared)
+            return subjectsWithdrawn ? [] : [entry(id: root, root: root, owner: viewer,
+                                                   content: "Root context", shared: shared), subject]
+        })
+        await store.refresh()
+        #expect(store.rows == [row])
+        #expect(store.presentation(for: row)?.preview == "Exact preview")
+        transportFailed = true
+        await store.refresh()
+        #expect(store.presentation(for: row)?.preview == "Exact preview")
+        transportFailed = false
+        subjectsWithdrawn = true
+        await store.refresh()
+        #expect(store.presentation(for: row)?.preview == ActivityReplyPreview.unavailable)
+        active = UUID()
+        #expect(store.presentation(for: row) == nil)
+        active = viewer
+        store.evict(root: root)
+        #expect(store.rows.isEmpty)
+        #expect(store.presentation(for: row) == nil)
+    }
+
+    @Test func resolvedPreviewIsAvailableBeforeTheActivityPagePublishes() async {
+        let viewer = UUID(), root = UUID(), shared = UUID()
+        let row = MultiplayerActivity(id: UUID(), kind: "entry_shared", entry_id: root, created_at: .now,
+                                      root_id: root, root_label: "Root context")
+        let transport = PageTransport()
+        let store = ActivityCenterStore(repository: nil, viewer: viewer, currentViewer: { viewer },
+                                        fetchPage: transport.load, fetchPreviewEntries: { _ in
+            [entry(id: root, root: root, owner: viewer, content: "Whole entry", shared: shared)]
+        })
+        let fetching = Task { await store.refresh() }
+        await transport.waitForRequests(1)
+        #expect(store.rows.isEmpty)
+        transport.respond(.success([row]))
+        await fetching.value
+        #expect(store.rows == [row])
+        #expect(store.presentation(for: row)?.preview == "Whole entry")
+    }
+
     @Test func concurrentRefreshesShareTheFirstResponseEvenWhenTheCallerCancels() async {
         let viewer = UUID()
         let transport = PageTransport()

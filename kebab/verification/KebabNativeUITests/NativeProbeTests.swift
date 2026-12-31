@@ -2351,6 +2351,116 @@ final class NativeProbeTests: XCTestCase {
         try setVisual103("network/up", port: 55568)
     }
 
+    func testSmoothness140SharedCommentHydration() throws {
+        try verifySmoothnessThread(requireCoherent: false)
+    }
+
+    func testSmoothness140CoherentSharedCommentHydration() throws {
+        try verifySmoothnessThread(requireCoherent: true)
+    }
+
+    func testSmoothness140ReduceMotion() throws {
+        try withReduceMotion { try verifySmoothnessThread(requireCoherent: true) }
+    }
+
+    func testSmoothness140PersonalReactionSurvivesOfflineRelaunch() throws {
+        try launch(as: "avery", gateway: 55588, fixture: "smoothness-140")
+        let personal = app.staticTexts["Reaction 127 personal thought"]
+        let chip = reactionChip127("light bulb")
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        tap(personal)
+        XCTAssertTrue(chip.waitForExistence(timeout: 12))
+        try setVisual103("network/down", port: 55588)
+        defer { try? setVisual103("network/up", port: 55588) }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        tap(personal)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        XCTAssertTrue(chip.exists)
+        capture("140-offline-personal-reaction")
+    }
+
+    private func verifySmoothnessThread(requireCoherent: Bool) throws {
+        try launch(as: "blake", gateway: 55588, fixture: "smoothness-140", appearance: "dark")
+        let root = app.staticTexts["Reaction 127 shared thought"]
+        let anchor = app.staticTexts["Smoothness fixture second reply"]
+        let reaction = reactionChip127("light bulb")
+        XCTAssertTrue(root.waitForExistence(timeout: 12))
+
+        let navigation = ProcessInfo.processInfo.systemUptime
+        tap(root)
+        XCTAssertTrue(anchor.waitForExistence(timeout: 16))
+        let firstFrame = anchor.frame
+        let first = ProcessInfo.processInfo.systemUptime
+        let completeAtFirstQuery = reaction.exists
+        capture("140-thread-initial")
+        XCTAssertTrue(reaction.waitForExistence(timeout: 12))
+        let settled = ProcessInfo.processInfo.systemUptime
+        let offset = anchor.frame.minY - firstFrame.minY
+        capture("140-thread-settled")
+        print("smoothness thread firstQueryMs=\(Int((first-navigation)*1000)) settledQueryMs=\(Int((settled-navigation)*1000)) displacementPt=\(offset) chipsAtFirstQuery=\(completeAtFirstQuery)")
+
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(root.waitForExistence(timeout: 10))
+        tap(root)
+        XCTAssertTrue(anchor.waitForExistence(timeout: 12))
+        let warmComplete = reaction.exists
+        capture("140-thread-warm")
+        print("smoothness warmThread chipsAtFirstQuery=\(warmComplete)")
+        if requireCoherent {
+            XCTAssertTrue(completeAtFirstQuery)
+            XCTAssertTrue(warmComplete)
+            XCTAssertEqual(offset, 0, accuracy: 1)
+        }
+    }
+
+    func testSmoothness140ActivityHydration() throws {
+        try verifySmoothnessActivity(requireCoherent: false)
+    }
+
+    func testSmoothness140CoherentActivityHydration() throws {
+        try verifySmoothnessActivity(requireCoherent: true)
+    }
+
+    private func verifySmoothnessActivity(requireCoherent: Bool) throws {
+        try launch(as: "devon", gateway: 55589, fixture: "shared-140", appearance: "light")
+        let bell = app.buttons["notifications-bell"]
+        let group = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@", "2 replies on a shared entry")).firstMatch
+        let groupItems = app.buttons.matching(identifier: "activity-group-item")
+        let anchor = groupItems.matching(NSPredicate(format: "label CONTAINS %@", "Blake Morgan")).firstMatch
+        let exact = groupItems.matching(NSPredicate(format: "label CONTAINS %@", "Casey’s exact nested reply")).firstMatch
+        let start = ProcessInfo.processInfo.systemUptime
+        tap(bell)
+        XCTAssertTrue(group.waitForExistence(timeout: 18))
+        if !anchor.exists { tap(group) }
+        XCTAssertTrue(anchor.waitForExistence(timeout: 10))
+        let first = ProcessInfo.processInfo.systemUptime
+        let position = anchor.frame.minY
+        let warmAtFirst = exact.exists
+        capture("140-activity-initial")
+        XCTAssertTrue(exact.waitForExistence(timeout: 15))
+        let settled = ProcessInfo.processInfo.systemUptime
+        let shift = anchor.frame.minY - position
+        capture("140-activity-settled")
+        print("smoothness activity firstQueryMs=\(Int((first-start)*1000)) settledQueryMs=\(Int((settled-start)*1000)) displacementPt=\(shift) previewAtFirstQuery=\(warmAtFirst)")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(bell.waitForExistence(timeout: 12))
+        tap(bell)
+        XCTAssertTrue(group.waitForExistence(timeout: 12))
+        if !anchor.exists { tap(group) }
+        let warm = exact.exists
+        print("smoothness warmActivity previewAtFirstQuery=\(warm)")
+        if requireCoherent {
+            XCTAssertTrue(warmAtFirst)
+            XCTAssertTrue(warm)
+            XCTAssertEqual(shift, 0, accuracy: 1)
+        }
+        XCTAssertTrue(exact.waitForExistence(timeout: 12))
+        capture("140-activity-warm")
+    }
+
     func testReactions127SharedExactComment() throws {
         try launch(as: "blake", gateway: 55568, fixture: "reactions-127", appearance: "dark")
         let shared = app.staticTexts["Reaction 127 shared thought"]

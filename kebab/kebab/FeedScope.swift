@@ -71,9 +71,12 @@ final class FeedScopeCoordinator: ObservableObject {
         didSet { for store in stores.values { store.membershipIsPending = membershipIsPending } }
     }
     private let entryWrites: EntryMutationQueue?
+    private let reactions: EntryReactionStore?
 
-    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false) {
+    init(supabase: SupabaseClient, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false,
+         reactions: EntryReactionStore? = nil) {
         self.entryWrites = entryWrites
+        self.reactions = reactions
         self.supabase = supabase
         self.multiplayerEnabled = multiplayerEnabled
         // All is the launch surface: seed it synchronously so the first frame
@@ -81,14 +84,16 @@ final class FeedScopeCoordinator: ObservableObject {
         // start its silent revalidation immediately (activate() would treat
         // the seeded scope as already visited and skip it).
         visitedScopes = [.all]
-        let allStore = FeedStore(supabase: supabase, scope: .all, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled)
+        let allStore = FeedStore(supabase: supabase, scope: .all, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled,
+                                 reactions: reactions)
         stores[.all] = allStore
         Task { await allStore.revalidateNewest() }
     }
 
     func store(for scope: FeedScope) -> FeedStore {
         if let existing = stores[scope] { return existing }
-        let store = FeedStore(supabase: supabase, scope: scope, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled)
+        let store = FeedStore(supabase: supabase, scope: scope, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled,
+                                 reactions: reactions)
         store.membershipIsPending = membershipIsPending
         stores[scope] = store
         return store

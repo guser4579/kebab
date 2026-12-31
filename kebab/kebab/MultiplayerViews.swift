@@ -223,23 +223,19 @@ struct MultiplayerActivityView: View {
     var openInvitation: (PendingInvitation) -> Void = { _ in }
     @State private var savedInvitation: PendingInvitation?
     @Environment(\.dismiss) private var dismiss
-    @State private var linkRequests: [SharedEntryLinkRequest] = []
     @State private var isOpeningEntry = false
-    @State private var accessRequests: [MultiplayerAccessRequest] = []
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
     @State private var requestError: String?
-    @State private var inboxRefreshTask: Task<Void, Never>?
     @State private var refreshedRevision: Int?
-    @State private var requestsFailed = false
-    @State private var expanded: Set<ActivityGroup.ID> = []
     @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var restoredViewport = false
     @State private var decision: MultiplayerActivity?
     @State private var showsDecision = false
-    @State private var replyPreviewLabels: [UUID: ActivityReplyPreview.Presentation] = [:]
-    @State private var replyPreviewViewer: UUID?
-    @State private var replyPreviewRetry = 0
     @Environment(\.scenePhase) private var scenePhase
+
+    private var accessRequests: [MultiplayerAccessRequest] { activity.accessRequests }
+    private var linkRequests: [SharedEntryLinkRequest] { activity.linkRequests }
 
     private var groups: [ActivityGroup] {
         ActivityGroup.groups(activity.rows, scope: .inbox, at: .now,
@@ -251,19 +247,7 @@ struct MultiplayerActivityView: View {
             !accessRequests.isEmpty || !linkRequests.isEmpty || savedInvitation != nil
     }
 
-    private var replyPreviewRequest: ActivityReplyPreview.Request {
-        ActivityReplyPreview.Request(
-            viewer: scenePhase == .active ? repository.supabase.auth.currentSession?.user.id : nil,
-            targets: Set(groups.flatMap { group in
-                expanded.contains(group.id) ? group.rows : [group.latest]
-            }.compactMap(ActivityReplyPreview.Target.init)),
-            refresh: refreshRevision,
-            retry: replyPreviewRetry
-        )
-    }
-
     var body: some View {
-        let previewRequest = replyPreviewRequest
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             ScrollView {
@@ -273,6 +257,7 @@ struct MultiplayerActivityView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         activityGroups
                     }
+                    .scrollTargetLayout()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -284,10 +269,17 @@ struct MultiplayerActivityView: View {
                 // A first page has no previous row position to preserve.
                 if !hadContent && hasContent { scrollPosition.scrollTo(edge: .top) }
             }
-            .refreshable {
-                replyPreviewLabels.removeAll()
-                replyPreviewRetry &+= 1
-                await refresh(retrying: true)
+            .refreshable { await refresh(retrying: true) }
+            .onChange(of: scrollPosition.viewID(type: ActivityGroup.ID.self)) { _, anchor in
+                if let anchor { activity.viewportAnchor = anchor }
+            }
+            .onAppear {
+                LatencyDiagnostics.mark(.activitySnapshotShown, count: activity.rows.count)
+                guard !restoredViewport else { return }
+                restoredViewport = true
+                if let anchor = activity.viewportAnchor, groups.contains(where: { $0.id == anchor }) {
+                    scrollPosition.scrollTo(id: anchor, anchor: .top)
+                }
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -295,13 +287,11 @@ struct MultiplayerActivityView: View {
         .foregroundStyle(Style.Color.primaryText)
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
-        .task(id: refreshRevision) {
+        .task(id: scenePhase == .active ? refreshRevision : nil) {
+            guard scenePhase == .active else { return }
             let followingSignal = refreshedRevision != nil && refreshedRevision != refreshRevision
             refreshedRevision = refreshRevision
             await refresh(followingSignal: followingSignal)
-        }
-        .task(id: previewRequest) {
-            await loadReplyPreviews(previewRequest)
         }
         .navigationDestination(isPresented: $showsDecision) {
             if let decision { decisionDestination(decision) }
@@ -369,20 +359,19 @@ struct MultiplayerActivityView: View {
                 let canExpand = group.rows.count > 1 && group.id.family != "reactions"
                 Button {
                     if !canExpand { Task { await openActivity(row, group: group.rows) } }
-                    else if expanded.contains(group.id) { expanded.remove(group.id) }
-                    else { expanded.insert(group.id) }
+                    else { activity.toggleExpanded(group.id) }
                 } label: {
                     activityLabel(row, title: groupTitle(group), unread: group.unread,
-                                  disclosure: canExpand ? expanded.contains(group.id) : nil,
+                                  disclosure: canExpand ? activity.expandedGroups.contains(group.id) : nil,
                                   additionalActors: additionalActors(in: group))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("multiplayer-activity-row")
                 .accessibilityValue(group.unread ? "Unread" : "Read")
                 .accessibilityHint(canExpand
-                    ? (expanded.contains(group.id) ? "Collapses the updates" : "Shows the individual updates")
+                    ? (activity.expandedGroups.contains(group.id) ? "Collapses the updates" : "Shows the individual updates")
                     : (row.entry_id != nil ? "Opens the entry or reply" : "Shows the update status"))
-                if canExpand, expanded.contains(group.id) {
+                if canExpand, activity.expandedGroups.contains(group.id) {
                     ForEach(group.rows) { item in
                         Button {
                             Task { await openActivity(item) }
@@ -462,36 +451,16 @@ struct MultiplayerActivityView: View {
     }
 
     private func previewLabel(for row: MultiplayerActivity, rootContext: Bool) -> String? {
-        guard scenePhase == .active, replyPreviewViewer == repository.supabase.auth.currentSession?.user.id else { return nil }
+        guard scenePhase == .active else { return nil }
         if rootContext { return row.root_label }
-        guard let target = ActivityReplyPreview.Target(row) else { return row.root_label }
-        return replyPreviewLabels[target.notificationID]?.preview ??
+        guard ActivityReplyPreview.Target(row) != nil else { return row.root_label }
+        return activity.presentation(for: row)?.preview ??
             (row.isReplyActivity ? ActivityReplyPreview.unavailable : nil)
     }
 
     private func action(for row: MultiplayerActivity) -> String {
         NotificationCopy.action(row, viewer: repository.supabase.auth.currentSession?.user.id,
-                                ownership: replyPreviewLabels[row.id]?.ownership)
-    }
-
-    private func loadReplyPreviews(_ request: ActivityReplyPreview.Request) async {
-        guard !Task.isCancelled else { return }
-        if replyPreviewViewer != request.viewer {
-            replyPreviewLabels.removeAll()
-            replyPreviewViewer = request.viewer
-        }
-        let retained = Set(request.targets.map(\.notificationID))
-        replyPreviewLabels = replyPreviewLabels.filter { retained.contains($0.key) }
-        guard let viewer = request.viewer, !request.targets.isEmpty else { return }
-
-        let entries = EntryRepository(supabase: repository.supabase, multiplayerEnabled: true)
-        let subjects = (try? await entries.fetchEntries(ids: Array(Set(request.targets.map(\.entryID))))) ?? []
-        let known = Set(subjects.map(\.id))
-        let parents = Set(subjects.compactMap(\.parent_id)).subtracting(known)
-        let context = parents.isEmpty ? [] : (try? await entries.fetchEntries(ids: Array(parents))) ?? []
-        guard !Task.isCancelled, scenePhase == .active,
-              repository.supabase.auth.currentSession?.user.id == viewer else { return }
-        replyPreviewLabels = ActivityReplyPreview.presentations(for: request.targets, from: subjects + context)
+                                ownership: activity.presentation(for: row)?.ownership)
     }
 
     private func groupTitle(_ group: ActivityGroup) -> String {
@@ -557,7 +526,7 @@ struct MultiplayerActivityView: View {
     /// inbox leaves its rows and their positions undisturbed.
     @ViewBuilder private var inboxStatus: some View {
         let error = requestError ?? activity.actionError
-        let failed = activity.state == .failed || requestsFailed
+        let failed = !hasInboxContent && (activity.state == .failed || activity.decisionsFailed)
         let loading = !hasInboxContent && !activity.hasAppliedPage &&
             (activity.state == .initialLoading || activity.state == .refreshing)
         let empty = !hasInboxContent && (activity.state == .confirmedEmpty ||
@@ -569,7 +538,19 @@ struct MultiplayerActivityView: View {
                     Text("Couldn’t load activity. Pull down to try again.")
                         .accessibilityIdentifier("activity-load-failed")
                 } else if loading {
-                    ProgressView("Loading activity…")
+                    VStack(alignment: .leading, spacing: Style.Spacing.x3) {
+                        ForEach(0..<3) { _ in
+                            ProfileRail(person: .init(name: "Activity")) {
+                                VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                                    Text("Activity").font(Style.Typography.meta())
+                                    Text("Loading activity").font(Style.Typography.body())
+                                }
+                            }
+                        }
+                    }
+                    .redacted(reason: .placeholder)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Loading activity")
                 } else if empty {
                     Text("No activity yet")
                 }
@@ -582,31 +563,13 @@ struct MultiplayerActivityView: View {
     }
 
     private func refresh(followingSignal: Bool = false, retrying: Bool = false) async {
-        async let page: Void = activity.refresh(followingSignal: followingSignal, retrying: retrying)
-        if let inboxRefreshTask {
-            await inboxRefreshTask.value
-        } else {
-            let task = Task { await refreshRequests() }
-            inboxRefreshTask = task
-            await task.value
-            inboxRefreshTask = nil
-        }
-        await page
-        await saveActivityChanges()
-    }
-
-    private func refreshRequests() async {
-        guard let viewer = repository.supabase.auth.currentSession?.user.id else { return }
-        async let incoming = try? repository.incomingAccessRequests()
-        async let incomingLinks = try? repository.incomingLinkRequests()
+        let viewer = repository.supabase.auth.currentSession?.user.id
         let local = InvitationVault.pending
         savedInvitation = local?.acceptingUser == nil || local?.acceptingUser == viewer ? local : nil
-        let requests = await incoming
-        let links = await incomingLinks
-        guard repository.supabase.auth.currentSession?.user.id == viewer else { return }
-        requestsFailed = requests == nil || links == nil
-        if let requests { accessRequests = requests }
-        if let links { linkRequests = links }
+        async let page: Void = activity.refresh(followingSignal: followingSignal, retrying: retrying)
+        await activity.refreshDecisions()
+        await page
+        await saveActivityChanges()
     }
 
     private func decide(_ request: SharedEntryLinkRequest, approve: Bool) async {
@@ -616,7 +579,7 @@ struct MultiplayerActivityView: View {
         defer { resolvingRequest = nil }
         do {
             try await repository.decideLinkRequest(request.id, approve: approve)
-            linkRequests.removeAll { $0.id == request.id }
+            activity.resolveDecision(id: request.id)
         } catch {
             requestError = "Couldn’t resolve the request. Pull down to try again."
         }
@@ -634,7 +597,7 @@ struct MultiplayerActivityView: View {
         defer { resolvingRequest = nil }
         do {
             try await repository.resolveAccessRequest(request.id, approve: approve, mutationID: mutationID)
-            accessRequests.removeAll { $0.id == request.id }
+            activity.resolveDecision(id: request.id)
             requestDecisions.removeValue(forKey: request.id)
         } catch {
             requestError = "Couldn’t resolve the request. Pull down to try again."

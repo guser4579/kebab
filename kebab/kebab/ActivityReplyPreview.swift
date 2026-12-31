@@ -28,13 +28,6 @@ nonisolated enum ActivityReplyPreview {
         let ownership: ActivityTargetOwnership?
     }
 
-    struct Request: Equatable {
-        let viewer: UUID?
-        let targets: Set<Target>
-        let refresh: Int
-        let retry: Int
-    }
-
     static func labels(for targets: Set<Target>, from replies: [Entry]) -> [UUID: String] {
         presentations(for: targets, from: replies).compactMapValues(\.preview)
     }

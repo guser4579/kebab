@@ -5,6 +5,7 @@ struct ThreadReplyList: View {
     let snapshot: FeedViewModel.LocalThread
     let feedViewModel: FeedViewModel
     let rootID: UUID
+    var loading = false
     let onMoreTapped: (Entry) -> Void
 
     var body: some View {
@@ -23,7 +24,20 @@ struct ThreadReplyList: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("thread-replies-heading")
 
-            if presentation.replies.isEmpty, snapshot.data != nil {
+            if presentation.replies.isEmpty, loading {
+                HStack(alignment: .top, spacing: Style.Spacing.x2) {
+                    Circle()
+                        .fill(Style.Color.elevatedSurface)
+                        .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
+                    VStack(alignment: .leading, spacing: Style.Spacing.base) {
+                        Text("Reply").font(Style.Typography.meta())
+                        Text("Loading replies").font(Style.Typography.body())
+                    }
+                }
+                .redacted(reason: .placeholder)
+                .padding(Style.Layout.entryContentPadding)
+                .accessibilityHidden(true)
+            } else if presentation.replies.isEmpty, snapshot.data != nil {
                 Text("No replies yet")
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.secondary)

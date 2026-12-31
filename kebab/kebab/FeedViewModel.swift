@@ -88,11 +88,77 @@ final class FeedViewModel: ObservableObject {
             == b.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
-    /// Synchronous, allocation-cheap local thread lookup. Returns `.empty`
-    /// when nothing is cached yet (cold install), in which case the screen
-    /// renders its normal zero-comment form and the fetch fills it in.
+    // Complete thread snapshots are separate from the search projection,
+    // which may contain only the portion of a thread in its current index.
+    private struct StoredThread: Codable {
+        let comments: [Entry]
+        let completedAt: Date
+    }
+
+    private let threadGeneration = LocalStore.writeGeneration
+    private var loadedThreads: [UUID: LocalThread] = [:]
+    private var loadedThreadOrder: [UUID] = []
+    private var storedPersonalThreads: [UUID: StoredThread]?
+    private var threadReads: [UUID: ThreadRead] = [:]
+    var threadReactions: EntryReactionStore?
+
     func localThread(rootId: UUID) -> LocalThread {
-        localThreadResolver?(rootId) ?? .empty
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id,
+              threadGeneration == LocalStore.writeGeneration else { return .empty }
+        let seed = localThreadResolver?(rootId) ?? .empty
+        if let completed = loadedThreads[rootId] {
+            return LocalThread(root: seed.root, comments: completed.comments, data: completed.data)
+        }
+        if let root = seed.root, root.user_id == owner, root.share_context_id == nil, !root.isTombstone,
+           let stored = personalThreads(for: owner)[rootId] {
+            return LocalThread(root: root, comments: stored.comments, data: ThreadData(entries: stored.comments))
+        }
+        return seed
+    }
+
+    private func threadKey(_ owner: UUID) -> String { "personal-thread-snapshots-140-\(owner)" }
+
+    private func personalThreads(for owner: UUID) -> [UUID: StoredThread] {
+        if let storedPersonalThreads { return storedPersonalThreads }
+        let stored = LocalStore.load([UUID: StoredThread].self, from: threadKey(owner)) ?? [:]
+        storedPersonalThreads = stored
+        return stored
+    }
+
+    private func savePersonalThreads(_ threads: [UUID: StoredThread], owner: UUID) {
+        storedPersonalThreads = threads
+        LocalStore.save(threads, as: threadKey(owner), generation: threadGeneration,
+                        options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func discardThreadSnapshot(_ id: UUID) {
+        loadedThreads.removeValue(forKey: id)
+        loadedThreadOrder.removeAll { $0 == id }
+        threadReads.removeValue(forKey: id)?.task.cancel()
+        guard let owner = currentUserId, owner == supabase.auth.currentSession?.user.id else { return }
+        var personal = personalThreads(for: owner)
+        if personal.removeValue(forKey: id) != nil { savePersonalThreads(personal, owner: owner) }
+    }
+
+    private func retainThread(_ comments: [Entry], root: UUID, owner: UUID) {
+        if loadedThreads[root]?.comments != comments {
+            loadedThreads[root] = LocalThread(root: nil, comments: comments, data: ThreadData(entries: comments))
+        }
+        loadedThreadOrder.removeAll { $0 == root }
+        loadedThreadOrder.append(root)
+        if loadedThreadOrder.count > 24 { loadedThreads.removeValue(forKey: loadedThreadOrder.removeFirst()) }
+
+        guard comments.count <= 48, let entry = localThreadResolver?(root).root,
+              entry.user_id == owner, entry.share_context_id == nil, !entry.isTombstone,
+              comments.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) else { return }
+        var personal = personalThreads(for: owner)
+        guard personal[root]?.comments != comments else { return }
+        personal[root] = StoredThread(comments: comments, completedAt: .now)
+        if personal.count > 12 {
+            let newest = personal.sorted { $0.value.completedAt > $1.value.completedAt }.prefix(12)
+            personal = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+        savePersonalThreads(personal, owner: owner)
     }
 
     /// The signed-in user, for display-entry construction. Set at launch.
@@ -110,6 +176,7 @@ final class FeedViewModel: ObservableObject {
     let sharedAccessRevoked = PassthroughSubject<UUID, Never>()
 
     func invalidateSharedThread(_ rootID: UUID) {
+        discardThreadSnapshot(rootID)
         threadStates[rootID, default: ThreadState()].revision += 1
         sharedAccessRevoked.send(rootID)
     }
@@ -1149,7 +1216,17 @@ final class FeedViewModel: ObservableObject {
     }
 
     func refreshSharedEntry(_ id: UUID, inPlace: Bool = false, fromRealtime: Bool = false) async {
-        guard let row = await fetchEntry(id: id), row.share_context_id != nil else { return }
+        guard let owner = currentUserId, let row = await fetchEntry(id: id),
+              row.share_context_id != nil, owner == supabase.auth.currentSession?.user.id else { return }
+        if fromRealtime, row.parent_id != nil {
+            let root = row.root_id ?? row.id
+            let revision = readableThreadRevision(rootId: root)
+            guard revision != nil else { return }
+            await threadReactions?.prepare([row])
+            guard !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
+                  threadGeneration == LocalStore.writeGeneration,
+                  revision == readableThreadRevision(rootId: root) else { return }
+        }
         publishSharedEntry(row, inPlace: inPlace, fromRealtime: fromRealtime)
     }
 
@@ -1162,6 +1239,10 @@ final class FeedViewModel: ObservableObject {
             // A fetch that started before the authorized reply patch can no
             // longer replace it with an older snapshot.
             threadStates[rootID, default: ThreadState()].revision += 1
+            if let complete = loadedThreads[rootID], let owner = currentUserId {
+                retainThread(FocusedThread.mergingReply(row, into: complete.comments, rootID: rootID),
+                             root: rootID, owner: owner)
+            }
         }
         sharedRevisions[row.id] = row.revision
         if row.parent_id == nil {
@@ -1661,7 +1742,10 @@ final class FeedViewModel: ObservableObject {
     }
 
     func persistThreadChange(rootId: UUID?, _ write: @escaping @MainActor () async -> Void) {
-        if let rootId { threadStates[rootId, default: ThreadState()].pendingWrites += 1 }
+        if let rootId {
+            discardThreadSnapshot(rootId)
+            threadStates[rootId, default: ThreadState()].pendingWrites += 1
+        }
         Task {
             await write()
             if let rootId {
@@ -1673,13 +1757,44 @@ final class FeedViewModel: ObservableObject {
         }
     }
 
+    private struct ThreadRead {
+        let id = UUID()
+        let revision: Int
+        let task: Task<[Entry]?, Never>
+    }
+
     func refreshThread(rootId: UUID, since loadedRevision: Int?, apply: ([Entry], Int) -> Void) async {
         guard let revision = readableThreadRevision(rootId: rootId), revision != loadedRevision,
-              let owner = supabase.auth.currentSession?.user.id else { return }
-        guard let entries = try? await repository.fetchComments(rootId: rootId),
-              !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
+              let owner = supabase.auth.currentSession?.user.id, owner == currentUserId else { return }
+        let started = LatencyDiagnostics.clock.now
+        let read: ThreadRead
+        if let existing = threadReads[rootId], existing.revision == revision {
+            read = existing
+        } else {
+            threadReads[rootId]?.task.cancel()
+            let task = Task { [weak self] () -> [Entry]? in
+                guard let self, let entries = try? await repository.fetchComments(rootId: rootId),
+                      !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
+                      threadGeneration == LocalStore.writeGeneration,
+                      revision == readableThreadRevision(rootId: rootId) else { return nil }
+                await threadReactions?.prepare(entries)
+                guard !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
+                      threadGeneration == LocalStore.writeGeneration,
+                      revision == readableThreadRevision(rootId: rootId) else { return nil }
+                let comments = entries.map(checklistEntry)
+                retainThread(comments, root: rootId, owner: owner)
+                return comments
+            }
+            read = ThreadRead(revision: revision, task: task)
+            threadReads[rootId] = read
+        }
+        let entries = await read.task.value
+        if threadReads[rootId]?.id == read.id { threadReads[rootId] = nil }
+        guard let entries, !Task.isCancelled, owner == supabase.auth.currentSession?.user.id,
+              threadGeneration == LocalStore.writeGeneration,
               revision == readableThreadRevision(rootId: rootId) else { return }
-        apply(entries.map(checklistEntry), revision)
+        LatencyDiagnostics.mark(.coherentThreadApplied, since: started, count: entries.count)
+        apply(entries, revision)
     }
 
     func checklistEntry(_ entry: Entry) -> Entry {
@@ -1702,7 +1817,10 @@ struct ThreadData {
             map[parentId, default: []].append(entry)
         }
         for key in map.keys {
-            map[key]?.sort { $0.created_at < $1.created_at }
+            map[key]?.sort {
+                if $0.created_at != $1.created_at { return $0.created_at < $1.created_at }
+                return $0.id.uuidString < $1.id.uuidString
+            }
         }
         childrenMap = map
         entryById = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

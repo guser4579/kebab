@@ -147,14 +147,17 @@ final class FeedStore: ObservableObject {
 
     private let supabase: SupabaseClient
     private let multiplayerEnabled: Bool
+    private let reactions: EntryReactionStore?
 
     private let entryWrites: EntryMutationQueue?
 
-    init(supabase: SupabaseClient, scope: FeedScope, entryWrites: EntryMutationQueue? = nil, multiplayerEnabled: Bool = false) {
+    init(supabase: SupabaseClient, scope: FeedScope, entryWrites: EntryMutationQueue? = nil,
+         multiplayerEnabled: Bool = false, reactions: EntryReactionStore? = nil) {
         self.entryWrites = entryWrites
         self.supabase = supabase
         self.scope = scope
         self.multiplayerEnabled = multiplayerEnabled
+        self.reactions = reactions
         self.owner = supabase.auth.currentSession?.user.id
         // SWR: open instantly on the cached newest page.
         guard let owner else { return }
@@ -208,6 +211,15 @@ final class FeedStore: ObservableObject {
             .value
         }
         guard belongsToSession, !Task.isCancelled else { throw CancellationError() }
+        if !hasLoadedOnce {
+            // An empty, uncached scope already has its loading surface.
+            // Prepare this first page as one render; never hold warm content.
+            let liveEntries = rows.map(\.entry).filter {
+                !deletedIds.contains($0.id) && (accessInvalidationRevision[$0.id] ?? 0) <= requestRevision
+            }
+            await reactions?.prepare(liveEntries)
+            guard belongsToSession, !Task.isCancelled else { throw CancellationError() }
+        }
         let current = Dictionary((entries + pendingArrivals).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return rows.compactMap { row in
             guard !deletedIds.contains(row.entry.id),

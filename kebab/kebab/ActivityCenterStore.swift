@@ -145,6 +145,7 @@ final class ActivityCenterStore: ObservableObject {
     private let generation: UUID
     private let currentViewer: () -> UUID?
     private let fetchPage: (UUID?) async throws -> [MultiplayerActivity]
+    private let fetchPreviewEntries: (([UUID]) async throws -> [Entry])?
     @ObservationIgnored let objectWillChange = ObservableObjectPublisher()
     private var serverRows: [MultiplayerActivity] = [] {
         willSet { objectWillChange.send() }
@@ -158,6 +159,15 @@ final class ActivityCenterStore: ObservableObject {
     private(set) var hasMore = false
     private(set) var hasAppliedPage = false
     private var hasSnapshot = false
+    private var previews: [ActivityReplyPreview.Target: ActivityReplyPreview.Presentation] = [:]
+    private var previewAuthorization = UUID()
+    private(set) var expandedGroups: Set<ActivityGroup.ID> = []
+    var viewportAnchor: ActivityGroup.ID?
+    private var pendingAccessRequests: [MultiplayerAccessRequest] = []
+    private var pendingLinkRequests: [SharedEntryLinkRequest] = []
+    private(set) var decisionsFailed = false
+    private var decisionRevision = 0
+    @ObservationIgnored private var decisionRefresh: Task<Void, Never>?
     private var openedReminders: [ReminderOccurrence] = []
     private var mutationRevision = 0
     private var receivedRefreshSignal = false
@@ -171,13 +181,22 @@ final class ActivityCenterStore: ObservableObject {
 
     init(repository: MultiplayerRepository?, viewer: UUID?,
          currentViewer: (() -> UUID?)? = nil,
-         fetchPage: ((UUID?) async throws -> [MultiplayerActivity])? = nil) {
+         fetchPage: ((UUID?) async throws -> [MultiplayerActivity])? = nil,
+         fetchPreviewEntries: (([UUID]) async throws -> [Entry])? = nil) {
         self.repository = repository
         self.viewer = viewer
         self.currentViewer = currentViewer ?? { repository?.supabase.auth.currentSession?.user.id }
         self.fetchPage = fetchPage ?? { cursor in
             guard let repository else { throw CancellationError() }
             return try await repository.activityPage(before: cursor)
+        }
+        if let fetchPreviewEntries {
+            self.fetchPreviewEntries = fetchPreviewEntries
+        } else if let repository {
+            let entries = EntryRepository(supabase: repository.supabase, multiplayerEnabled: true)
+            self.fetchPreviewEntries = entries.fetchEntries
+        } else {
+            self.fetchPreviewEntries = nil
         }
         generation = LocalStore.writeGeneration
         if let viewer, let snapshot = LocalStore.load(Snapshot.self, from: Self.cacheKey(viewer)) {
@@ -195,11 +214,91 @@ final class ActivityCenterStore: ObservableObject {
     var canLoadEarlier: Bool { hasMore && !serverRows.isEmpty }
 
     var rows: [MultiplayerActivity] {
+        if repository != nil && currentViewer() != viewer { return [] }
         if let active = currentViewer(), active != viewer { return [] }
         return serverRows.map { row in
             pending.reduce(row) { value, change in
                 change.notificationIDs.contains(row.id) ? change.applying(to: value) : value
             }
+        }
+    }
+
+    func presentation(for row: MultiplayerActivity) -> ActivityReplyPreview.Presentation? {
+        guard currentViewer() == viewer, generation == LocalStore.writeGeneration,
+              let target = ActivityReplyPreview.Target(row) else { return nil }
+        return previews[target]
+    }
+
+    func clearPreviewAuthorization() {
+        previewAuthorization = UUID()
+        guard !previews.isEmpty else { return }
+        objectWillChange.send()
+        previews = [:]
+    }
+
+    func toggleExpanded(_ group: ActivityGroup.ID) {
+        objectWillChange.send()
+        if !expandedGroups.insert(group).inserted { expandedGroups.remove(group) }
+    }
+
+    var accessRequests: [MultiplayerAccessRequest] {
+        currentViewer() == viewer && generation == LocalStore.writeGeneration ? pendingAccessRequests : []
+    }
+
+    var linkRequests: [SharedEntryLinkRequest] {
+        currentViewer() == viewer && generation == LocalStore.writeGeneration ? pendingLinkRequests : []
+    }
+
+    func resolveDecision(id: UUID) {
+        objectWillChange.send()
+        decisionRevision += 1
+        pendingAccessRequests.removeAll { $0.id == id }
+        pendingLinkRequests.removeAll { $0.id == id }
+    }
+
+    func refreshDecisions() async {
+        if let decisionRefresh { await decisionRefresh.value; return }
+        guard let repository, let viewer, currentViewer() == viewer,
+              generation == LocalStore.writeGeneration else { return }
+        let authorization = previewAuthorization
+        let revision = decisionRevision
+        let task = Task { [weak self] in
+            async let incoming = try? repository.incomingAccessRequests()
+            async let links = try? repository.incomingLinkRequests()
+            let (requests, linkRequests) = await (incoming, links)
+            guard let self, currentViewer() == viewer, self.generation == LocalStore.writeGeneration,
+                  previewAuthorization == authorization, decisionRevision == revision else { return }
+            objectWillChange.send()
+            decisionsFailed = requests == nil || linkRequests == nil
+            if let requests { pendingAccessRequests = requests }
+            if let linkRequests { pendingLinkRequests = linkRequests }
+        }
+        decisionRefresh = task
+        await task.value
+        decisionRefresh = nil
+    }
+
+    private func loadPreviews(for targets: Set<ActivityReplyPreview.Target>)
+        async -> [ActivityReplyPreview.Target: ActivityReplyPreview.Presentation]? {
+        guard !targets.isEmpty, let fetchPreviewEntries else { return [:] }
+        do {
+            let ids = targets.reduce(into: Set<UUID>()) { ids, target in
+                ids.insert(target.entryID)
+                ids.insert(target.rootID)
+            }
+            let subjects = try await readWithDeadline { try await fetchPreviewEntries(Array(ids)) }
+            let known = Set(subjects.map(\.id))
+            let parents = Set(subjects.compactMap(\.parent_id)).subtracting(known)
+            // A missing parent must not discard an authorized exact preview.
+            let context = parents.isEmpty ? [] : (try? await readWithDeadline {
+                try await fetchPreviewEntries(Array(parents))
+            }) ?? []
+            let presentations = ActivityReplyPreview.presentations(for: targets, from: subjects + context)
+            return Dictionary(uniqueKeysWithValues: targets.compactMap { target in
+                presentations[target.notificationID].map { (target, $0) }
+            })
+        } catch {
+            return nil
         }
     }
 
@@ -272,6 +371,10 @@ final class ActivityCenterStore: ObservableObject {
         refreshTask = nil
         receivedRefreshSignal = false
         receivedRetry = false
+        previews = previews.filter { !revoked.contains($0.key.notificationID) }
+        previewAuthorization = UUID()
+        pendingAccessRequests.removeAll { $0.target_entry_id == id }
+        pendingLinkRequests.removeAll { $0.entry_id == id }
         serverRows.removeAll { revoked.contains($0.id) }
         // Batches are atomic. A batch containing a withdrawn receipt must
         // not be replayed against the old membership.
@@ -357,7 +460,23 @@ final class ActivityCenterStore: ObservableObject {
                 Self.log.debug("Decoded activity response, count=\(fetched.count)")
                 var seen: Set<UUID> = []
                 let combined = cursor == nil ? fetched : serverRows + fetched
-                serverRows = combined.filter { seen.insert($0.id).inserted }
+                let rows = combined.filter { seen.insert($0.id).inserted }
+                let activePreviews = Set(rows.compactMap(ActivityReplyPreview.Target.init))
+                let previewEpoch = previewAuthorization
+                let targets = cursor == nil ? activePreviews : activePreviews.subtracting(previews.keys)
+                let presentation = await loadPreviews(for: targets)
+                guard requestID == request, !Task.isCancelled, currentViewer() == viewer,
+                      generation == LocalStore.writeGeneration else { return }
+                guard expectedMutation == mutationRevision else { continue }
+                let canApplyPreviews = previewEpoch == previewAuthorization && presentation != nil
+                let retained = previews.filter {
+                    activePreviews.contains($0.key) && (!canApplyPreviews || !targets.contains($0.key))
+                }
+                let nextPreviews = canApplyPreviews
+                    ? retained.merging(presentation ?? [:]) { _, fresh in fresh } : retained
+                if rows == serverRows && nextPreviews != previews { objectWillChange.send() }
+                previews = nextPreviews
+                if rows != serverRows { serverRows = rows }
                 hasMore = canContinue
                 hasAppliedPage = true
                 hasSnapshot = true
@@ -387,8 +506,14 @@ final class ActivityCenterStore: ObservableObject {
     }
 
     private func fetchPageWithDeadline(_ cursor: UUID?) async throws -> [MultiplayerActivity] {
-        try await withThrowingTaskGroup(of: [MultiplayerActivity].self) { group in
-            group.addTask { @MainActor in try await self.fetchPage(cursor) }
+        try await readWithDeadline { try await self.fetchPage(cursor) }
+    }
+
+    private func readWithDeadline<Value: Sendable>(
+        _ read: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+        try await withThrowingTaskGroup(of: Value.self) { group in
+            group.addTask { @MainActor in try await read() }
             group.addTask {
                 try await Task.sleep(for: Self.pageTimeout)
                 throw URLError(.timedOut)
