@@ -32,6 +32,11 @@ Version **1.0 (138)** signed from `4bc5fd5ed57af69054e6f19de7851f50b91130fd` on
   cacheless launch, offline relaunch, revocation during hydration,
   exact Activity navigation and badge changes. Physical APNs delivery
   and physical launch timings remain unverified.
+- Apple accepted the upload at **9:53:58 p.m. ET** on December 30, 2026.
+  Both `kebab-beta` and `kebab-beta-ext` showed **Testing** for
+  **1.0 (138)** by **9:59 p.m. ET**.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) · [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Delivery/Verified/testflight-verification.json).
 
 [Latency audit](LATENCY-RELIABILITY-AUDIT.md) ·
 [Verification and recordings](LATENCY-RELIABILITY-VERIFICATION.md) ·

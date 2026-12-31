@@ -101,6 +101,12 @@ the generic lock-screen copy, badge fallback and treatment of delayed alerts
 after a login change. [Apple APNs request behavior](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns)
 · [Apple background delivery behavior](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
 
+The smallest direct pilot to review is a content-free alert generated from
+the authorized outbox, with an opaque route and the existing account-bound
+badge reconciliation. It would require accepting a generic alert after a
+missed wake or account change. Actor names, previews and badge totals would
+still require current authorization before presentation.
+
 ## Budgets for the next device pass
 
 These targets describe Kebab-controlled work on a supported physical iPhone.

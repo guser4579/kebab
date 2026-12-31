@@ -81,7 +81,8 @@ receipt suppression, APNs correlation and expired-token handling.
 The badge and reminder contracts passed for schedule materialization,
 cancellation, grouping and multiple devices. The fixtures mock APNs.
 [Notification contract](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Candidate/local-notification.log)
-· [Badge and reminder contract](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Candidate/local-badges.log).
+· [Badge and reminder contract](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Candidate/local-badges.log)
+· [Reminder occurrence regression](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Candidate/local-reminders.log).
 
 Hosted checks passed for exact presentation context, private reminders,
 independent per-user counts, access revocation and Realtime isolation.
@@ -91,6 +92,23 @@ against the host wall clock. The tests removed all **seven** synthetic
 accounts created by the two runs.
 [Hosted latency contract](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Candidate/hosted-latency.log)
 · [Hosted authorization](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Candidate/hosted-authorization.log).
+
+## Signed build and TestFlight
+
+Apple Distribution signed **1.0 (138)** from
+`4bc5fd5ed57af69054e6f19de7851f50b91130fd` on `codex/latency-reliability-138`.
+The exact export passed strict local signature and entitlement validation,
+including production APNs and the remote notification background mode.
+Apple accepted the upload at **9:53:58 p.m. ET** on December 30, 2026.
+By **9:59 p.m. ET**, both groups showed **Testing** for the exact build.
+Internal distribution was automatic. External distribution completed
+TestFlight Beta App Review with automatic tester notification enabled.
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Delivery/Verified/Kebab-1.0-138.xcarchive)
+· [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Delivery/Verified/ipa-verification.json)
+· [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Delivery/Verified/upload.log)
+· [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Delivery/Verified/testflight-verification.json).
 
 ## Physical iPhone checklist
 
