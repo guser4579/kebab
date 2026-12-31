@@ -2412,6 +2412,17 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 Basalt private")).firstMatch
             .waitForExistence(timeout: 8))
         capture("141-offline-personal-detail")
+        tap(app.buttons["Back"].firstMatch)
+        let shared = match141("footbridge plan")
+        search141("footbridge", field: offline)
+        XCTAssertTrue(app.staticTexts["No matches in saved entries"].waitForExistence(timeout: 12))
+        XCTAssertFalse(shared.exists)
+        capture("141-offline-shared-hidden")
+        try setVisual103("network/up", port: 55592)
+        tap(app.buttons["Retry search sync"])
+        XCTAssertTrue(shared.waitForExistence(timeout: 12))
+        XCTAssertEqual(offline.value as? String, "footbridge")
+        capture("141-reconnect-restored-shared")
     }
 
     func testRetrieval141ScopeAndFilters() throws {
