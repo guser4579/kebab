@@ -2427,7 +2427,11 @@ final class NativeProbeTests: XCTestCase {
 
         try setVisual103("reactions/available", port: 55588)
         try setVisual103("network/up", port: 55588)
-        XCTAssertTrue(chip.waitForExistence(timeout: 22))
+        // The loopback gateway changes its HTTP response without a system
+        // network-path or WebSocket event. Foreground activation revalidates.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(chip.waitForExistence(timeout: 12))
         XCTAssertEqual(action.frame.minY, y, accuracy: 1)
         capture("140-reconciled-reaction-slot")
     }
