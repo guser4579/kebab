@@ -87,13 +87,14 @@ struct EntryReactionChips: View {
                 }
                 .padding(.vertical, Style.Spacing.reactionGroup)
                 .transition(reduceMotion ? .identity : .opacity)
-            } else if bucket?.loading == true {
+            } else if store?.isAwaitingInitialResult(for: entry) == true {
                 Capsule()
                     .fill(Style.Color.elevatedSurface)
                     .frame(width: Style.Icon.actionHit, height: Style.Spacing.x3)
                     .frame(height: Style.Icon.actionHit, alignment: .center)
                     .padding(.vertical, Style.Spacing.reactionGroup)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(bucket?.loading == false ? 0 : 1)
                     .accessibilityHidden(true)
                     .transition(reduceMotion ? .identity : .opacity)
             } else {

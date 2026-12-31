@@ -129,7 +129,6 @@ final class ActivityCenterStore: ObservableObject {
         case initialLoading, loaded, confirmedEmpty, refreshing, failed
     }
 
-    private static let pageTimeout: Duration = .seconds(12)
     private static let log = Logger(subsystem: "com.sean.kebab", category: "Activity Center")
 
     private struct Snapshot: Codable {
@@ -286,11 +285,11 @@ final class ActivityCenterStore: ObservableObject {
                 ids.insert(target.entryID)
                 ids.insert(target.rootID)
             }
-            let subjects = try await readWithDeadline { try await fetchPreviewEntries(Array(ids)) }
+            let subjects = try await ReadModelHydration.withDeadline { try await fetchPreviewEntries(Array(ids)) }
             let known = Set(subjects.map(\.id))
             let parents = Set(subjects.compactMap(\.parent_id)).subtracting(known)
             // A missing parent must not discard an authorized exact preview.
-            let context = parents.isEmpty ? [] : (try? await readWithDeadline {
+            let context = parents.isEmpty ? [] : (try? await ReadModelHydration.withDeadline {
                 try await fetchPreviewEntries(Array(parents))
             }) ?? []
             let presentations = ActivityReplyPreview.presentations(for: targets, from: subjects + context)
@@ -506,22 +505,7 @@ final class ActivityCenterStore: ObservableObject {
     }
 
     private func fetchPageWithDeadline(_ cursor: UUID?) async throws -> [MultiplayerActivity] {
-        try await readWithDeadline { try await self.fetchPage(cursor) }
-    }
-
-    private func readWithDeadline<Value: Sendable>(
-        _ read: @escaping @MainActor () async throws -> Value
-    ) async throws -> Value {
-        try await withThrowingTaskGroup(of: Value.self) { group in
-            group.addTask { @MainActor in try await read() }
-            group.addTask {
-                try await Task.sleep(for: Self.pageTimeout)
-                throw URLError(.timedOut)
-            }
-            defer { group.cancelAll() }
-            guard let result = try await group.next() else { throw CancellationError() }
-            return result
-        }
+        try await ReadModelHydration.withDeadline { try await self.fetchPage(cursor) }
     }
 
     private enum ActivityPagingError: Error { case repeatedCursor }

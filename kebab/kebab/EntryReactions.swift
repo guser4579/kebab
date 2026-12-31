@@ -136,6 +136,10 @@ final class EntryReactionStore {
         return pending.filter { $0.entryID == entry.id }.reduce(confirmed) { $1.applying(to: $0) }
     }
 
+    func isAwaitingInitialResult(for entry: Entry) -> Bool {
+        isAvailable(entry) && buckets[entry.id]?.confirmedInSession != true && personalSnapshot(for: entry) == nil
+    }
+
     private func personalSnapshot(for entry: Entry) -> Snapshot? {
         guard entry.user_id == viewer, entry.share_context_id == nil,
               !sharedRoots.contains(entry.root_id ?? entry.id) else { return nil }
@@ -150,9 +154,12 @@ final class EntryReactionStore {
             guard isAvailable(entry), !bucket(for: entry).confirmedInSession else { return nil }
             return entry.id
         }
-        for offset in stride(from: 0, to: ids.count, by: 100) {
-            guard hasSession, !Task.isCancelled else { return }
-            await fetch(Array(ids.dropFirst(offset).prefix(100)))
+        guard !ids.isEmpty else { return }
+        _ = try? await ReadModelHydration.withDeadline {
+            for offset in stride(from: 0, to: ids.count, by: 100) {
+                guard self.hasSession, !Task.isCancelled else { return }
+                await self.fetch(Array(ids.dropFirst(offset).prefix(100)))
+            }
         }
     }
 
