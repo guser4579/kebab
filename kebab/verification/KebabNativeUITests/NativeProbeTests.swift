@@ -20,14 +20,21 @@ final class NativeProbeTests: XCTestCase {
             let field = app.textFields.firstMatch
             field.tap()
             field.typeText(email)
+            let existingMailIDs = Set(try mail().compactMap { $0["ID"] as? String })
             app.buttons["Next"].tap()
             XCTAssertTrue(app.staticTexts["Enter your code"].waitForExistence(timeout: 10))
-            let messages = try mail()
-            let row = try XCTUnwrap(messages.first { row in
-                (row["Subject"] as? String)?.contains("shared with you") != true &&
-                    (row["To"] as? [[String: String]])?.contains(where: { $0["Address"] == email }) == true
-            })
-            let id = try XCTUnwrap(row["ID"] as? String)
+            var newCodeID: String?
+            let newCode = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                newCodeID = (try? self.mail())?.first { row in
+                    guard let id = row["ID"] as? String else { return false }
+                    return !existingMailIDs.contains(id) &&
+                        (row["Subject"] as? String)?.contains("shared with you") != true &&
+                        (row["To"] as? [[String: String]])?.contains(where: { $0["Address"] == email }) == true
+                }?["ID"] as? String
+                return newCodeID != nil
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [newCode], timeout: 10), .completed)
+            let id = try XCTUnwrap(newCodeID)
             let message = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(string: "http://127.0.0.1:55543/api/v1/message/\(id)")!)) as? [String: Any]
             let body = (message?["Text"] as? String ?? "") + (message?["HTML"] as? String ?? "")
             let range = try XCTUnwrap(body.range(of: #"\d{6}"#, options: .regularExpression))
@@ -454,7 +461,7 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testActivityAccessibility136ComposerLargeLight() throws {
-        try verifyComposer123(appearance: "light", oneLine: "A note", checksControlAlignment: true)
+        try verifyComposer123(appearance: "light", oneLine: "A note", checksControlAlignment: true, viewer: "blake")
     }
 
     func testActivityAccessibility136ComposerLargerDark() throws {
@@ -466,8 +473,9 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func verifyComposer123(appearance: String, oneLine: String = "Make an entry",
-                                   checksControlAlignment: Bool = false, preservesDefaultHeight: Bool = false) throws {
-        try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
+                                   checksControlAlignment: Bool = false, preservesDefaultHeight: Bool = false,
+                                   viewer: String = "avery") throws {
+        try launch(as: viewer, gateway: 55566, fixture: "invitation-114", appearance: appearance)
         let editor = app.textViews["composer-editor"].firstMatch
         let capsule = app.descendants(matching: .any)["composer-capsule"].firstMatch
         let plus = app.buttons["composer-options-toggle"].firstMatch
