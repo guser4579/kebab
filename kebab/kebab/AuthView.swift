@@ -183,6 +183,9 @@ struct AuthView: View {
 
         if stackBottom - regionTop >= WelcomeDemoStackView.designHeight * scale {
             WelcomeDemoStackView()
+                // Keep the decorative examples within their authored card
+                // geometry. The real headline, forms and links scale normally.
+                .dynamicTypeSize(...DynamicTypeSize.large)
                 .frame(width: geo.size.width)
                 .scaleEffect(scale, anchor: .top)
                 .offset(y: top)
@@ -190,7 +193,7 @@ struct AuthView: View {
         }
     }
 
-    // MARK: - Email
+    // MARK: - Form layout
 
     // Keep the input and recovery controls reachable with the keyboard up,
     // including the smallest screen at accessibility sizes.
