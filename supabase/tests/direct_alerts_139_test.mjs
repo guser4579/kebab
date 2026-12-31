@@ -175,6 +175,7 @@ await simulate(Response.json({ reason: "TooManyRequests" }, { status: 429 }), "r
 assert.equal(simulations[1].acknowledgements[0].delay, 30);
 await simulate(Response.json({ reason: "Unregistered", timestamp: Date.now() - 1000 }, { status: 410 }), "closed");
 assert.equal(simulations[2].invalidations.length, 1);
+assert(Date.parse(simulations[2].invalidations[0][1]) <= Date.parse(rows.reactions.enqueued_at));
 await simulate(new Error("network stopped responding"), undefined);
 assert.equal(simulations[3].requests.length, 1);
 

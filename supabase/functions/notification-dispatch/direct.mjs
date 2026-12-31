@@ -87,9 +87,14 @@ async function sendDelivery({ device, options, send, finish, invalidate, trace }
   const retryAfter = providerRetry(response.status, reason, response.headers.get("retry-after"));
   await finish(device, retryAfter === null ? "closed" : "retry", retryAfter ?? 0);
   if (response.status === 410 || invalidTokenReasons.has(reason)) {
-    const cutoff = Number.isFinite(report?.timestamp) && report.timestamp > 0
-      ? Math.min(started, report.timestamp) : started;
-    await invalidate(device.token, new Date(cutoff).toISOString());
+    // A newer login can refresh the same token while this alert is queued.
+    // A rejection for the older job must not retire its new registration.
+    const queuedAt = Date.parse(device.enqueued_at);
+    if (Number.isFinite(queuedAt)) {
+      const cutoff = Number.isFinite(report?.timestamp) && report.timestamp > 0
+        ? Math.min(queuedAt, report.timestamp) : queuedAt;
+      await invalidate(device.token, new Date(cutoff).toISOString());
+    }
   }
 }
 

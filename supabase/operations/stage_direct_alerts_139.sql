@@ -1,6 +1,6 @@
 -- Apply after the additive direct-alert migration and Edge deployment.
--- To pause direct delivery, reset this function option and deactivate the
--- recovery job. The older alert and badge schedules keep their own paths.
+-- To pause direct delivery, remove its private configuration row and
+-- deactivate its recovery job. Older alert and badge schedules are separate.
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
@@ -15,8 +15,9 @@ begin
   end if;
 end $$;
 
-alter function kebab_private.queue_direct_job_139() set kebab.direct_alert_endpoint =
-  'https://bjhyaqjimicxtgulvnrl.supabase.co/functions/v1/notification-dispatch/direct-event';
+insert into kebab_private.notification_settings_139(singleton, direct_event_url)
+values (true, 'https://bjhyaqjimicxtgulvnrl.supabase.co/functions/v1/notification-dispatch/direct-event')
+on conflict (singleton) do update set direct_event_url = excluded.direct_event_url;
 
 select cron.schedule('kebab-direct-recovery-139', '* * * * *', $job$
   select kebab_private.materialize_direct_reminders_139();

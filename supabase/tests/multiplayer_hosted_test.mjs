@@ -552,10 +552,93 @@ async function runComposer107() {
   console.log("Attachment-only reply, ordering, Realtime, Activity Center, idempotency, author edits, and tombstone access passed.");
 }
 
+async function verifyDirectAlerts139() {
+  stage = "creating isolated direct-alert accounts";
+  const [owner, member, outsider] = await Promise.all(
+    ["owner", "member", "outsider"].map(role => signIn(`${role}-direct-139-${fixtureTag}@kebab.example`))
+  );
+  const rpc = (user, name, body = {}, status) =>
+    request(`/rest/v1/rpc/${name}`, { jwt: user?.jwt, method: "POST", body, status });
+
+  const subject = await createEntry(request, owner, "Synthetic hosted direct-alert entry");
+  const share = await rpc(owner, "multiplayer_share_with_email", {
+    p_entry_id: subject, p_email: member.email, p_mutation_id: randomUUID(),
+    p_opaque_token: randomBytes(32).toString("base64url"),
+  });
+  const badgeBefore = await rpc(owner, "multiplayer_activity_unread_count_137");
+  const device = randomUUID();
+  const binding = randomUUID();
+  // A random token for this disposable registration has no physical
+  // recipient. APNs should reject it as invalid when the real worker runs.
+  assert.equal(await rpc(owner, "notification_register_device_139", {
+    p_device: device, p_token: randomBytes(32).toString("hex"), p_binding: binding, p_badge_binding: binding,
+  }), true);
+
+  const managementToken = process.env.SUPABASE_ACCESS_TOKEN ?? execFileSync(
+    "/usr/bin/security", ["find-generic-password", "-s", "Supabase CLI", "-w"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  ).trim();
+  async function inspectDelivery() {
+    const query = `
+      select j.enqueued_at, j.wakeup_at, j.claimed_at, g.closes_at,
+        exists(select 1 from kebab_private.notification_devices_135 where id = '${device}') as device_present
+      from kebab_private.notification_jobs_139 j
+      join kebab_private.notification_groups_135 g on g.id = j.group_id
+      where g.user_id = '${owner.id}' and g.thread_id = '${subject}' and g.family = 'comments';
+    `;
+    // Both variable identifiers are UUIDs assigned to this exact fixture.
+    assert([device, owner.id, subject].every(value => /^[a-f0-9-]{36}$/.test(value)));
+    const response = await fetch(`https://api.supabase.com/v1/projects/${project}/database/query`, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(12_000),
+      headers: { Authorization: `Bearer ${managementToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    if (!response.ok) throw new Error(`Unexpected HTTP ${response.status}.`);
+    return (await response.json())[0];
+  }
+
+  try {
+    stage = "committing authorized direct-alert activity";
+    const observe = checkRealtime ? await observeShare({ recipient: owner, outsider }) : null;
+    const comment = randomUUID();
+    const beforeWrite = new Date().toISOString();
+    await rpc(member, "multiplayer_append_reply", {
+      p_context_id: share.context_id, p_entry_id: comment, p_parent_id: subject,
+      p_content: "Synthetic hosted comment", p_mutation_id: randomUUID(),
+    });
+    const afterWrite = new Date().toISOString();
+    await observe?.();
+    assert.equal(await rpc(owner, "multiplayer_activity_unread_count_137"), badgeBefore + 1);
+    assert.equal(await rpc(outsider, "multiplayer_activity_unread_count_137"), 0);
+    assert.deepEqual(await rpc(outsider, "notification_resolve_direct_139", {
+      p_route: randomUUID(), p_device: device, p_binding: binding,
+    }), []);
+
+    stage = "post-commit direct wakeup and grouped provider dispatch";
+    let observation;
+    for (let count = 0; count < 40; count++) {
+      observation = await inspectDelivery();
+      if (observation?.claimed_at && !observation.device_present) break;
+      await wait(1750);
+    }
+    console.log(JSON.stringify({ eventKind: "comments", beforeWrite, afterWrite, ...observation }));
+    assert(observation?.wakeup_at && observation.claimed_at);
+    assert(Date.parse(observation.wakeup_at) < Date.parse(observation.closes_at));
+    assert(Date.parse(observation.claimed_at) >= Date.parse(observation.closes_at));
+    assert.equal(observation.device_present, false, "APNs invalidation must remove the disposable token");
+    assert.equal(await rpc(owner, "multiplayer_activity_unread_count_137"), badgeBefore + 1);
+    console.log("Hosted post-commit wake, group close, APNs invalid token removal and authoritative unread state passed.");
+  } finally {
+    await rpc(owner, "notification_unregister_device_135", { p_device: device });
+  }
+}
+
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--app-icon-badge-137") || process.argv.includes("--notification-latency-138")) {
+  if (process.argv.includes("--direct-alerts-139")) {
+    await verifyDirectAlerts139();
+  } else if (process.argv.includes("--app-icon-badge-137") || process.argv.includes("--notification-latency-138")) {
     await runAppIconBadge137({
       request, signIn, observeSignal: checkRealtime ? observeShare : undefined,
       verifyPresentation: process.argv.includes("--notification-latency-138"),
