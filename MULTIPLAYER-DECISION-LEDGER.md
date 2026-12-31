@@ -1,8 +1,18 @@
 # Kebab multiplayer v1 decision ledger
 
-**Updated:** December 30, 2026
+**Updated:** December 31, 2026
 
-## Direct-share product decision
+## First Experience · December 31, 2026
+
+The approved FE1–10 scope permits a small original illustration on arrival and an optional profile edit at the first eligible owner invitation. An authenticated owner choosing email or Copy Link can be offered a name when a current profile read confirms it is absent. A missing photograph alone is insufficient. Allow a skip, remember dismissal for the account on this installation and leave Account available. Profile persistence is a separate operation. Resume email editing or explicit copy confirmation. Never mint an invitation, write the pasteboard or send from the profile completion callback. A share menu, export, preview or membership check alone is never profile intent.
+
+Explicit acceptance remains authoritative for current reusable invitations, including existing accounts. Only the permitted preview precedes joining. Preserve the existing expiration, revocation and already-member rules. The direct-share statement immediately below describes the original implementation. It does not describe present-day reusable invitations. No grant, push, retention, pricing or backend change was authorized here.
+
+A first empty All is a narrow presentation decision after interactive OTP confirmation and an empty live read. Local history can suppress help. It cannot grant access. Return to quiet emptiness after use. During capture a missing restored destination needs an explicit choice. During voluntary sign-out warn before discarding unsynced work. Mandatory cleanup stays unconditional.
+
+[Discovery](FIRST-EXPERIENCE-TECHNICAL-DISCOVERY.md) · [Implementation and verification](FIRST-EXPERIENCE-VERIFICATION.md)
+
+## Direct-share product decision · original v1 history
 
 - A verified existing account gets active access immediately, with an All-feed
   row and one generic Activity Center item. There is no acceptance screen.

@@ -180,6 +180,29 @@ final class NativeProbeTests: XCTestCase {
         capture("fe-retired-after-relaunch")
     }
 
+    func testFirstExperiencePhotoCancel() throws {
+        let before = try invitationAttempts()
+        try startFirstShare("Share by email")
+        let name = app.textFields["Name or nickname"]
+        tap(name)
+        name.typeText("Ferry Reader")
+        let photo = app.buttons["Add photo (optional)"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        tap(photo)
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        capture("fe-picker-open")
+        tap(cancel)
+        XCTAssertTrue(photo.waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, "Ferry Reader")
+        XCTAssertEqual(try invitationAttempts(), before)
+        capture("fe-picker-cancel")
+        tap(app.buttons["Continue without a name"])
+        XCTAssertTrue(app.textFields["Recipient’s email"].waitForExistence(timeout: 8))
+        XCTAssertEqual(try invitationAttempts(), before)
+        capture("fe-picker-resumed")
+    }
+
     func testFirstExperienceSaveEmail() throws {
         let before = try invitationAttempts()
         try startFirstShare("Share by email")
@@ -3495,9 +3518,14 @@ final class NativeProbeTests: XCTestCase {
         let full = app.textViews["full-screen-text-editor"].firstMatch
         let preview = app.descendants(matching: .any)["composer-link-preview"].firstMatch
 
-        func stage(_ name: String, into editor: XCUIElement, fromMenu: Bool = false) {
+        func stage(_ name: String, into editor: XCUIElement) {
             let domain = "\(name)-\(suffix).local"
-            paste121("https://\(domain)/Path?ref=original%2Fvalue#section", into: editor, fromMenu: fromMenu)
+            if !app.keyboards.firstMatch.exists { tap(editor) }
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+            let link = "https://\(domain)/Path?ref=original%2Fvalue#section"
+            UIPasteboard.general.setItems([["public.utf8-plain-text": link, "public.url": URL(string: link)!]],
+                                           options: [.localOnly: true])
+            pasteFromMenu121(editor)
             XCTAssertTrue(preview.waitForExistence(timeout: 7))
             let domainLabel = preview.staticTexts[domain].firstMatch
             XCTAssertTrue(domainLabel.waitForExistence(timeout: 7) || preview.label.contains(domain))
@@ -3682,8 +3710,7 @@ final class NativeProbeTests: XCTestCase {
             "public.png": try XCTUnwrap(image.pngData()),
             "public.url": URL(string: "https://example.local/copied-image")!
         ]], options: [.localOnly: true])
-        full.typeKey("v", modifierFlags: .command)
-        allowPaste121()
+        pasteFromMenu121(full)
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["composer-link-preview"].exists)
         capture("121-pasted-image-full-editor")
@@ -3699,8 +3726,7 @@ final class NativeProbeTests: XCTestCase {
             return nil
         }
         UIPasteboard.general.setItemProviders([provider], localOnly: true, expirationDate: nil)
-        full.typeKey("v", modifierFlags: .command)
-        allowPaste121()
+        pasteFromMenu121(full)
         XCTAssertTrue(preview.buttons["Remove Pasted notes.pdf"].waitForExistence(timeout: 10))
         tap(app.buttons["Close editor"])
         XCTAssertTrue(compact.waitForExistence(timeout: 6))
@@ -3771,15 +3797,14 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func pasteFromMenu121(_ editor: XCUIElement) {
-        tap(editor)
-        let insertion = editor.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: 32, dy: 26))
-        insertion.press(forDuration: 0.85)
+        // An active insertion point already offers Paste on a second tap.
+        // Do not dismiss that menu by following it with a long press.
+        let insertion = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.5))
         let menuPaste = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Paste")).firstMatch
+        insertion.tap()
         if !menuPaste.waitForExistence(timeout: 2) {
-            let alternate = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.08))
-            alternate.tap()
-            if !menuPaste.waitForExistence(timeout: 2) { alternate.press(forDuration: 0.85) }
+            insertion.tap()
+            if !menuPaste.waitForExistence(timeout: 2) { insertion.press(forDuration: 0.85) }
         }
         XCTAssertTrue(menuPaste.waitForExistence(timeout: 6))
         tap(menuPaste)
@@ -3846,7 +3871,7 @@ final class NativeProbeTests: XCTestCase {
     }
 
     private func mail() throws -> [[String: Any]] {
-        let url = URL(string: "http://127.0.0.1:55543/api/v1/messages")!
+        let url = URL(string: "http://127.0.0.1:55543/api/v1/messages?limit=1000")!
         let inbox = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
         return try XCTUnwrap(inbox?["messages"] as? [[String: Any]])
     }
@@ -4993,6 +5018,7 @@ final class NativeProbeTests: XCTestCase {
         } else {
             XCTAssertTrue(notice.exists, app.debugDescription)
             XCTAssertTrue(notice.staticTexts["Camera is unavailable on this device."].exists)
+            capture("108-camera-unavailable")
             tap(notice.buttons["OK"])
         }
         XCTAssertTrue(app.textViews["composer-editor"].firstMatch.exists)

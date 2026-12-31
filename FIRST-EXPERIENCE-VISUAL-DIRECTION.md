@@ -74,3 +74,11 @@ Step descriptions, not observed animation, show Linear returning labels, reminde
 - [developer.apple.com highlightingappfeatureswithtipkit](https://developer.apple.com/documentation/tipkit/highlightingappfeatureswithtipkit)
 - [developer.apple.com onboarding](https://developer.apple.com/design/human-interface-guidelines/onboarding)
 - [Camera recovery](https://refero.design/screens/8f7d0fcc-630c-4a73-89ee-d4b6ca84e7cc)
+
+## Critique after integration
+
+The former stack gave a quick picture of a feed, but the visible actions were fictional. Its faded fragments also left the main question cut in half by the keyboard. Friday’s slightly uncertain question and Sunday’s concrete reply now do the explaining. The blue door gives both fragments a place. Its smaller return belongs only to the genuine empty moment. An ordinary first entry gets all the same space as a hundredth one. The second frame is deliberately quieter than the first.
+
+At compact width the invitation explanation needs room. Leave the sheet scrollable and the focused action above the keyboard. The same sheet can become the name editor, a recoverable error, or a recipient field. Keep the photo optional and subordinate. In dark mode, hierarchy comes from the native field surface, name and single primary action. Recovery text stays in the sheet. Skip has a real target. The color accent is never the only clue to meaning.
+
+Frame inspection caught two problems that still images concealed. An accepted invitation briefly exposed onboarding behind the dismissal. Retire first-use eligibility on real acceptance and suppress it during the exact route. A destructive accessibility element covered the entire actions sheet and landed on filing. Constrain the destructive target to its own row. Recheck both compact and standard widths after changing either the sheet or its label. Review the [paired images, timing samples and exceptions](FIRST-EXPERIENCE-VERIFICATION.md) before reusing this treatment elsewhere.

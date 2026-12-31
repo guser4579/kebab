@@ -75,6 +75,26 @@ details yourself. The manifest establishes evidence presence and test
 results. XCTest accessibility labels, values and actions do not establish
 spoken VoiceOver traversal or physical haptic feel.
 
+## First Experience native replay
+
+Use the same app and harness runner above. Start the existing loopback Supabase, SMTP sink and gateway. On a disposable fixture run `node supabase/tests/multiplayer_invitation_simulator.mjs --extended-activity --client-118 --first-experience` with the loopback environment. Use its 55566 listener only. The optional routes intercept synthetic profile failures and count invitation operations. The collection adapter supplies two missing local operations for a synthetic owner. These routes are test fixtures. Never enable them against a deployed service.
+
+Use a new output directory per invocation, reset only the designated test application and its disposable simulator keychain between independent journeys, and keep the same session within a relaunch test. Avoid simultaneous paste tests. Check Mailpit fixture recency and OTP cooldown before a repeat. Record initial failures. Use the matching existing device and fixture flags for 108, 114, 121, 126, 127, 131 and 141 as documented here and in NativeProbeTests.
+
+| Native test suffix after testFirstExperience | Expected evidence | Important boundary |
+|---|---|---|
+| Capture | fe-new-all, fe-first-row, fe-email | Immediate focus, real typed content and restored entry. Baseline 141 has no profile sheet. |
+| EmptyAgain | fe-returning-empty | Delete only the test entry, then relaunch. |
+| CollectionDraft | fe-child-found | Destination and text across closure, one insertion, then retrieval. |
+| ExitAndEmpty | fe-zero-random, fe-restored-draft | No fake activity or results. Cancel sign-out, then relaunch. |
+| SaveEmail | fe-saved-name-email | Same recipient field, no delivery. |
+| CopyRetry | fe-name-retry, fe-copy-confirm, fe-link-created | Reject a save, preserve input, inspect pasteboard sentinel and operation counts before confirming. |
+| PhotoCancel | fe-picker-cancel, fe-picker-resumed | Native picker return preserves the name. Skip resumes email without a request. |
+| SkipLinkAndCancel | fe-retired-after-relaunch | No clipboard change or repeated offer. |
+| LookupFailureAndDismissal | fe-dismiss-retired | Unknown bypass, fresh eligible read, then retirement. |
+
+Also exercise testClient114RetainsInvitationThroughSignup with fe-arrived-after-signup. Inspect the interval between preview dismissal and exact detail in the recording. Use the current shared header and actual target text. Exercise testSharedActivity131OwnOfflineReplyPromotesOnceAfterRelaunch using the follow-up receipt fixture. For testClient108CameraUsesTheCompactAttachmentRoute request 108-native-camera or 108-camera-unavailable according to the actual simulator capability. For retrieval accessibility use 141-accessibility-exact-result. Review the permission UI, clipboard, retry and scroll behavior manually in addition to assertions. Keep the local sink and any operational exports private. Check fixture ownership before cleanup and verify counts afterward.
+
 ## Service checks
 
 Run the relevant checked-in loopback contracts, for example

@@ -1,5 +1,15 @@
 # Kebab engineering guide
 
+## First Experience ownership · Build 142
+
+Use [discovery](FIRST-EXPERIENCE-TECHNICAL-DISCOVERY.md), [implementation plan](FIRST-EXPERIENCE-IMPLEMENTATION-PLAN.md), [visual direction](FIRST-EXPERIENCE-VISUAL-DIRECTION.md) and [verification](FIRST-EXPERIENCE-VERIFICATION.md) together. A prompt, an approved design, a runtime fact and an Apple distribution state answer different questions.
+
+- AuthViewModel supplies interactive confirmation evidence. FeedStore and SearchCorpusStore supply current readiness. MainAppView arbitrates real destinations, drafts, authorization and first-capture presentation. FirstExperience stores only account-specific retirement booleans. It never stores the example, a schedule, a credential or an analytics record. Clear flags on account deletion. Retain skips across ordinary sign-out.
+- Compose in the existing editor. Keep the feed draft’s destination beside the current account’s draft. Never file to All silently when a child disappears. ScopeFeedView owns the breadcrumb. Keep exact retrieval, filters and Random replacement with their existing owners.
+- MultiplayerShareView owns the visit and the inert InvitationContinuation. ProfileStore owns edits and refreshed identity. Recheck owner, foreground presentation and fresh root authorization across suspension. Keep delivery in the established invitation path. A browser preview or saved profile never joins anyone. Explicit Markdown destinations remain local user choices.
+- Use Style and EntryPartialSheet, their focus, motion, hit targets and keyboard behavior. WelcomeDemoStackView owns the original vector drawing. No additional haptic or looping timer. Stop the empty illustration on interaction. Treat proof, a failure or editable work as more important than optional help.
+- Revalidate reminder time after permission changes. Keep the private note in the open editor. Outbox and existing draft stores own pending work. Settings warns before voluntary loss. No account or invitation state is transferable by switching users.
+
 ## Authority for a change
 
 Read the current [Decision Ledger](MULTIPLAYER-DECISION-LEDGER.md), relevant
