@@ -2503,6 +2503,33 @@ final class NativeProbeTests: XCTestCase {
         capture("141-random-back-to-landing")
     }
 
+    func testRetrieval141RepresentativeArchive() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let field = openSearch141()
+        for (query, excerpt) in [
+            ("Notebook margin quote", "Notebook margin quote"),
+            ("snowy blankets", "first snowy evening"),
+            ("weekend oranges", "Weekend errands"),
+            ("Astronomy field guide", "Astronomy field guide"),
+            ("Casey Fixture", "Harbor planning")
+        ] {
+            search141(query, field: field)
+            XCTAssertTrue(match141(excerpt).waitForExistence(timeout: 10), query)
+        }
+        search141("Foxen zqvnoentry141", field: field)
+        XCTAssertTrue(app.staticTexts["Possible matches"].waitForExistence(timeout: 10))
+        capture("141-possible-matches")
+        search141("folding bike joke", field: field)
+        let photo = match141("folding bike")
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        XCTAssertTrue(photo.label.contains("Photo"))
+        capture("141-photo-result")
+        tap(photo)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 The folding bike")).firstMatch
+            .waitForExistence(timeout: 8))
+        capture("141-photo-detail")
+    }
+
     func testRetrieval141AccessibilityAndRevocation() throws {
         try launch(as: "casey", gateway: 55592, fixture: "retrieval-141", appearance: "dark")
         let field = openSearch141()

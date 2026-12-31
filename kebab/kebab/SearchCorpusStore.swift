@@ -47,6 +47,8 @@ final class SearchCorpusStore: ObservableObject {
     private var isStale = true
     private var refreshGeneration = UUID()
     private var isRefreshing = false
+    private var isBackgrounded = false
+    private var isOnline = true
     private var lastRefreshAt: Date?
     /// Quiet revalidation cadence when nothing marked the corpus stale.
     private static let refreshInterval: TimeInterval = 300
@@ -150,7 +152,8 @@ final class SearchCorpusStore: ObservableObject {
         // could compare against (and briefly present) an empty mirror.
         let generation = refreshGeneration
         await cacheLoad?.value
-        guard generation == refreshGeneration, let userId, hasActiveAccount, !isRefreshing else { return }
+        guard generation == refreshGeneration, let userId, hasActiveAccount,
+              !isRefreshing, !isBackgrounded, isOnline else { return }
         let overdue = lastRefreshAt.map {
             Date().timeIntervalSince($0) > Self.refreshInterval
         } ?? true
@@ -162,6 +165,7 @@ final class SearchCorpusStore: ObservableObject {
         }
 
         while !Task.isCancelled {
+            guard !isBackgrounded, isOnline else { return }
             if !deleting.isEmpty {
                 resumeAfterDeletion = true
                 return
@@ -188,7 +192,8 @@ final class SearchCorpusStore: ObservableObject {
                 }
 
                 let (rows, memberships) = try await (fetchedEntries, fetchedMemberships)
-                guard generation == refreshGeneration, userId == supabase.auth.currentSession?.user.id, !Task.isCancelled else { return }
+                guard generation == refreshGeneration, hasActiveAccount,
+                      !isBackgrounded, isOnline, !Task.isCancelled else { return }
                 if revision != mutationRevision { continue }
                 let freshEntries = rows.map { protect?($0) ?? $0 }.sorted {
                     if $0.created_at == $1.created_at { return $0.id.uuidString > $1.id.uuidString }
@@ -265,7 +270,22 @@ final class SearchCorpusStore: ObservableObject {
 
     /// Immediately cut shared projection from the active search session when
     /// the app can no longer prove current authorization.
-    func withdrawShared() {
+    func sceneChanged(isBackgrounded: Bool) {
+        guard self.isBackgrounded != isBackgrounded else { return }
+        self.isBackgrounded = isBackgrounded
+        if isBackgrounded { withdrawShared() }
+    }
+
+    func connectivityChanged(isOnline: Bool) {
+        guard self.isOnline != isOnline else { return }
+        self.isOnline = isOnline
+        if !isOnline {
+            withdrawShared()
+            refreshFailed = true
+        }
+    }
+
+    private func withdrawShared() {
         resetRosterRead()
         rosters = [:]
         if entries.contains(where: { $0.share_context_id != nil }) {
@@ -290,7 +310,7 @@ final class SearchCorpusStore: ObservableObject {
     }
 
     private func requestRosters() {
-        guard multiplayerEnabled, hasActiveAccount, rosterTask == nil else { return }
+        guard multiplayerEnabled, hasActiveAccount, isOnline, !isBackgrounded, rosterTask == nil else { return }
         let ids = entries.filter {
             $0.parent_id == nil && $0.share_context_id != nil && !$0.isContentHidden && rosters[$0.id] == nil
         }.map(\.id)

@@ -398,7 +398,7 @@ private struct SearchContentView: View {
         VStack(alignment: .leading, spacing: Style.Spacing.x2) {
             if corpus.refreshFailed && !corpus.hasSnapshot { message("Couldn’t load search") }
             else {
-                message("No matches")
+                message(corpus.refreshFailed ? "No matches in saved entries" : "No matches")
                 Text("Try a shorter clue or change your filters.")
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.secondary)

@@ -1,6 +1,7 @@
 // Native retrieval QA with synthetic accounts against the local Supabase stack.
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, request as proxy } from "node:http";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
@@ -42,7 +43,14 @@ await call("/rest/v1/entries?id=eq." + link, {
   body: { attachments: [{ type: "link", url: "https://example.com/", title: "Astronomy field guide" }] }
 });
 await add(avery, "141 Weekend errands list before the celebratory dinner.\n- [ ] Find the blue scarf\n- [ ] Get oranges");
-await add(avery, "141 The folding bike has a good joke on its sticker. Take that photo home and show it to the neighbours.");
+const joke = await add(avery, "141 The folding bike has a good joke on its sticker. Take that photo home and show it to the neighbours.");
+const photo = process.env.KEBAB_RETRIEVAL_FIXTURE_JPEG ? await readFile(process.env.KEBAB_RETRIEVAL_FIXTURE_JPEG) : null;
+const photoPath = avery.id + "/" + joke + "-0.jpg";
+const photoToken = randomUUID();
+if (photo) {
+  await call("/rest/v1/entries?id=eq." + joke, { method: "PATCH", jwt: avery.jwt,
+    body: { attachments: [{ type: "image", url: "editor:" + photoPath }] } });
+}
 const personal = await add(blake, "141 Basalt private archive note. Make an index for every outcrop along the coast.");
 await call("/rest/v1/entries?id=eq." + personal, {
   method: "PATCH", jwt: blake.jwt, body: { created_at: "2020-01-01T00:00:00Z" }
@@ -79,6 +87,18 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
+    if (photo && url.pathname === "/storage/v1/object/sign/entry-files/" + photoPath && req.method === "POST") {
+      const jwt = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
+      if (!jwt) return res.writeHead(401).end();
+      const viewer = await call("/auth/v1/user", { jwt });
+      if (viewer.id !== avery.id) return res.writeHead(403).end();
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        signedURL: "/object/sign/retrieval-fixture/" + photoToken
+      }));
+    }
+    if (photo && url.pathname === "/storage/v1/object/sign/retrieval-fixture/" + photoToken && req.method === "GET") {
+      return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(photo);
+    }
     if (url.pathname.endsWith("/multiplayer_search_page_118") && delay) {
       await new Promise(resolve => setTimeout(resolve, delay));
       if (res.destroyed) return;

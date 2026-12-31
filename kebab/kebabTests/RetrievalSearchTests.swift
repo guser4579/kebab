@@ -86,6 +86,24 @@ struct RetrievalSearchTests {
         #expect(byAuthor.isEmpty)
     }
 
+    @Test func attachmentOnlyCluesIdentifyTheMatchedSource() async {
+        let link = entry("Saved for later", attachments: [
+            .init(type: "link", url: "https://example.com/report", title: "Wetland field guide", favicon_url: nil, image_url: nil)
+        ])
+        let photo = entry("", attachments: [
+            .init(type: "image", url: "https://example.com/photo", title: nil, favicon_url: nil, image_url: nil)
+        ])
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [link, photo], membership: [:], collectionNames: [:]))
+        let named = await engine.search(rawQuery: "Wetland")
+        #expect(named.results.first?.snippet.text == "Wetland field guide")
+        #expect(named.results.first?.snippet.highlights == [0..<7])
+        let media = await engine.search(rawQuery: "photo")
+        #expect(media.results.first?.id == photo.id)
+        #expect(media.results.first?.snippet.text == "Photo")
+        #expect(media.results.first?.snippet.highlights == [0..<5])
+    }
+
     @Test func backgroundRevalidationKeepsSurvivingResultOrder() async {
         let first = entry("Transit ferry"), second = entry("Transit schedule"), third = entry("Transit notes")
         let engine = SearchEngine()

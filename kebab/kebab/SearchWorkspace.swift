@@ -119,12 +119,17 @@ final class SearchWorkspace {
         func allowed(_ item: SearchResultItem) -> Bool {
             corpus.canPresent(entryID: item.id, rootID: item.rootId)
         }
-        return SearchResultSet(query: set.query, results: set.results.filter(allowed),
-                               possible: set.possible.filter(allowed), collections: set.collections,
-                               clarification: set.clarification)
+        let matching = set.results.filter(allowed)
+        let possible = set.possible.filter(allowed)
+        let allReadable = matching.count == set.results.count && possible.count == set.possible.count
+        return SearchResultSet(query: set.query, results: matching,
+                               possible: possible, collections: set.collections,
+                               clarification: allReadable ? set.clarification : nil)
     }
 
     private func removeWithdrawn(_ ids: Set<UUID>) {
+        searchTask?.cancel()
+        generation += 1
         let set = results.resultSet
         func keep(_ item: SearchResultItem) -> Bool {
             !ids.contains(item.id) && !ids.contains(item.rootId)
@@ -152,15 +157,22 @@ final class SearchWorkspace {
         let index = Dictionary(grouping: entries.filter { $0.parent_id != nil }) { $0.root_id ?? $0.id }
         var candidates = entries.filter(ArchiveRandom.isEligibleRoot)
         var generator = SystemRandomNumberGenerator()
+        var failedPreparation: Error?
         while let root = random.pick(from: candidates, current: currentID, membership: corpus.membership, using: &generator) {
             let reply = ArchiveRandom.context(for: root, replies: index[root.id] ?? [])
-            if let ready = try await prepare(entry: reply ?? root, rootID: root.id, feed: feed) {
-                random.record(root.id)
-                return ready
+            do {
+                if let ready = try await prepare(entry: reply ?? root, rootID: root.id, feed: feed) {
+                    random.record(root.id)
+                    return ready
+                }
+            } catch {
+                // One slow collaborative thread need not block a private draw.
+                failedPreparation = error
             }
             if Task.isCancelled { return nil }
-            candidates.removeAll { $0.id == root.id }
+            candidates.removeAll { $0.id == root.id || (failedPreparation != nil && $0.share_context_id != nil) }
         }
+        if let failedPreparation { throw failedPreparation }
         return nil
     }
 

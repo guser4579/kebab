@@ -17,6 +17,7 @@ actor SearchEngine {
         let body: [Token]
         let metadata: [Token]
         let source: String?
+        let sourceTokens: [Token]
         let authorName: String?
         let collectionID: UUID?
         let collectionPath: String?
@@ -72,19 +73,21 @@ actor SearchEngine {
             let link = row.linkAttachment
             let domain = link.flatMap { URL(string: $0.url)?.host }
             let files = row.fileAttachments.compactMap { $0.file?.name }
-            let source = link?.title ?? domain ?? files.first
             let text = Markup.plainText(row.content)
             var kinds: Set<SearchFilters.Content> = []
             if link != nil { kinds.formUnion([.link, .attachment]) }
             if !row.imageAttachments.isEmpty { kinds.formUnion([.image, .attachment]) }
             if !row.fileAttachments.isEmpty { kinds.insert(.attachment) }
             if Checklist.hasChecklist(row.content) { kinds.insert(.checklist) }
+            let attachmentType = Self.attachmentLabel(kinds)
+            let source = link?.title ?? domain ?? files.first ?? (attachmentType.isEmpty ? nil : attachmentType)
             let metadata = ([link?.title, domain, link?.xPostSource?.searchableText, author,
                              row.identity?.sharer?.name].compactMap { $0 } + files + path
                 + roster.map(\.name) + Array(authorLabels.values)
-                + kinds.map(\.rawValue)).joined(separator: " ")
+                + kinds.map(\.rawValue) + [attachmentType]).joined(separator: " ")
             return Document(entry: row, root: root, text: text, body: Self.tokenize(text),
-                            metadata: Self.tokenize(metadata), source: source, authorName: author,
+                            metadata: Self.tokenize(metadata), source: source,
+                            sourceTokens: source.map(Self.tokenize) ?? [], authorName: author,
                             collectionID: collection, collectionPath: path.isEmpty ? nil : path.joined(separator: " / "),
                             people: Array(people), activity: activity[rootID] ?? root.created_at, kinds: kinds)
         }
@@ -178,9 +181,11 @@ actor SearchEngine {
             possible.removeAll { promoted.contains($0.document.entry.id) }
         }
 
-        let results = hits.sorted { precedes($0, $1, sort: filters.sort) }.map(makeItem)
+        let results = hits.sorted { precedes($0, $1, sort: filters.sort) }.map { makeItem($0, scores: scores) }
         let confirmed = Set(results.map(\.rootId))
-        let alternatives = possible.filter { !confirmed.contains($0.document.root.id) }.prefix(6).map(makeItem)
+        let alternatives = possible.filter { !confirmed.contains($0.document.root.id) }.prefix(6).map {
+            makeItem($0, scores: scores)
+        }
         let collections = collectionResults(for: terms, scope: filters.collectionID)
         let refinement = results.isEmpty && terms.count > 1
             ? terms.max { left, right in
@@ -272,15 +277,19 @@ actor SearchEngine {
         return text.isEmpty ? hit.document.source ?? "" : text
     }
 
-    private func makeItem(_ hit: Hit) -> SearchResultItem {
+    private func makeItem(_ hit: Hit, scores: [[String: Double]]) -> SearchResultItem {
         let doc = hit.document
-        let snippet = doc.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? SearchSnippet(text: doc.source ?? Self.attachmentLabel(doc.kinds), highlights: [])
+        let sourceMatches = hit.highlights.isEmpty ? doc.sourceTokens.compactMap { token in
+            scores.contains { $0[token.text, default: 0] > 0 } ? token.start..<token.end : nil
+        } : []
+        let showsSource = !sourceMatches.isEmpty || doc.body.isEmpty
+        let snippet = showsSource
+            ? Self.makeSnippet(content: doc.source ?? doc.text, highlights: sourceMatches)
             : Self.makeSnippet(content: doc.text, highlights: hit.highlights)
         return SearchResultItem(entry: doc.entry, snippet: snippet, rootId: doc.root.id,
                                 collectionId: doc.collectionID, collectionName: doc.collectionPath,
                                 score: hit.tier.rawValue + hit.quality, root: doc.root,
-                                authorName: doc.authorName, sourceLabel: doc.source)
+                                authorName: doc.authorName, sourceLabel: showsSource ? nil : doc.source)
     }
 
     private static func attachmentLabel(_ kinds: Set<SearchFilters.Content>) -> String {

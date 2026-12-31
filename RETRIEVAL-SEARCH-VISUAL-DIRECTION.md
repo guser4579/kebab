@@ -26,11 +26,11 @@ component rules. This document is a gate for source changes on this feature.
 
 ## Refero research and what carries forward
 
-Reviewed the public Refero iOS screenshot grids through their app and
-pattern filters. Some additional screens were behind the Refero sign-in
-wall and no live Refero MCP connector was available. The references below
-name the actual previews that were visible. The two Refero Styles resources
-are web references used for restraint and visual hierarchy.
+The initial gate used the public Refero iOS screenshot grids through their
+app and pattern filters. Some screens in those grids required sign-in.
+The additional connected review below used the Refero MCP screen images
+and flow details once the connector was available. The two Refero Styles
+resources are web references used for restraint and visual hierarchy.
 
 | Reference reviewed | Trait to carry into Kebab | Trait to reject |
 | --- | --- | --- |
@@ -42,6 +42,17 @@ are web references used for restraint and visual hierarchy.
 | Google Maps save-to-list previews | Distinguish a list destination from its saved item and make selected state explicit. Keep a collection's own label. [Saved list selector](https://refero.design/screens/5ab056fe-a44b-41ba-9fb5-47deb3cb6eb5) | Counts, public-place visuals, creation inside Search filters and a row full of parallel actions. |
 | ElevenReader Voices and Soundscapes browse/filter previews | One contextual surface, immediate selection state and clear reset/apply actions. Treat Browse as an explicit intent with its own way out. These are the public browse previews. [Browse and filtering on Refero](https://refero.design/apps/search?app_id%5Bid%5D%5B%5D=242&design_patterns%5Bid%5D%5B%5D=111) | Category carousels, artwork, trending zones, voice-style capsules and recommendation shelves. |
 | Readwise Reader | Maintain a readable offline fallback and make an incomplete archive distinguishable from genuine zero results. Its Refero Style reinforces restrained emphasis. Refero did not surface a matching Reader iOS app in the public picker. The actual search and offline workflow came from Readwise's mobile documentation. [Refero Styles](https://styles.refero.design/style/34c8dbee-f5d9-4495-a0e0-a25c6ca4b95b) · [Reader mobile search](https://docs.readwise.io/reader/docs/faqs/searching) | A cloud-mode switch, editorial web fonts, AI suggestions above source material and reader-specific progress or activity. |
+
+The connected review reinforced four decisions. Granola's four-step notes
+flow keeps the field usable during a miss and gives the matching words
+visual priority when the clue changes. Matter's Archive aligns title and
+source on one reading edge. ElevenReader's dark Saved screen keeps the
+byline below the title on every row. Google Maps Saved makes each list name
+an independent destination. In Kebab, keep those relationships with smaller
+optional thumbnails, one line of source context and a dedicated collection
+destination. Leave out the branding tiles, reading-progress metrics,
+colored tags and repeated management controls.
+[Granola Search](https://refero.design/flows/14168) · [Matter Archive](https://refero.design/screens/0ced8414-ca76-4b35-8da9-dda03c6a91b0) · [ElevenReader Saved](https://refero.design/screens/f0d98440-46f9-4af6-9be9-a4858bb010c1) · [Google Maps Saved](https://refero.design/screens/7d12720e-6049-481a-90e2-9ec0c9bd5666)
 
 ## Native reference lock
 

@@ -248,9 +248,8 @@ struct SearchMatchRow: View {
 
     @ViewBuilder
     private var metadata: some View {
-        let mediaLabel = item.sourceLabel ?? (item.entry.imageAttachments.isEmpty ? nil : "Photo")
         let date = item.isComment || item.authorName != nil ? nil : Style.Timestamp.relative(for: item.entry.created_at)
-        let detail = [item.collectionName, mediaLabel, date].compactMap { $0 }.joined(separator: " · ")
+        let detail = [item.collectionName, item.sourceLabel, date].compactMap { $0 }.joined(separator: " · ")
         if !detail.isEmpty {
             Text(detail)
                 .font(Style.Typography.meta())

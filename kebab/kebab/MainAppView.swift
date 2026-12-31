@@ -978,10 +978,9 @@ struct MainAppView: View {
                         searchCorpusStore.viewerNameProvider = { [weak profileStore] in profileStore?.displayName }
                         feedViewModel.onConnectivityChanged = { [weak searchCorpusStore] connected in
                             guard let corpus = searchCorpusStore else { return }
-                            if connected {
-                                if corpus.isInUse { Task { await corpus.refreshIfNeeded() } }
-                            } else {
-                                corpus.withdrawShared()
+                            corpus.connectivityChanged(isOnline: connected)
+                            if connected, corpus.isInUse {
+                                Task { await corpus.refreshIfNeeded() }
                             }
                         }
                         // Pending and freshly promoted entries render their
@@ -1409,9 +1408,10 @@ struct MainAppView: View {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .background {
                     activityStore.clearPreviewAuthorization()
-                    searchCorpusStore.withdrawShared()
+                    searchCorpusStore.sceneChanged(isBackgrounded: true)
                 }
                 guard phase == .active else { return }
+                searchCorpusStore.sceneChanged(isBackgrounded: false)
                 if isSearchActive { Task { await searchCorpusStore.refreshIfNeeded() } }
                 guard didActivateScene else {
                     // Initial stores already started their own hydration.

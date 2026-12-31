@@ -55,6 +55,7 @@ struct SearchRandomView: View {
     @State private var message: String?
     @State private var operation: Task<Void, Never>?
     @State private var lastRootID: UUID?
+    @State private var showsRetry = false
 
     private var control: ArchiveRandomControl {
         ArchiveRandomControl(isPreparing: isPreparing,
@@ -78,7 +79,7 @@ struct SearchRandomView: View {
                             .font(Style.Typography.body())
                             .foregroundStyle(Style.Color.secondary)
                             .padding(Style.Spacing.x4)
-                        if corpus.refreshFailed {
+                        if corpus.refreshFailed || message != nil {
                             Button("Retry") { Task { await corpus.refreshIfNeeded(); next() } }
                                 .font(Style.Typography.body())
                                 .frame(minHeight: 44)
@@ -93,14 +94,9 @@ struct SearchRandomView: View {
                 .enablesSwipeBack()
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if target != nil, let message {
-                Text(message).font(Style.Typography.meta())
-                    .foregroundStyle(Style.Color.secondary)
-                    .padding(.vertical, Style.Spacing.x2)
-                    .frame(maxWidth: .infinity)
-                    .background(Style.Color.background)
-            }
+        .alert("Couldn’t load another entry", isPresented: $showsRetry) {
+            Button("Try again", action: next)
+            Button("Cancel", role: .cancel) {}
         }
         .task {
             if workspace.randomChoices.isEmpty { await corpus.refreshIfNeeded() }
@@ -132,7 +128,10 @@ struct SearchRandomView: View {
                 lastRootID = fresh.root.id
                 withAnimation(Style.Animation.feedback(reduceMotion: reduceMotion)) { target = fresh }
             } catch {
-                if !Task.isCancelled { message = "Couldn’t load another entry. Try again." }
+                if !Task.isCancelled {
+                    if target == nil { message = "Couldn’t load another entry." }
+                    else { showsRetry = true }
+                }
             }
         }
     }
