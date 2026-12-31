@@ -2404,6 +2404,34 @@ final class NativeProbeTests: XCTestCase {
         capture("140-account-switch-private-cache-absent")
     }
 
+    func testSmoothness140CachedEntryWithUnknownReactions() throws {
+        try setVisual103("reactions/unavailable", port: 55588)
+        defer { try? setVisual103("reactions/available", port: 55588) }
+        try launch(as: "avery", gateway: 55588, fixture: "smoothness-140", appearance: "light")
+        let personal = app.staticTexts["Reaction 127 personal thought"]
+        let chip = reactionChip127("light bulb")
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        XCTAssertFalse(chip.exists)
+
+        try setVisual103("network/down", port: 55588)
+        defer { try? setVisual103("network/up", port: 55588) }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        tap(personal)
+        let action = app.buttons.matching(identifier: "add-entry-reaction").firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        let y = action.frame.minY
+        XCTAssertFalse(chip.exists)
+        capture("140-offline-unknown-reaction")
+
+        try setVisual103("reactions/available", port: 55588)
+        try setVisual103("network/up", port: 55588)
+        XCTAssertTrue(chip.waitForExistence(timeout: 22))
+        XCTAssertEqual(action.frame.minY, y, accuracy: 1)
+        capture("140-reconciled-reaction-slot")
+    }
+
     private func verifySmoothnessThread(requireCoherent: Bool) throws {
         try launch(as: "blake", gateway: 55588, fixture: "smoothness-140", appearance: "dark")
         let root = app.staticTexts["Reaction 127 shared thought"]

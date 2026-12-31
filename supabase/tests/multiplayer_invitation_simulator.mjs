@@ -248,6 +248,7 @@ let offline = false;
 let failActivity = false;
 let failInvitation = false;
 let slowFeed = false;
+let unavailableReactions = false;
 
 const share = buildShareEmailHandler({
   async prepare(authorization, body, invitation) {
@@ -269,7 +270,12 @@ const share = buildShareEmailHandler({
 const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, backend).pathname;
+    if (smoothness && pathname.startsWith("/__test/reactions/")) {
+      unavailableReactions = pathname.endsWith("/unavailable");
+      return res.end("OK");
+    }
     if (smoothness && pathname.endsWith("/entry_reactions_127")) {
+      if (unavailableReactions) return res.writeHead(503).end();
       await new Promise(resolve => setTimeout(resolve, 4000));
       if (res.destroyed) return;
     }
