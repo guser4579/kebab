@@ -33,8 +33,14 @@ Version **1.0 (136)** signed from
   larger type, keyboard, light and dark appearances and Reduce Motion.
   Spoken VoiceOver and physical iPhone push delivery remain unverified.
 - Apple accepted the push-enabled archive at **7:51:50 p.m. ET** on
-  December 30, 2026. App Store Connect showed Build 136 processing.
-  [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/upload.log).
+  December 30, 2026. By **8:02 p.m. ET**, App Store Connect showed
+  **Testing** for **1.0 (136)** in both `kebab-beta` and `kebab-beta-ext`.
+  The internal group picked up the build automatically. The external
+  group completed TestFlight Beta App Review with tester notification.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/upload.log) ·
+  [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/testflight-verification.json).
 
 [Verification, screenshots and recordings](ACTIVITY-ACCESSIBILITY-136-VERIFICATION.md) ·
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/Kebab-1.0-136.xcarchive) ·

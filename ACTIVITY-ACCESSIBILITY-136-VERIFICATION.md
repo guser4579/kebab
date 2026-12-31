@@ -101,7 +101,7 @@ Both hosted runs verified removal of all **seven** synthetic accounts.
 · [Hosted join results](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/hosted-136.log)
 · [Hosted authorization results](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/hosted-authorization.log).
 
-### Signed candidate
+### Signed archive and TestFlight
 
 Apple Distribution signing and strict local verification passed for
 `com.sean.kebab`, **1.0 (136)**. The archive contains the production APNs
@@ -111,3 +111,13 @@ iPhone push delivery were outside the simulator verification. The native
 assertions exercised accessibility metadata and target geometry.
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/Kebab-1.0-136.xcarchive)
 · [IPA verification](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/ipa-verification.json).
+
+Apple accepted the archive at **7:51:50 p.m. ET** on December 30, 2026.
+By **8:02 p.m. ET**, the Builds pages for both groups showed
+**1.0 (136)** as **Testing**. Internal distribution was automatic.
+External distribution completed through TestFlight Beta App Review with
+automatic tester notification enabled.
+[Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/upload.log)
+· [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Activity-Accessibility-136-Evidence/Delivery/testflight-verification.json).
