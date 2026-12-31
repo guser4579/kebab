@@ -112,12 +112,6 @@ struct AccountPageView: View {
                     Color.clear
                         .frame(height: 28)
 
-                    Text("Your name and photo appear on invitations and in shared entries.")
-                        .font(Style.Typography.meta())
-                        .foregroundStyle(Style.Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.bottom, 24)
-
                     sectionLabel("account email")
 
                     Color.clear
@@ -255,8 +249,9 @@ struct AccountPageView: View {
                 handleAvatarTap()
             } label: {
                 Text(effectiveHasPhoto ? "Edit photo" : "Add photo")
-                    .font(Style.Typography.meta())
-                    .foregroundColor(Style.Color.secondary)
+                    .font(Style.Typography.authButton())
+                    .foregroundStyle(Style.Color.primaryText)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

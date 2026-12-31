@@ -69,20 +69,14 @@ struct SettingsView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // One ambient field for the entire settings hierarchy —
-                // mounted once behind the root and every pushed page, so
-                // navigating reads as movement through a single living
-                // environment and no push spawns a second renderer.
-                MetaballBackground.ambient(paused: !isOpen)
-                    .ignoresSafeArea()
-
                 rootPage
+                    .background {
+                        MetaballBackground.ambient(paused: !isOpen || openDetail != nil || legalPolicy != nil)
+                            .ignoresSafeArea()
+                    }
+                    .clipped()
                     .accessibilityElement(children: isOpen && openDetail == nil ? .contain : .ignore)
                     .accessibilityHidden(!isOpen || openDetail != nil)
-                    // Pages are transparent planes over the shared field, so
-                    // root and detail tile edge-to-edge during the slide
-                    // (full-width travel, not parallax) — anything less and
-                    // the two transparent pages would overlap mid-push.
                     .offset(x: openDetail != nil
                         ? -geometry.size.width + detailDragOffset
                         : 0)
@@ -188,10 +182,8 @@ struct SettingsView: View {
     ) -> some View {
         let isOpen = openDetail == detail
         return content()
-            // The pages are transparent planes, and a plain stack only
-            // hit-tests where it has drawn something — which silently killed
-            // the back-drag over a page's empty regions. The whole visible
-            // plane is the page; the whole plane takes the gesture.
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .background(Style.Color.background)
             .contentShape(Rectangle())
             .offset(x: (isOpen ? detailDragOffset : 0) + (isOpen ? 0 : geometry.size.width))
             .allowsHitTesting(isOpen)
@@ -294,8 +286,7 @@ struct SettingsView: View {
             Color.clear
                 .frame(height: 12)
 
-            // Invisible at its exact 1pt footprint (menu-root rule): the
-            // shared field flows uninterrupted under the header.
+            // Preserve the header geometry of the Menu.
             divider
                 .opacity(0)
 

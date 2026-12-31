@@ -124,7 +124,18 @@ final class FeedStore: ObservableObject {
     private var canSettleActivity: Bool { isAtLiveEdge && !isManipulatingFeed }
     /// Cursor of the oldest loaded row: verbatim (feed_order_at, id).
     private var oldestCursor: (raw: String, id: UUID)?
-    private var isRevalidating = false
+    private var isRevalidating = false {
+        willSet {
+            // An empty scope needs to redraw when its last in-flight read settles.
+            if entries.isEmpty && isRevalidating != newValue { objectWillChange.send() }
+        }
+    }
+
+    func confirmsEmpty(pending: [Entry]) -> Bool {
+        hasAuthoritativePage && belongsToSession && !isRevalidating && !isLoadingOlder &&
+        !initialLoadFailed && entries.isEmpty && pendingArrivals.isEmpty &&
+        heldPendingIds.isEmpty && !pending.contains(where: scope.matches)
+    }
     /// Optimistically deleted ids: an in-flight revalidation that started
     /// before the delete must not resurrect the row. Cleared only when a
     /// failed delete restores the entry.
@@ -266,13 +277,6 @@ final class FeedStore: ObservableObject {
             if scope == .all { LatencyDiagnostics.mark(.feedResponse, since: started, count: rows.count) }
             guard belongsToSession, !Task.isCancelled else { return }
             if !hasAuthoritativePage { hasAuthoritativePage = true }
-            if scope == .all, !rows.isEmpty, let owner {
-                let experience = FirstExperience(owner: owner)
-                experience.keptEntry()
-                if rows.contains(where: { $0.entry.user_id == owner && $0.entry.share_context_id != nil }) {
-                    experience.retireIdentity()
-                }
-            }
             if usesActivityOrder {
                 let firstPage = oldestCursor == nil
                 let returned = Set(rows.map(\.entry.id))

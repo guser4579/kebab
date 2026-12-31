@@ -47,6 +47,7 @@ struct MetaballBackground: View {
         MetaballBackground(speed: 0.65, intensity: 0.07, paused: paused)
     }
 
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Frame the field freezes on under Reduce Motion — the visual stays,
@@ -55,7 +56,7 @@ struct MetaballBackground: View {
     private static let frozenTime: Double = 8
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || paused)) { timeline in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || paused || scenePhase != .active)) { timeline in
             let t = reduceMotion
                 ? Self.frozenTime
                 : timeline.date.timeIntervalSinceReferenceDate * speed

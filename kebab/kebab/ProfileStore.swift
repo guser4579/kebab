@@ -13,9 +13,7 @@ import Supabase
 /// and the menu card render instantly and survive relaunch; refreshed from
 /// the network on configure and whenever Account opens.
 ///
-/// Per-user keying follows the recent-activity/search stores: the cache stays
-/// for that account's return after sign-out, and is purged on account
-/// deletion (AuthViewModel.deleteAccount).
+/// The per-account cache is purged at session end and on deletion.
 @MainActor
 final class ProfileStore: ObservableObject {
 
@@ -84,8 +82,10 @@ final class ProfileStore: ObservableObject {
             guard self.userId == userId, generation == editGeneration, !Task.isCancelled,
                   session == LocalStore.writeGeneration, userId == supabase.auth.currentSession?.user.id else { return false }
             let fetched = ProfileAvatarSource(path: profile?.avatar_url, revision: profile?.avatar_revision)
-            let avatar = avatarRevision == nil ? fetched :
-                ProfileAvatarSource(path: avatarReference, revision: avatarRevision).preferring(fetched)
+            // A confirmed row can explicitly lose its avatar. Do not merge
+            // absence with the fallback projection used by historical entries.
+            if let old = avatarRevision, let new = fetched.revision, new < old { return false }
+            let avatar = fetched
             displayName = profile?.display_name
             avatarReference = avatar.path
             avatarRevision = avatar.revision
@@ -113,7 +113,9 @@ final class ProfileStore: ObservableObject {
     /// best-effort cleanup of the replaced object. Published state changes
     /// only after the server accepts, so a failure leaves the store (and the
     /// caller's staged edits) exactly as they were.
-    func applyEdits(displayName rawName: String, avatarEdit: AvatarEdit) async -> Bool {
+    func applyEdits(displayName rawName: String, avatarEdit: AvatarEdit,
+                    isCurrent: () -> Bool = { true }) async -> Bool {
+        guard !Task.isCancelled, isCurrent() else { return false }
         guard let userId, userId == supabase.auth.currentSession?.user.id else { return false }
         let session = LocalStore.writeGeneration
         let generation = editGeneration
@@ -135,7 +137,9 @@ final class ProfileStore: ObservableObject {
             }
 
             guard self.userId == userId, session == LocalStore.writeGeneration, generation == editGeneration,
-                  userId == supabase.auth.currentSession?.user.id else { return false }
+                  userId == supabase.auth.currentSession?.user.id, !Task.isCancelled, isCurrent() else {
+                throw CancellationError()
+            }
             let saved = try await repository.upsertProfile(Profile(
                 id: userId,
                 email: email,
@@ -158,19 +162,26 @@ final class ProfileStore: ObservableObject {
             }
             return true
         } catch {
-            // If the upload landed but the row write failed, the fresh object
-            // is unreferenced — clean it up so retries don't accumulate.
+            // A lost response may follow a successful upsert. Confirm the
+            // object is still unused before attempting same-account cleanup.
             if let uploadedKey {
-                await repository.deleteAvatarObject(reference: uploadedKey)
+                await Task { @MainActor in
+                    guard self.userId == userId, session == LocalStore.writeGeneration,
+                          userId == supabase.auth.currentSession?.user.id else { return }
+                    do {
+                        let current = try await repository.fetchProfile(userId: userId)
+                        guard current?.avatar_url != uploadedKey, self.userId == userId,
+                              session == LocalStore.writeGeneration,
+                              userId == supabase.auth.currentSession?.user.id else { return }
+                        await repository.deleteAvatarObject(reference: uploadedKey)
+                    } catch { return }
+                }.value
             }
             return false
         }
     }
 
     private func persistCache() {
-        if let userId, let name = displayName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            FirstExperience(owner: userId).retireIdentity()
-        }
         let cached = CachedProfile(
             displayName: displayName,
             avatarURL: avatarReference,

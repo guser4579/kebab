@@ -20,6 +20,7 @@ final class NativeProbeTests: XCTestCase {
             next.tap()
             let field = app.textFields.firstMatch
             field.tap()
+            if newAddress != nil { capture("ref-email") }
             field.typeText(email)
             let existingMailIDs = Set(try mail().compactMap { $0["ID"] as? String })
             app.buttons["Next"].tap()
@@ -41,10 +42,57 @@ final class NativeProbeTests: XCTestCase {
             let range = try XCTUnwrap(body.range(of: #"\d{6}"#, options: .regularExpression))
             let code = app.textFields.firstMatch
             XCTAssertTrue(code.waitForExistence(timeout: 6))
+            if newAddress != nil { capture("ref-code") }
             tap(code)
             code.typeText(String(body[range]))
         }
         XCTAssertTrue(app.buttons["notifications-bell"].waitForExistence(timeout: 15))
+    }
+
+    func testRefinementDeck() throws {
+        continueAfterFailure = false
+        app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+        app.launchArguments = ["-kebab.appearance", "light"]
+        app.launchEnvironment = ["KEBAB_MULTIPLAYER_SUPABASE_URL": "http://127.0.0.1:55566",
+                                 "KEBAB_MULTIPLAYER_SUPABASE_KEY": "local-simulator"]
+        app.launch()
+        let next = app.buttons["Continue with email"]
+        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        let start = next.frame
+        XCTAssertTrue(next.isHittable)
+        for index in 0...20 {
+            XCTAssertEqual(next.frame, start)
+            XCTAssertFalse(app.buttons["Share entry"].exists)
+            if index % 3 == 0 { capture("ref-deck-\(index)") }
+            Thread.sleep(forTimeInterval: 2.55)
+        }
+        next.tap()
+        XCTAssertTrue(app.staticTexts["Enter your email"].waitForExistence(timeout: 6))
+        capture("ref-deck-email")
+    }
+
+    func testRefinementMenu() throws {
+        let address = "arrival-rf-\(UUID().uuidString.lowercased())@kebab.example"
+        try launch(as: "arrival", gateway: 55566, appearance: "light", newAddress: address)
+        tap(app.buttons["Settings"])
+        let close = app.buttons["Close settings"]
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        capture("ref-menu")
+        for (title, tag) in [("Appearance", "appearance"), ("Manage account", "manage"),
+                             ("Edit profile", "profile"), ("send feedback", "feedback")] {
+            let action = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 6))
+            if !action.isHittable { app.swipeUp() }
+            tap(action)
+            XCTAssertTrue(app.buttons["Back"].firstMatch.waitForExistence(timeout: 6))
+            let back = try XCTUnwrap(app.buttons.matching(identifier: "Back").allElementsBoundByIndex.first { $0.isHittable })
+            capture("ref-" + tag)
+            back.tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 6))
+        }
+        capture("ref-menu-returned")
+        tap(close)
+        XCTAssertTrue(app.textViews["composer-editor"].waitForExistence(timeout: 5))
     }
 
     func testFirstExperienceCapture() throws {
@@ -52,12 +100,12 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "arrival", appearance: "light", newAddress: address)
         let editor = app.textViews["composer-editor"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'normally text'")).firstMatch
-        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        let empty = app.staticTexts["No entries here"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
         capture("fe-new-all")
         tap(editor)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
-        XCTAssertTrue(question.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 3))
         capture("fe-focused")
         editor.typeText("Blue door by the ferry?")
         capture("fe-draft")
@@ -72,12 +120,13 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 10))
         tap(share)
         XCTAssertTrue(app.buttons["Share by email"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Send to AI"].exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Anyone with the link' OR label CONTAINS 'Markdown copy'")).firstMatch.exists)
         capture("fe-share")
         tap(app.buttons["Share by email"])
-        if app.buttons["Continue without a name"].waitForExistence(timeout: 2) {
-            capture("fe-identity")
-            tap(app.buttons["Continue without a name"])
-        }
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 8))
+        capture("fe-identity")
+        tap(app.buttons["Skip"])
         let recipient = app.textFields.firstMatch
         XCTAssertTrue(recipient.waitForExistence(timeout: 5))
         tap(recipient)
@@ -99,9 +148,9 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(share.waitForExistence(timeout: 10))
         tap(share)
         XCTAssertTrue(app.buttons[method].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Continue without a name"].exists)
+        XCTAssertFalse(app.buttons["Skip"].exists)
         tap(app.buttons[method])
-        XCTAssertTrue(app.buttons["Continue without a name"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 8))
     }
 
     private func invitationAttempts() throws -> [String: Int] {
@@ -144,12 +193,19 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(UIPasteboard.general.hasURLs)
         capture("fe-link-created")
         tap(app.buttons["Share by email"])
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, "Ferry Reader")
+        XCTAssertFalse(save.isEnabled)
+        capture("ref-missing-photo")
+        tap(app.buttons["Skip"])
         let email = app.textFields["Recipient’s email"]
         XCTAssertTrue(email.waitForExistence(timeout: 6))
         tap(email)
         email.typeText("next@example.invalid")
         tap(app.buttons["Back"].firstMatch)
         tap(app.buttons["Share by email"])
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 8))
+        tap(app.buttons["Skip"])
         XCTAssertTrue(email.waitForExistence(timeout: 6))
         XCTAssertEqual(email.value as? String, "next@example.invalid")
         XCTAssertEqual(try invitationAttempts(), after)
@@ -158,12 +214,15 @@ final class NativeProbeTests: XCTestCase {
     func testFirstExperienceSkipLinkAndCancel() throws {
         let before = try invitationAttempts()
         try startFirstShare("Copy Link")
-        let skip = app.buttons["Continue without a name"]
+        let skip = app.buttons["Skip"]
         tap(skip)
         XCTAssertTrue(app.buttons["Copy Link"].waitForExistence(timeout: 6))
         capture("fe-skipped-link")
         tap(app.buttons["Back"].firstMatch)
         tap(app.buttons["Share by email"])
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
+        capture("ref-new-attempt")
+        tap(skip)
         XCTAssertTrue(app.textFields["Recipient’s email"].waitForExistence(timeout: 8))
         dragSheet(distance: 215)
         XCTAssertTrue(app.textFields["Recipient’s email"].waitForNonExistence(timeout: 5))
@@ -174,10 +233,9 @@ final class NativeProbeTests: XCTestCase {
         tap(share)
         XCTAssertTrue(app.buttons["Share by email"].waitForExistence(timeout: 5))
         tap(app.buttons["Share by email"])
-        XCTAssertTrue(app.textFields["Recipient’s email"].waitForExistence(timeout: 8))
-        XCTAssertFalse(skip.exists)
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
         XCTAssertEqual(try invitationAttempts(), before)
-        capture("fe-retired-after-relaunch")
+        capture("ref-relaunch-offer")
     }
 
     func testFirstExperiencePhotoCancel() throws {
@@ -186,7 +244,7 @@ final class NativeProbeTests: XCTestCase {
         let name = app.textFields["Name or nickname"]
         tap(name)
         name.typeText("Ferry Reader")
-        let photo = app.buttons["Add photo (optional)"].firstMatch
+        let photo = app.buttons["Add photo"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 5))
         tap(photo)
         let cancel = app.buttons["Cancel"].firstMatch
@@ -197,7 +255,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Ferry Reader")
         XCTAssertEqual(try invitationAttempts(), before)
         capture("fe-picker-cancel")
-        tap(app.buttons["Continue without a name"])
+        tap(app.buttons["Skip"])
         XCTAssertTrue(app.textFields["Recipient’s email"].waitForExistence(timeout: 8))
         XCTAssertEqual(try invitationAttempts(), before)
         capture("fe-picker-resumed")
@@ -220,11 +278,13 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "arrival", gateway: 55566, appearance: "light", newAddress: address)
         tap(app.buttons["notifications-bell"])
         XCTAssertTrue(app.staticTexts["No activity yet"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Replies, reactions and reminders will appear here."].exists)
         capture("fe-empty-activity")
         tap(app.buttons["Back"].firstMatch)
         _ = openSearch141()
         let landing = app.staticTexts["Entries you save will appear here."]
-        XCTAssertTrue(landing.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["search-collections"].waitForExistence(timeout: 10))
+        XCTAssertFalse(landing.exists)
         capture("fe-empty-search")
         tap(app.buttons["search-random"])
         XCTAssertTrue(app.staticTexts["No entries to revisit yet."].waitForExistence(timeout: 10))
@@ -303,7 +363,7 @@ final class NativeProbeTests: XCTestCase {
         tap(share)
         XCTAssertTrue(email.waitForExistence(timeout: 5))
         tap(email)
-        let skip = app.buttons["Continue without a name"]
+        let skip = app.buttons["Skip"]
         XCTAssertTrue(skip.waitForExistence(timeout: 8))
         capture("fe-fresh-after-failure")
         dragSheet(distance: 240)
@@ -311,9 +371,9 @@ final class NativeProbeTests: XCTestCase {
         tap(share)
         XCTAssertTrue(email.waitForExistence(timeout: 5))
         tap(email)
-        XCTAssertTrue(app.textFields["Recipient’s email"].waitForExistence(timeout: 8))
-        XCTAssertFalse(skip.exists)
-        capture("fe-dismiss-retired")
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.textFields["Recipient’s email"].exists)
+        capture("ref-dismiss-reoffer")
     }
 
     func testFirstExperienceCollectionDraft() throws {
@@ -329,7 +389,7 @@ final class NativeProbeTests: XCTestCase {
         field.typeText("Coast")
         tap(save)
         XCTAssertTrue(tabs.buttons["Coast"].waitForExistence(timeout: 8))
-        let guidance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Write here'")).firstMatch
+        let guidance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'No entries here'")).firstMatch
         XCTAssertTrue(guidance.waitForExistence(timeout: 8))
         capture("fe-empty-parent")
         tap(app.buttons["Collection actions"])
@@ -641,8 +701,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(app.buttons["Manage invitations"].exists)
         capture("114-author-share-sheet")
         tap(emailAction)
-        if app.buttons["Continue without a name"].waitForExistence(timeout: 2) {
-            tap(app.buttons["Continue without a name"])
+        if app.buttons["Skip"].waitForExistence(timeout: 2) {
+            tap(app.buttons["Skip"])
         }
         let email = app.textFields["Recipient’s email"]
         XCTAssertTrue(email.waitForExistence(timeout: 6))
@@ -654,6 +714,11 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Invitation sent"].waitForExistence(timeout: 10))
         capture("114-author-invitation-sent")
         let copy = app.buttons["Copy Link"]
+        tap(copy)
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 8))
+        capture("ref-after-delivery")
+        tap(app.buttons["Skip"])
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
         tap(copy)
         XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Manage invitations"].exists)
@@ -959,8 +1024,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Share entry"].exists)
         capture("119-share-light")
         tap(app.buttons["Share by email"])
-        if app.buttons["Continue without a name"].waitForExistence(timeout: 2) {
-            tap(app.buttons["Continue without a name"])
+        if app.buttons["Skip"].waitForExistence(timeout: 2) {
+            tap(app.buttons["Skip"])
         }
         XCTAssertTrue(app.textFields["Recipient’s email"].waitForExistence(timeout: 6))
         tap(app.textFields["Recipient’s email"])
@@ -1909,7 +1974,7 @@ final class NativeProbeTests: XCTestCase {
         try launchSharedActivity(as: "evan", fixture: fixture, appearance: "dark")
         let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
         XCTAssertTrue(shared.waitForExistence(timeout: 12))
-        let empty = app.staticTexts["What’s something you’d normally text yourself?"]
+        let empty = app.staticTexts["No entries here"]
         XCTAssertFalse(empty.exists)
         try sharedActivityFixture("down", fixture: fixture)
         defer { try? sharedActivityFixture("up", fixture: fixture) }

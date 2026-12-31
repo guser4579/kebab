@@ -59,7 +59,6 @@ struct ScopeFeedView: View {
     /// Scoped collection name for the empty state; nil for All.
     let scopeName: String?
     let suppressEmpty: Bool
-    let firstOwner: UUID?
     @ObservedObject var feedViewModel: FeedViewModel
     let containerHeight: CGFloat
     let bottomClearance: CGFloat
@@ -111,11 +110,9 @@ struct ScopeFeedView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if store.hasAuthoritativePage {
-                    if !suppressEmpty {
+                    if !suppressEmpty && store.confirmsEmpty(pending: feedViewModel.pendingDisplayEntries) {
                         if store.scope != .all {
                             collectionEmptyState(name: scopeName)
-                        } else if let firstOwner, !FirstExperience(owner: firstOwner).hasKeptEntry {
-                            AllFeedEmptyStateView()
                         } else {
                             Text("No entries here").font(Style.Typography.meta())
                                 .foregroundStyle(Style.Color.secondary)
@@ -237,20 +234,13 @@ struct ScopeFeedView: View {
         }
     }
 
-    /// Quiet empty state for a collection or sub-collection scope, in the
-    /// comment empty state's visual language: meta/secondary text with two
-    /// trace glyphs anchored just outside its corners, centered in the empty
-    /// feed area. The composer below remains the action. Deliberately exempt
-    /// from the 24-character display rule: the full stored name shows here,
-    /// wrapping naturally within a capped width. Chips and other compact
-    /// labels keep the truncated form.
+    /// Preserve the untruncated path, including a child’s parent.
     private func collectionEmptyState(name: String?) -> some View {
         VStack(spacing: 10) {
             Text(name ?? "Collection unavailable")
                 .font(Style.Typography.body())
                 .foregroundStyle(Style.Color.primaryText)
-            Text(name == nil ? "Choose All or another collection." :
-                    "Write here, or choose Add to collection from an entry’s menu.")
+            Text(name == nil ? "Choose All or another collection." : "No entries here")
                 .font(Style.Typography.meta())
                 .foregroundStyle(Style.Color.secondary)
                 .lineSpacing(4)

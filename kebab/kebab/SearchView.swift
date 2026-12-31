@@ -175,9 +175,6 @@ private struct SearchContentView: View {
                     route = .collections
                 }
                 .accessibilityIdentifier("search-collections")
-                if corpus.confirmsEmptyArchive {
-                    message("Entries you save will appear here.")
-                }
                 if !history.items.isEmpty {
                     HStack {
                         Text("Recent searches")

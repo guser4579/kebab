@@ -370,7 +370,6 @@ struct MainAppView: View {
             showTransientNotice("Couldn’t save this entry. Your draft is here to try again.")
             return false
         }
-        FirstExperience(owner: owner).keptEntry()
         UserDefaults.standard.removeObject(forKey: draftTargetKey)
         composerFiles.didEnqueue()
         composerPhotos.didEnqueue()
@@ -524,9 +523,6 @@ struct MainAppView: View {
               let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled,
               partialSheets.isDisplaying(invitationID), authViewModel.currentUserId == user else { return false }
         let session = LocalStore.writeGeneration
-        // An authorized arrival is real archive history before All catches up.
-        // Retire the first-use scene before the sheet releases its backdrop.
-        FirstExperience(owner: user).keptEntry()
         scopeCoordinator.noteAccessReconciliation(id: entry.root_id ?? entry.id)
         partialSheets.dismiss(invitationID) {
             guard session == LocalStore.writeGeneration, user == authViewModel.currentUserId,
@@ -907,7 +903,6 @@ struct MainAppView: View {
                                 suppressEmpty: composing || isComposerEditorOpen || partialSheets.isPresented ||
                                     onboarding != nil || sharedLink != nil || isSettingsOpen || isSearchActive || !activityPath.isEmpty ||
                                     multiplayerTarget != nil || isReminderDeepLinkActive,
-                                firstOwner: authViewModel.firstConfirmation ? authViewModel.currentUserId : nil,
                                 feedViewModel: feedViewModel,
                                 containerHeight: geometry.size.height,
                                 bottomClearance: feedEndClearance(in: scope, bottomSafeArea: geometry.safeAreaInsets.bottom),
@@ -1577,14 +1572,9 @@ struct MainAppView: View {
             guard let owner = authViewModel.currentUserId, owner == entry.user_id, entry.parent_id == nil else { return }
             let id = UUID()
             let session = LocalStore.writeGeneration
-            let visit = InvitationVisit()
-            partialSheets.present(id: id, onDismiss: {
-                if visit.offered, session == LocalStore.writeGeneration, authViewModel.currentUserId == owner {
-                    FirstExperience(owner: owner).retireIdentity()
-                }
-            }) { sheet in
+            partialSheets.present(id: id) { sheet in
                 MultiplayerShareView(entry: entry, feedViewModel: feedViewModel,
-                    profile: profileStore, visit: visit, isCurrent: {
+                    profile: profileStore, isCurrent: {
                         session == LocalStore.writeGeneration && partialSheets.isDisplaying(id) &&
                         authViewModel.currentUserId == owner && !reconciledRevocations.contains(entry.id) &&
                         !feedViewModel.isEntryDeleted(entry.id)

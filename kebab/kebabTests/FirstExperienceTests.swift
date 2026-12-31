@@ -3,63 +3,80 @@ import Testing
 @testable import kebab
 
 struct FirstExperienceTests {
-    @Test func firstLoginNeedsConfirmationAndRetiresAfterCapture() throws {
-        let key = "first-experience-tests-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: key))
-        defer { defaults.removePersistentDomain(forName: key) }
-        let state = FirstExperience(owner: UUID(), defaults: defaults)
-        let now = Date()
-        #expect(!state.isFirstConfirmation(confirmed: nil, signedIn: now))
-        #expect(!state.isFirstConfirmation(confirmed: now, signedIn: nil))
-        #expect(!state.isFirstConfirmation(confirmed: now, signedIn: now.addingTimeInterval(-1)))
-        #expect(!state.isFirstConfirmation(confirmed: now, signedIn: now.addingTimeInterval(1)))
-        #expect(state.isFirstConfirmation(confirmed: now, signedIn: now.addingTimeInterval(0.004)))
-        state.keptEntry()
-        #expect(!FirstExperience(owner: state.owner, defaults: defaults).isFirstConfirmation(confirmed: now, signedIn: now))
-        #expect(!state.identityRetired)
-        #expect(!FirstExperience(owner: UUID(), defaults: defaults).hasKeptEntry)
-    }
-
-    @Test func onlyFreshUnnamedProfilesQualifyRegardlessOfPhoto() throws {
-        let group = "first-experience-tests-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: group))
-        defer { defaults.removePersistentDomain(forName: group) }
-        let a = FirstExperience(owner: UUID(), defaults: defaults)
-        let b = FirstExperience(owner: UUID(), defaults: defaults)
-        for name in [nil, "", "  \n\t", "M", "  Al  "] as [String?] {
-            for known in [false, true] {
-                for shared in [false, true] {
-                    let missing = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    #expect(a.canOfferName(confirmed: known, name: name, hasShared: shared) == (known && missing && !shared))
+    @Test(arguments: [InvitationMethod.email, .link])
+    func eligibilityUsesOnlyConfirmedFields(_ method: InvitationMethod) throws {
+        let old = "first.identity." + UUID().uuidString
+        UserDefaults.standard.set(true, forKey: old)
+        defer { UserDefaults.standard.removeObject(forKey: old) }
+        let path = "saved/avatar.jpg"
+        for name in [nil, "", " \t\n", " Avery "] as [String?] {
+            for avatar in [nil, "", "  ", path] as [String?] {
+                let profile = InvitationProfile(name: name, avatar: avatar)
+                let incomplete = name != " Avery " || avatar != path
+                #expect(profile.isIncomplete == incomplete)
+                var flow = InvitationContinuation()
+                flow.email = "author@example.invalid"
+                for _ in 0..<3 {
+                    let directCopy = flow.choose(method, profile: profile)
+                    #expect(directCopy == (method == .link && !incomplete))
+                    if incomplete {
+                        #expect(flow.step == .identity(method))
+                        #expect(flow.offeredProfile == profile)
+                        #expect(!flow.choose(.link, profile: nil))
+                        #expect(flow.step == .identity(method))
+                    }
+                    flow.resume()
+                    flow.resume()
+                    #expect(!flow.choose(method, profile: profile))
+                    #expect(flow.offeredProfile == nil)
+                    #expect(flow.step == (method == .email ? .email : .confirmCopy))
+                    #expect(flow.email == "author@example.invalid")
+                    flow.back()
+                    flow.resume()
+                    #expect(flow.step == .menu)
                 }
             }
         }
-        a.retireIdentity()
-        a.keptEntry()
-        let reopened = FirstExperience(owner: a.owner, defaults: defaults)
-        #expect(!reopened.canOfferName(confirmed: true, name: nil, hasShared: false))
-        #expect(b.canOfferName(confirmed: true, name: nil, hasShared: false))
-        b.retireIdentity()
-        reopened.remove()
-        #expect(!a.hasKeptEntry && !a.identityRetired)
-        #expect(b.identityRetired)
+        var unknown = InvitationContinuation()
+        let direct = unknown.choose(method, profile: nil)
+        #expect(direct == (method == .link))
+        #expect(unknown.offeredProfile == nil)
     }
 
-    @Test(arguments: [InvitationMethod.email, .link])
-    func continuationIsInertAndPreservesRecipient(_ method: InvitationMethod) {
+    @Test func meaningfulPartialEditsPreserveExistingFields() {
+        let empty = InvitationProfile(name: nil, avatar: nil)
+        #expect(!empty.canSave(" \n ", addingPhoto: false))
+        #expect(empty.canSave("", addingPhoto: true))
+        #expect(empty.nameToSave("") == nil)
+        #expect(empty.canSave(" Sam ", addingPhoto: false))
+        #expect(empty.canSave(" Sam ", addingPhoto: true))
+        let named = InvitationProfile(name: "Sam", avatar: nil)
+        #expect(!named.canSave(" Sam ", addingPhoto: false))
+        #expect(!named.canSave("", addingPhoto: false))
+        #expect(named.nameToSave("") == "Sam")
+        #expect(named.canSave("", addingPhoto: true))
+        let photo = InvitationProfile(name: nil, avatar: "avatar.jpg")
+        #expect(photo.canSave("Sam", addingPhoto: false))
+        #expect(photo.avatar == "avatar.jpg")
+        #expect(!photo.canSave(" ", addingPhoto: false))
+    }
+
+    @Test func removingEitherFieldReopensOnlyTheNextAttempt() {
+        let complete = InvitationProfile(name: "Avery", avatar: "saved.jpg")
         var flow = InvitationContinuation()
-        flow.email = "fixture@example.invalid"
-        flow.choose(method, offer: true)
-        #expect(flow.step == .identity(method))
-        flow.resume()
-        #expect(flow.step == (method == .email ? .email : .confirmCopy))
-        #expect(flow.email == "fixture@example.invalid")
-        var direct = InvitationContinuation()
-        direct.choose(method, offer: false)
-        #expect(direct.step == flow.step)
-        flow.step = .menu
-        flow.resume()
-        #expect(flow.step == .menu)
+        for partial in [InvitationProfile(name: nil, avatar: complete.avatar),
+                        InvitationProfile(name: complete.name, avatar: nil),
+                        InvitationProfile(name: nil, avatar: nil)] {
+            let direct = flow.choose(.link, profile: complete)
+            #expect(direct)
+            flow.back()
+            let copy = flow.choose(.link, profile: partial)
+            #expect(!copy)
+            #expect(flow.step == .identity(.link))
+            flow.resume()
+            #expect(flow.step == .confirmCopy)
+            flow.back()
+        }
     }
 
     @Test func previewBindingAndQueuedAcceptanceNeverCrossAccounts() throws {

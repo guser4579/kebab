@@ -167,11 +167,6 @@ enum Style {
         static func emptyStateTitle() -> Font {
             .custom("Inter-ExtraBold", size: 16)
         }
-        /// All-feed empty-state question: one step below authTitle so the
-        /// prompt owns the screen without shouting into an empty room.
-        static func emptyStatePrompt() -> Font {
-            .custom("Inter-ExtraBold", size: 22)
-        }
         /// Annotation voice (glyph fields, whisper fragments in empty
         /// states). Inter like all interface text — the atmospheric role
         /// survives in size and tone, not in a second typeface.
