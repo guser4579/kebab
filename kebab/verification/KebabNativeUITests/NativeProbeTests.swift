@@ -2186,6 +2186,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(child.exists)
         XCTAssertTrue(app.staticTexts["129 retained source"].exists)
         capture("129-subcollection-label-after-offline-save")
+        scrollToBody(child, scrollWhileOffscreen: true)
         tap(child)
         let active = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "129 Research", "129 Notes")).firstMatch
         XCTAssertTrue(active.waitForExistence(timeout: 10))
