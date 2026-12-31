@@ -2381,6 +2381,29 @@ final class NativeProbeTests: XCTestCase {
         capture("140-offline-personal-reaction")
     }
 
+    func testSmoothness140AccountSwitch() throws {
+        try launch(as: "avery", gateway: 55588, fixture: "smoothness-140")
+        let personal = app.staticTexts["Reaction 127 personal thought"]
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        tap(personal)
+        XCTAssertTrue(reactionChip127("light bulb").waitForExistence(timeout: 12))
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["Settings"])
+        let account = app.buttons["Manage account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 8))
+        tap(account)
+        let signOut = app.buttons["Sign out"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 8))
+        tap(signOut)
+        XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 12))
+
+        try launch(as: "blake", gateway: 55588, fixture: "smoothness-140")
+        XCTAssertTrue(app.staticTexts["Reaction 127 shared thought"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Reaction 127 personal thought"].exists)
+        XCTAssertFalse(reactionChip127("light bulb").exists)
+        capture("140-account-switch-private-cache-absent")
+    }
+
     private func verifySmoothnessThread(requireCoherent: Bool) throws {
         try launch(as: "blake", gateway: 55588, fixture: "smoothness-140", appearance: "dark")
         let root = app.staticTexts["Reaction 127 shared thought"]
