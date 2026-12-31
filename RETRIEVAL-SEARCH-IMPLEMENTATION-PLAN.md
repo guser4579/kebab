@@ -40,3 +40,9 @@ There is no database rollout or rollback work for this plan. The client rollback
 is distributing a prior known release, and current server authorization
 continues to govern both builds. Keep development fixtures isolated and
 clean them up after hosted verification.
+
+The implementation followed the [visual direction gate](RETRIEVAL-SEARCH-VISUAL-DIRECTION.md)
+and kept the existing hosted contract. [Verification](RETRIEVAL-SEARCH-VERIFICATION.md)
+records the signed source, live access checks, measured simulator timings
+and supported visual states. [Release status](MULTIPLAYER-STATUS.md) records
+the archive and TestFlight distribution.
