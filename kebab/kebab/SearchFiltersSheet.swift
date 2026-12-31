@@ -24,14 +24,10 @@ struct SearchFiltersSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         row("Collection") {
-                            Picker("Collection", selection: $filters.collectionID) {
-                                Text("All").tag(nil as UUID?)
-                                ForEach(collections) { collection in
-                                    Text(collectionPath(collection)).tag(Optional(collection.id))
-                                }
-                            }
-                            .labelsHidden()
-                            .accessibilityLabel("Collection")
+                            optionsMenu("Collection", selection: $filters.collectionID,
+                                        choices: [SearchFilterOption(value: nil as UUID?, title: "All")] + collections.map {
+                                SearchFilterOption(value: Optional($0.id), title: collectionPath($0))
+                            })
                         }
                         selector("Content", selection: $filters.content)
                         selector("Sort", selection: $filters.sort)
@@ -40,12 +36,10 @@ struct SearchFiltersSheet: View {
                         if !people.isEmpty {
                             selector("People by", selection: $filters.personRole)
                             row("Person") {
-                                Picker("Person", selection: $filters.personID) {
-                                    Text("Anyone").tag(nil as UUID?)
-                                    ForEach(people) { person in Text(person.name).tag(Optional(person.id)) }
-                                }
-                                .labelsHidden()
-                                .accessibilityLabel("Person")
+                                optionsMenu("Person", selection: $filters.personID,
+                                            choices: [SearchFilterOption(value: nil as UUID?, title: "Anyone")] + people.map {
+                                    SearchFilterOption(value: Optional($0.id), title: $0.name)
+                                })
                             }
                         }
                         selector("Date field", selection: $filters.dateField)
@@ -76,22 +70,56 @@ struct SearchFiltersSheet: View {
         _ title: String, selection: Binding<Option>
     ) -> some View where Option.RawValue == String {
         row(title) {
-            Picker(title, selection: selection) {
-                ForEach(Array(Option.allCases), id: \.self) { option in
-                    Text(option.rawValue).tag(option)
+            optionsMenu(title, selection: selection, choices: Option.allCases.map {
+                SearchFilterOption(value: $0, title: $0.rawValue)
+            })
+        }
+    }
+
+    private func optionsMenu<Value: Hashable>(_ title: String, selection: Binding<Value>,
+                                              choices: [SearchFilterOption<Value>]) -> some View {
+        let selected = choices.first { $0.value == selection.wrappedValue }
+        return Menu {
+            ForEach(choices, id: \.value) { choice in
+                Button {
+                    selection.wrappedValue = choice.value
+                } label: {
+                    if choice.value == selection.wrappedValue {
+                        Label(choice.title, systemImage: "checkmark")
+                    } else {
+                        Text(choice.title)
+                    }
                 }
             }
-            .labelsHidden()
-            .accessibilityLabel(title)
+        } label: {
+            HStack(spacing: Style.Spacing.x2) {
+                Text(selected?.title ?? "Select")
+                    .font(Style.Typography.body())
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Style.Color.linkAccent)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel(title)
+        .accessibilityValue(selected?.title ?? "")
     }
 
     private func row<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: Style.Spacing.x2) { label(title); Spacer(); value() }
-            VStack(alignment: .leading, spacing: Style.Spacing.base) { label(title); value() }
+            HStack(spacing: Style.Spacing.x2) {
+                label(title).fixedSize(horizontal: true, vertical: false)
+                Spacer()
+                value()
+            }
+            VStack(alignment: .leading, spacing: 0) { label(title); value() }
         }
         .frame(maxWidth: .infinity, minHeight: Style.Icon.actionHit, alignment: .leading)
+        .padding(.vertical, Style.Spacing.base)
         .overlay(alignment: .bottom) { Divider() }
     }
 
@@ -99,7 +127,7 @@ struct SearchFiltersSheet: View {
         Text(text)
             .font(Style.Typography.body())
             .foregroundStyle(Style.Color.primaryText)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -140,4 +168,9 @@ struct SearchFiltersSheet: View {
         let parent = collections.first { $0.id == collection.parentId }
         return parent.map { $0.name + " / " + collection.name } ?? collection.name
     }
+}
+
+private struct SearchFilterOption<Value: Hashable> {
+    let value: Value
+    let title: String
 }
