@@ -23,18 +23,19 @@ Version **1.0 (135)** signed from
   `20261230235602`. Live joins, receipt authorization, access revocation
   and Realtime passed. All **11** synthetic accounts across the three
   hosted runs were cleaned up.
-- The `notification-dispatch` function is deployed with a
-  production APNs key scoped to `com.sean.kebab`. The authenticated manual
-  worker passed its empty-queue check, and Apple's production endpoint
-  returned `BadDeviceToken` for the deliberately invalid test token. The
-  scheduled job remains inactive pending the physical pilot.
-- The current archive exports a distribution-signed IPA with the production
-  APNs entitlement and push registration enabled. A separate release-testing
-  export from the same archive is signed for the registered test device.
-  Xcode has no connected iPhone. iPhone Mirroring timed out while waiting
-  for the phone to be unlocked. Physical delivery, TestFlight upload, and both
-  Build 135 group checks remain pending. Build 134 is the last verified
-  build in both groups.
+- The `notification-dispatch` function uses a production APNs key scoped
+  to `com.sean.kebab`. Its 15-second schedule is active and completed its
+  first checks successfully. Eligible activity is grouped for 45 seconds.
+- Apple accepted the push-enabled archive at **7:24:36 p.m. ET** on
+  December 30, 2026. App Store Connect showed **Testing** for **1.0 (135)**
+  in both groups at **7:29 PM ET**. Internal distribution was automatic.
+  External distribution completed through TestFlight Beta App Review with
+  automatic tester notification. The user will verify physical push
+  delivery on the TestFlight build.
+  [Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+  [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+  [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/TestFlight/upload.log) ·
+  [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/TestFlight/verification.json).
 
 [Discovery](NOTIFICATION-DISCOVERY.md) ·
 [Verification and rollout evidence](NOTIFICATION-DELIVERY-135-VERIFICATION.md) ·

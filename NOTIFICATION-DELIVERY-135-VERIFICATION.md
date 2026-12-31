@@ -98,17 +98,32 @@ Registered and installed a production-only Apple APNs key restricted to
 the Edge secret store hold the credential. The manual worker returned
 HTTP 200 for the empty queue. Apple's production endpoint returned
 HTTP 400 `BadDeviceToken` for an intentionally invalid device token.
-These checks establish provider setup and request reachability. A push on a
-registered iPhone is still required to verify delivery. The scheduled job
-remains inactive. [Provider setup](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/provider-configured.json)
+These checks establish provider setup and request reachability. Physical push
+delivery will be checked on the TestFlight build. [Provider setup](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/provider-configured.json)
 · [Apple endpoint check](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/apple-apns-probe.json).
 
 Exported the same push-enabled Build 135 archive for release testing.
 The exported IPA has the production APNs entitlement, registration enabled
 and one registered device in its provisioning profile. Xcode had no connected
 iPhone. iPhone Mirroring timed out at the request to unlock the phone.
-Installation, physical delivery, TestFlight upload and both group checks
-are pending.
-[Release-testing IPA](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-release-testing/kebab.ipa)
+The user chose to test on the TestFlight build instead of installing the
+release-testing export. [Release-testing IPA](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-release-testing/kebab.ipa)
 · [Signed metadata](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-ipa-verification.json)
 · [Physical device inventory](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-device-inventory.txt).
+
+
+## TestFlight distribution
+
+Apple accepted Build **1.0 (135)** at **7:24:36 p.m. ET** on December 30,
+2026. App Store Connect showed **Testing** in both groups at
+**7:29 PM ET**. The external group completed TestFlight Beta App Review
+with automatic tester notification. The production APNs entitlement and
+push setting came from the recorded signed archive.
+
+- [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+- [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+- [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/TestFlight/upload.log) · [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/TestFlight/verification.json)
+
+The 15-second dispatch schedule is active. The first scheduled checks
+succeeded. Actual iPhone delivery remains for the user's TestFlight test.
+[Scheduler evidence](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/TestFlight/scheduler-run.json).
