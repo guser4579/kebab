@@ -146,6 +146,7 @@ struct MainAppView: View {
     @State private var isReminderDeepLinkActive = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var didActivateScene = false
+    @State private var recordedScene = false
 
     let authViewModel: AuthViewModel
 
@@ -185,7 +186,8 @@ struct MainAppView: View {
             supabase: supabase, entryWrites: entryWrites, multiplayerEnabled: multiplayerEnabled))
         _profileStore = StateObject(wrappedValue: ProfileStore(supabase: supabase))
         _reminderStore = StateObject(wrappedValue: ReminderStore(
-            repository: ReminderRepository(supabase: supabase)
+            repository: ReminderRepository(supabase: supabase),
+            directDelivery: ActivityPushDelivery.enabled
         ))
         self.authViewModel = authViewModel
     }
@@ -507,14 +509,27 @@ struct MainAppView: View {
         return true
     }
 
-    private func openPushReceipt(_ receipt: UUID) async {
-        ActivityPushDelivery.shared.clearTap()
+    private func openActivityPush(_ tap: ActivityPushDelivery.Tap) async {
+        let delivery = ActivityPushDelivery.shared
+        delivery.clearTap()
+        guard let viewer = authViewModel.currentUserId, let binding = delivery.binding(for: viewer) else { return }
         do {
-            guard let row = try await ActivityPushDelivery.shared.resolve(receipt),
-                  let id = row.entry_id, let entry = await authorizedActivityEntry(id) else {
-                showTransientNotice("That update is no longer available")
+            guard let target = try await delivery.resolve(tap, viewer: viewer, binding: binding) else {
+                // A stale alert has no destination under the new login.
+                await activityStore.sync()
+                if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
+                await refreshActivityBell()
                 return
             }
+            guard authViewModel.currentUserId == viewer, delivery.binding(for: viewer) == binding else { return }
+            if let fireAt = target.fire_at, let createdAt = target.reminder_created_at {
+                reminderStore.handleReminderTap(entryId: target.entry_id, occurrence: ReminderOccurrence(
+                    entryId: target.entry_id, userId: viewer, createdAt: createdAt, fireAt: fireAt
+                ))
+                return
+            }
+            guard let entry = await authorizedActivityEntry(target.entry_id),
+                  authViewModel.currentUserId == viewer, delivery.binding(for: viewer) == binding else { return }
             notificationReplyID = entry.parent_id == nil ? nil : entry.id
             if activityPath.last == .center {
                 pushActivityEntry(entry)
@@ -523,6 +538,7 @@ struct MainAppView: View {
             }
             await activityStore.refreshReplyReceipts()
         } catch {
+            guard authViewModel.currentUserId == viewer, delivery.binding(for: viewer) == binding else { return }
             showTransientNotice("Couldn’t open the update. Try again.")
         }
     }
@@ -1285,15 +1301,25 @@ struct MainAppView: View {
                 }
             }
             .animation(.easeOut(duration: 0.25), value: reminderStore.foregroundDelivery)
+            .task(id: scenePhase == .active ? reminderStore.foregroundSchedule : []) {
+                guard scenePhase == .active else { return }
+                await reminderStore.deliverWhileForegrounded(reminderStore.foregroundSchedule)
+            }
             // Notification tap lands in the entry's normal detail screen —
             // no special reminder screen exists.
-            .onReceive(ActivityPushDelivery.shared.$tappedReceipt.removeDuplicates()) { receipt in
-                if let receipt { Task { await openPushReceipt(receipt) } }
+            .onReceive(ActivityPushDelivery.shared.$tappedActivity.removeDuplicates()) { tap in
+                if let tap { Task { await openActivityPush(tap) } }
             }
             .onChange(of: reminderStore.deepLinkEntryId, initial: true) { _, id in
                 if let id { handleReminderDeepLink(id) }
             }
-            .onAppear { isFeedOnScreen = true }
+            .onAppear {
+                isFeedOnScreen = true
+                if !recordedScene {
+                    recordedScene = true
+                    LatencyDiagnostics.mark(.sceneInitialized, since: LatencyDiagnostics.launchStart)
+                }
+            }
             .onDisappear { isFeedOnScreen = false }
             .navigationDestination(isPresented: $isReminderDeepLinkActive) {
                 if let entry = reminderDeepLinkEntry {
@@ -1433,6 +1459,11 @@ struct MainAppView: View {
                 }
                 if case .roster = signal {
                     sharedPeopleRevision &+= 1
+                    return
+                }
+                if case .reminderReceipt = signal {
+                    multiplayerActivityRefreshRevision &+= 1
+                    Task { await refreshActivityBell() }
                     return
                 }
                 if case .replyReceipt = signal {

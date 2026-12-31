@@ -159,8 +159,11 @@ final class FeedStore: ObservableObject {
         // SWR: open instantly on the cached newest page.
         guard let owner else { return }
         let started = LatencyDiagnostics.clock.now
+        if scope == .all { LatencyDiagnostics.mark(.cacheReadStarted, since: LatencyDiagnostics.launchStart) }
         let current = LocalStore.load([Entry].self, from: cacheKey)
-        if let cached = current ?? LocalStore.load([Entry].self, from: scope.cacheKey),
+        let snapshot = current ?? LocalStore.load([Entry].self, from: scope.cacheKey)
+        if scope == .all { LatencyDiagnostics.mark(.cacheReadFinished, since: started, count: snapshot?.count ?? 0) }
+        if let cached = snapshot,
            !cached.isEmpty || scope != .all || !multiplayerEnabled,
            cached.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) {
             entries = cached
@@ -246,6 +249,7 @@ final class FeedStore: ObservableObject {
         }
 
         do {
+            if scope == .all { LatencyDiagnostics.mark(.feedHydrationStarted, since: LatencyDiagnostics.launchStart) }
             let rows = try await fetchPage(limit: limit, before: nil)
             if scope == .all { LatencyDiagnostics.mark(.feedResponse, since: started, count: rows.count) }
             hasAuthoritativePage = true

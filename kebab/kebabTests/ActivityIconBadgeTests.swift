@@ -21,6 +21,19 @@ struct ActivityIconBadgeTests {
         }
     }
 
+    @Test func directAlertsDecodeOnlyOpaqueRoutesAndPreserveLegacyTaps() {
+        let route = UUID(), receipt = UUID()
+        #expect(ActivityPushDelivery.Tap.parse([
+            "kebab.activity.route": route.uuidString,
+            "aps": ["alert": ["title": "New activity in Kebab"]],
+        ]) == .direct(route))
+        #expect(ActivityPushDelivery.Tap.parse([
+            "kebab.activity.receipt": receipt.uuidString,
+        ]) == .legacyReceipt(receipt))
+        #expect(ActivityPushDelivery.Tap.parse(["kebab.activity.route": "invalid"]) == nil)
+        #expect(ActivityPushDelivery.Tap.parse(["kebab.activity.badge": route.uuidString]) == nil)
+    }
+
     @Test func reflectsAbsoluteCountsAndKeepsTheLastValueOffline() async throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         var writes: [Int] = []

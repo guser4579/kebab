@@ -279,6 +279,9 @@ final class AuthViewModel: ObservableObject {
 
     func signOut() async {
         let owner = currentUserId
+        // Clear before awaiting APNs registration or network sign-out.
+        await ActivityPushDelivery.shared.clearSession().value
+        guard currentUserId == owner else { return }
         await ActivityPushDelivery.shared.unregister(supabase: supabase)
         guard currentUserId == owner else { return }
         do {

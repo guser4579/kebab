@@ -1,5 +1,6 @@
 import { importPKCS8, SignJWT } from "npm:jose@6.2.2";
 import { buildDispatcher } from "./handler.mjs";
+import { buildDirectDispatcher } from "./direct.mjs";
 
 const origin = Deno.env.get("SUPABASE_URL");
 const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -38,17 +39,42 @@ async function rpc(name: string, body = {}) {
   return await response.json();
 }
 
-Deno.serve(buildDispatcher({
-  secret: Deno.env.get("KEBAB_APNS_DISPATCH_SECRET"),
+const secret = Deno.env.get("KEBAB_APNS_DISPATCH_SECRET");
+const trace = (event: object) => console.log(JSON.stringify(event));
+const invalidate = (token: string, before: string) => rpc("notification_invalidate_token_135", {
+  p_token: token, p_before: before,
+});
+
+const legacyDispatch = buildDispatcher({
+  secret,
   config: configuration,
   claim: () => rpc("notification_dispatch_135"),
-  trace: (event: object) => console.log(JSON.stringify(event)),
-  invalidate: (token: string, before: string) => rpc("notification_invalidate_token_135", {
-    p_token: token, p_before: before,
-  }),
+  trace,
+  invalidate,
   badgeClaim: () => rpc("notification_badge_wakes_137"),
   badgeSignaled: (device: { device_id: string; badge_binding: string; scan_at: string; badge_count: number }) =>
     rpc("notification_badge_signaled_137", {
       p_device: device.device_id, p_binding: device.badge_binding, p_scan: device.scan_at, p_count: device.badge_count,
   }),
-}));
+});
+
+const directDispatch = buildDirectDispatcher({
+  secret,
+  config: configuration,
+  dueAt: (job: string) => rpc("notification_job_due_139", { p_job: job }),
+  pending: () => rpc("notification_pending_jobs_139"),
+  claim: (job: string) => rpc("notification_take_job_139", { p_job: job }),
+  finish: (device: { route_id: string, request_id: string }, state: string, delay = 0) =>
+    rpc("notification_finish_attempt_139", {
+      p_route: device.route_id, p_request: device.request_id, p_state: state, p_retry_after_seconds: delay,
+    }),
+  invalidate,
+  trace,
+  defer: (task: Promise<void>) => EdgeRuntime.waitUntil(task),
+});
+
+Deno.serve(request => {
+  const path = new URL(request.url).pathname;
+  return path.endsWith("/direct-event") || path.endsWith("/direct-recovery")
+    ? directDispatch(request) : legacyDispatch(request);
+});

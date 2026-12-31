@@ -4,17 +4,38 @@ import Supabase
 import UIKit
 import UserNotifications
 
-/// A wakeup carries only an opaque delivery-group ID. No actor or content
-/// can be displayed until the current authenticated account claims it.
+/// Resolves opaque alerts under the active installation login and
+/// handles background badge reconciliation independently of alert delivery.
 @MainActor
 final class ActivityPushDelivery: ObservableObject {
     static let shared = ActivityPushDelivery()
-    static let groupKey = "kebab.activity.group"
+    nonisolated static let routeKey = "kebab.activity.route"
     static let badgeKey = "kebab.activity.badge"
-    static let receiptKey = "kebab.activity.receipt"
+    nonisolated static let receiptKey = "kebab.activity.receipt"
     static let identifierPrefix = "kebab.activity."
 
-    @Published private(set) var tappedReceipt: UUID?
+    nonisolated enum Tap: Equatable {
+        case direct(UUID)
+        case legacyReceipt(UUID)
+
+        static func parse(_ userInfo: [AnyHashable: Any]) -> Self? {
+            if let raw = userInfo[ActivityPushDelivery.routeKey] as? String, let id = UUID(uuidString: raw) {
+                return .direct(id)
+            }
+            if let raw = userInfo[ActivityPushDelivery.receiptKey] as? String, let id = UUID(uuidString: raw) {
+                return .legacyReceipt(id)
+            }
+            return nil
+        }
+    }
+
+    nonisolated struct Target: Decodable {
+        let entry_id: UUID
+        let fire_at: Date?
+        let reminder_created_at: Date?
+    }
+
+    @Published private(set) var tappedActivity: Tap?
     private var supabase: SupabaseClient?
     private let badge = ActivityIconBadge()
     private var registration: Task<Void, Never>?
@@ -29,7 +50,7 @@ final class ActivityPushDelivery: ObservableObject {
         return id
     }
 
-    private static var enabled: Bool {
+    static var enabled: Bool {
         (Bundle.main.object(forInfoDictionaryKey: "KebabActivityPushEnabled") as? String) == "YES"
     }
 
@@ -81,17 +102,16 @@ final class ActivityPushDelivery: ObservableObject {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             guard ReminderAuthorization(settings).canDeliver,
                   supabase.auth.currentSession?.user.id == viewer else { return }
-            let binding = settings.badgeSetting == .enabled ? badge.nonce(for: viewer) : nil
-            do {
-                _ = try await supabase.rpc("notification_register_device_137", params: DeviceRegistration(
-                    device: deviceID, token: encoded, badgeBinding: binding
-                )).execute()
-            } catch let error as PostgrestError where error.code == "PGRST202" {
-                // Keep grouped alerts available while an older backend rolls forward.
-                _ = try? await supabase.rpc("notification_register_device_135", params: [
-                    "p_device": deviceID.uuidString, "p_token": encoded
-                ]).execute()
-            } catch { }
+            guard let binding = badge.nonce(for: viewer) else { return }
+            let badgeBinding = settings.badgeSetting == .enabled ? binding : nil
+            // A device opts in only after removing the legacy reminder
+            // requests that were scheduled before it could receive a direct alert.
+            await UserNotificationScheduler().cancelAll()
+            guard supabase.auth.currentSession?.user.id == viewer,
+                  badge.nonce(for: viewer) == binding else { return }
+            _ = try? await supabase.rpc("notification_register_device_139", params: DeviceRegistration(
+                device: deviceID, token: encoded, binding: binding, badgeBinding: badgeBinding
+            )).execute()
         }
         registration = task
         await task.value
@@ -100,16 +120,18 @@ final class ActivityPushDelivery: ObservableObject {
     private nonisolated struct DeviceRegistration: Encodable, Sendable {
         let device: UUID
         let token: String
+        let binding: UUID
         let badgeBinding: UUID?
 
         enum CodingKeys: String, CodingKey {
-            case device = "p_device", token = "p_token", badgeBinding = "p_badge_binding"
+            case device = "p_device", token = "p_token", binding = "p_binding", badgeBinding = "p_badge_binding"
         }
 
         func encode(to encoder: any Encoder) throws {
             var values = encoder.container(keyedBy: CodingKeys.self)
             try values.encode(device, forKey: .device)
             try values.encode(token, forKey: .token)
+            try values.encode(binding, forKey: .binding)
             try values.encode(badgeBinding, forKey: .badgeBinding)
         }
     }
@@ -131,88 +153,44 @@ final class ActivityPushDelivery: ObservableObject {
         await task.value
     }
 
-    func receive(group: UUID, inBackground: Bool) async -> Bool {
-        guard Self.enabled, inBackground, let supabase, let viewer = supabase.auth.currentSession?.user.id,
-              await UserNotificationScheduler().authorizationStatus().canDeliver,
-              supabase.auth.currentSession?.user.id == viewer else { return false }
-        let started = LatencyDiagnostics.clock.now
-        do {
-            let rows: [MultiplayerActivity] = try await supabase.rpc(
-                "notification_claim_group_135", params: ["p_group": group.uuidString, "p_device": deviceID.uuidString]
-            ).execute().value
-            guard let row = rows.first, let target = ActivityReplyPreview.Target(row),
-                  let root = row.root_id, supabase.auth.currentSession?.user.id == viewer else { return false }
+    func binding(for viewer: UUID) -> UUID? { badge.nonce(for: viewer) }
 
-            guard let snapshot = try await presentationContext(for: target, using: supabase),
-                  let presentation = ActivityReplyPreview.presentations(for: [target], from: snapshot.entries)[row.id],
-                  let ownership = presentation.ownership,
-                  supabase.auth.currentSession?.user.id == viewer else { return false }
-            let current = snapshot.receipt
-
-            let actors = Set(rows.dropFirst().compactMap(\.actor?.person_id))
-                .subtracting([row.actor?.person_id].compactMap { $0 }).count
-            let action = NotificationCopy.action(for: rows, latest: current, viewer: viewer, ownership: ownership)
-            let content = UNMutableNotificationContent()
-            content.title = NotificationCopy.headline(actor: current.actor?.name, otherActors: actors, action: action)
-            content.body = NotificationCopy.systemLine(presentation.preview ?? "Open Kebab to view the update.")
-            content.threadIdentifier = Self.identifierPrefix + root.uuidString.lowercased()
-            content.sound = .default
-            content.userInfo = [Self.receiptKey: row.id.uuidString]
-            try await UNUserNotificationCenter.current().add(UNNotificationRequest(
-                identifier: Self.identifierPrefix + group.uuidString.lowercased(), content: content, trigger: nil
-            ))
-            LatencyDiagnostics.mark(.localAlertScheduled, since: started)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    private struct PresentationContext: Decodable {
-        let receipt: MultiplayerActivity
-        let entries: [Entry]
-    }
-
-    private func presentationContext(for target: ActivityReplyPreview.Target, using supabase: SupabaseClient)
-        async throws -> PresentationContext? {
-        do {
-            return try await supabase.rpc("notification_presentation_138", params: [
-                "p_receipt": target.notificationID.uuidString
+    func resolve(_ tap: Tap, viewer: UUID, binding: UUID) async throws -> Target? {
+        guard let supabase, supabase.auth.currentSession?.user.id == viewer,
+              badge.nonce(for: viewer) == binding else { return nil }
+        let target: Target?
+        switch tap {
+        case let .direct(route):
+            let rows: [Target] = try await supabase.rpc("notification_resolve_direct_139", params: [
+                "p_route": route.uuidString, "p_device": deviceID.uuidString, "p_binding": binding.uuidString,
             ]).execute().value
-        } catch let error as PostgrestError where error.code == "PGRST202" {
-            let repository = EntryRepository(supabase: supabase, multiplayerEnabled: true)
-            let entries = try await repository.fetchEntries(ids: [target.entryID])
-            guard let entry = entries.first else { return nil }
-            let parent = try await repository.fetchEntries(ids: [entry.parent_id].compactMap { $0 })
-            guard let receipt = try await resolve(target.notificationID),
-                  receipt.read_at == nil, receipt.dismissed_at == nil,
-                  (receipt.snoozed_until ?? .distantPast) <= .now else { return nil }
-            return PresentationContext(receipt: receipt, entries: entries + parent)
+            target = rows.first
+        case let .legacyReceipt(receipt):
+            let rows: [MultiplayerActivity] = try await supabase.rpc(
+                "notification_resolve_receipt_135", params: ["p_receipt": receipt.uuidString]
+            ).execute().value
+            target = rows.first?.entry_id.map { Target(entry_id: $0, fire_at: nil, reminder_created_at: nil) }
         }
+        guard supabase.auth.currentSession?.user.id == viewer,
+              badge.nonce(for: viewer) == binding else { return nil }
+        return target
     }
 
-    func resolve(_ receipt: UUID) async throws -> MultiplayerActivity? {
-        guard let supabase, let viewer = supabase.auth.currentSession?.user.id else { return nil }
-        let rows: [MultiplayerActivity] = try await supabase.rpc(
-            "notification_resolve_receipt_135", params: ["p_receipt": receipt.uuidString]
-        ).execute().value
-        guard supabase.auth.currentSession?.user.id == viewer else { return nil }
-        return rows.first
-    }
+    func receiveTap(_ tap: Tap) { tappedActivity = tap }
 
-    func receiveTap(_ receipt: UUID) { tappedReceipt = receipt }
+    func clearTap() { tappedActivity = nil }
 
-    func clearTap() { tappedReceipt = nil }
-
-    func clearSession() {
-        badge.clear()
-        tappedReceipt = nil
+    @discardableResult
+    func clearSession() -> Task<Void, Never> {
+        let clearing = badge.clear()
+        tappedActivity = nil
         let center = UNUserNotificationCenter.current()
         Task {
             let identifiers = await center.deliveredNotifications().map(\.request.identifier)
                 .filter { $0.hasPrefix(Self.identifierPrefix) }
             center.removeDeliveredNotifications(withIdentifiers: identifiers)
         }
+        return clearing
     }
 }
 
@@ -227,11 +205,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate {
             LatencyDiagnostics.mark(.wakeReceived)
             return await ActivityPushDelivery.shared.receiveBadgeWake(binding) ? .newData : .noData
         }
-        guard let raw = userInfo[ActivityPushDelivery.groupKey] as? String,
-              let group = UUID(uuidString: raw) else { return .noData }
-        LatencyDiagnostics.mark(.wakeReceived)
-        let delivered = await ActivityPushDelivery.shared.receive(group: group, inBackground: application.applicationState != .active)
-        if delivered { _ = try? await ActivityPushDelivery.shared.refreshBadge() }
-        return delivered ? .newData : .noData
+        // A legacy group wake already in flight cannot schedule a second
+        // local alert on an installation that now uses the direct transport.
+        return .noData
     }
 }

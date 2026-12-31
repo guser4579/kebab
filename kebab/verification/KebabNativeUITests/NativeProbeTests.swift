@@ -1537,6 +1537,33 @@ final class NativeProbeTests: XCTestCase {
         capture("138-offline-cached-personal")
     }
 
+    func testLatency139CachedFeedAcceptsATouchBeforeRevalidation() throws {
+        let fixture = SharedActivityFixture.latency
+        try launchSharedActivity(as: "avery", fixture: fixture, appearance: "light")
+        XCTAssertTrue(app.staticTexts["130 Newer personal entry"].waitForExistence(timeout: 12))
+        app.terminate()
+        try sharedActivityFixture("down", fixture: fixture)
+        defer { try? sharedActivityFixture("up", fixture: fixture) }
+
+        let start = ProcessInfo.processInfo.systemUptime
+        app.launch()
+        let launchReturned = ProcessInfo.processInfo.systemUptime
+        // A coordinate touches the body directly without first asking
+        // XCTest for the cached row's accessibility or hittability.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.37, dy: 0.23)).tap()
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["130 Newer personal entry"].firstMatch.exists)
+        let accepted = ProcessInfo.processInfo.systemUptime
+        print("direct startup interaction launchReturnedMs=\(Int((launchReturned - start) * 1000)) detailObservedMs=\(Int((accepted - start) * 1000))")
+        capture("139-offline-initial-row-touch")
+        tap(back)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch.exists)
+        try sharedActivityFixture("up", fixture: fixture)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch.waitForExistence(timeout: 22))
+        capture("139-reconnect-after-touch")
+    }
+
     func testLatency138CachelessFeedAndRevocationDuringHydration() throws {
         let fixture = SharedActivityFixture.latency
         try launchSharedActivity(as: "evan", fixture: fixture, appearance: "dark")

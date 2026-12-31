@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import UIKit
 import Supabase
 
 /// Server persistence for reminders, abstracted for tests.
@@ -120,6 +121,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
 
     private let repository: ReminderSyncing
     private let scheduler: ReminderScheduling
+    private let directDelivery: Bool
     private let persistence: ReminderPersisting
     private let now: () -> Date
 
@@ -141,10 +143,12 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         repository: ReminderSyncing,
         scheduler: ReminderScheduling = UserNotificationScheduler(),
         persistence: ReminderPersisting = LocalStoreReminderPersistence(),
+        directDelivery: Bool = false,
         now: @escaping () -> Date = Date.init
     ) {
         self.repository = repository
         self.scheduler = scheduler
+        self.directDelivery = directDelivery
         self.persistence = persistence
         self.now = now
     }
@@ -464,6 +468,10 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// and what guarantees no ghost deliveries after removal or firing.
     private func reconcileScheduling() async {
         let pending = await scheduler.pendingEntryIds()
+        if directDelivery {
+            if !pending.isEmpty { await scheduler.cancel(entryIds: Array(pending)) }
+            return
+        }
         let requests = await scheduler.pendingRequests()
         let live = reminders.values.filter { $0.fireAt > now() }
         for reminder in live {
@@ -485,7 +493,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     }
 
     private func scheduleDelivery(for reminder: EntryReminder) async {
-        guard reminders[reminder.entryId] == reminder, reminder.fireAt > now() else { return }
+        guard !directDelivery, reminders[reminder.entryId] == reminder, reminder.fireAt > now() else { return }
         await scheduler.schedule(notificationRequest(for: reminder))
     }
 
@@ -511,6 +519,25 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             note: reminder.trimmedNote,
             preview: entry.map(ReminderNotificationContent.excerpt) ?? bodies[reminder.entryId]
         ).systemBody
+    }
+
+    /// The active scene still shows the existing rich in-app reminder at
+    /// its due time. Scheduling this task never creates an iOS notification.
+    var foregroundSchedule: [ReminderOccurrence] {
+        guard directDelivery, authorization.canDeliver else { return [] }
+        let instant = now()
+        return reminders.values.filter { $0.fireAt > instant }
+            .sorted { $0.fireAt < $1.fireAt }
+            .map(ReminderOccurrence.init)
+    }
+
+    func deliverWhileForegrounded(_ schedule: [ReminderOccurrence]) async {
+        for occurrence in schedule {
+            let wait = max(0, occurrence.fireAt.timeIntervalSince(now()))
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            guard !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
+            _ = handleForegroundDelivery(entryId: occurrence.entryId, occurrence: occurrence)
+        }
     }
 
     // MARK: - Notification events

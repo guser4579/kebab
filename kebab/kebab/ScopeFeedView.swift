@@ -89,6 +89,7 @@ struct ScopeFeedView: View {
     /// overlay button is visible.
     @State private var isBeyondOneScreen = false
     @State private var recordedFirstFeed = false
+    @State private var recordedFirstLayout = false
 
     /// Newest-first: outbox pending entries (except ones held while away)
     /// render at the live edge ahead of the server rows.
@@ -146,7 +147,14 @@ struct ScopeFeedView: View {
                     onApproachHistoryEnd: {
                         Task { await store.loadOlderIfNeeded() }
                     },
-                    onVisibleAnchorChange: store.setVisibleAnchor
+                    onVisibleAnchorChange: { anchor in
+                        if anchor != nil, store.scope == .all, !recordedFirstLayout {
+                            recordedFirstLayout = true
+                            LatencyDiagnostics.mark(.firstFeedLayout, since: LatencyDiagnostics.launchStart,
+                                                    count: entries.count)
+                        }
+                        store.setVisibleAnchor(anchor)
+                    }
                 ) { entry in
                     let isExpanded = expandedEntries.contains(entry.id)
                     EntryRowView(

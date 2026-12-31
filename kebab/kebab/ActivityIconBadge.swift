@@ -44,11 +44,12 @@ final class ActivityIconBadge {
         binding?.viewer == viewer ? binding?.nonce : nil
     }
 
-    func clear() {
+    @discardableResult
+    func clear() -> Task<Void, Never> {
         binding = nil
         defaults.removeObject(forKey: Self.bindingKey)
         revision += 1
-        enqueue(0)
+        return enqueue(0)
     }
 
     func reconcile(viewer: UUID, fetch: () async throws -> Int) async throws -> Int? {

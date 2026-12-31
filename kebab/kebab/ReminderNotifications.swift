@@ -37,10 +37,15 @@ nonisolated struct ReminderOccurrence: Codable, Equatable, Sendable {
     var fireAt: Date { Date(timeIntervalSinceReferenceDate: fireTime) }
 
     init(_ reminder: EntryReminder) {
-        entryId = reminder.entryId
-        userId = reminder.userId
-        creationTime = reminder.createdAt.timeIntervalSinceReferenceDate
-        fireTime = reminder.fireAt.timeIntervalSinceReferenceDate
+        self.init(entryId: reminder.entryId, userId: reminder.userId,
+                  createdAt: reminder.createdAt, fireAt: reminder.fireAt)
+    }
+
+    init(entryId: UUID, userId: UUID, createdAt: Date, fireAt: Date) {
+        self.entryId = entryId
+        self.userId = userId
+        creationTime = createdAt.timeIntervalSinceReferenceDate
+        fireTime = fireAt.timeIntervalSinceReferenceDate
     }
 }
 
@@ -353,9 +358,9 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
-        if let raw = userInfo[ActivityPushDelivery.receiptKey] as? String, let receipt = UUID(uuidString: raw) {
+        if let tap = ActivityPushDelivery.Tap.parse(userInfo) {
             LatencyDiagnostics.mark(.notificationTap)
-            await ActivityPushDelivery.shared.receiveTap(receipt)
+            await ActivityPushDelivery.shared.receiveTap(tap)
             return
         }
         guard let entryId = entryId(from: response.notification) else { return }
@@ -370,7 +375,8 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        guard let entryId = entryId(from: notification) else { return [] }
+        guard ActivityPushDelivery.Tap.parse(notification.request.content.userInfo) == nil,
+              let entryId = entryId(from: notification) else { return [] }
         LatencyDiagnostics.mark(.reminderForeground)
         let occurrence = UserNotificationScheduler.occurrence(from: notification.request.content.userInfo)
         let handledInApp = await MainActor.run {

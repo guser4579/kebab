@@ -5,10 +5,11 @@ import OSLog
 /// entry, receipt and device identifiers never enter this logger.
 nonisolated enum LatencyDiagnostics {
     enum Stage: String {
-        case launch, authReady, authOffline, cachedFeed, firstCachedFeed, firstAuthorizedFeed
-        case feedResponse, feedReconciled, realtimeCommitted, activityApplied, exactExposure
-        case readCommitted, badgeReconciled, wakeReceived, localAlertScheduled, reminderForeground
-        case notificationTap
+        case launch, sceneInitialized, authReady, authOffline, cacheReadStarted, cacheReadFinished
+        case cachedFeed, firstCachedFeed, firstAuthorizedFeed, firstFeedLayout, feedInputAccepted
+        case feedHydrationStarted, feedResponse, feedReconciled, realtimeSubscribed, realtimeCommitted
+        case activityApplied, exactExposure, readCommitted, badgeReconciled, wakeReceived
+        case reminderForeground, notificationTap
     }
 
     static let clock = ContinuousClock()

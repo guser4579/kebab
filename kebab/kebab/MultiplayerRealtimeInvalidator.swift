@@ -11,6 +11,7 @@ struct MultiplayerRealtimeInvalidator {
         case accessChanged(UUID)
         case roster
         case replyReceipt
+        case reminderReceipt
         case general(UUID?)
     }
 
@@ -35,6 +36,7 @@ struct MultiplayerRealtimeInvalidator {
                 guard !Task.isCancelled, supabase.auth.currentSession?.user.id == userID else { break }
                 let subscribed = value == .subscribed
                 if subscribed && !wasSubscribed {
+                    LatencyDiagnostics.mark(.realtimeSubscribed, since: LatencyDiagnostics.launchStart)
                     // The channel can resubscribe without restarting this
                     // task. Catch up after every gap, including the first.
                     onInvalidation(.general(nil))
@@ -61,6 +63,10 @@ struct MultiplayerRealtimeInvalidator {
                 LatencyDiagnostics.realtime(commit: event.commitTimestamp)
                 let kind = event.record["kind"]?.stringValue
                 let target = event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:))
+                if event.record["reminder_only_139"]?.boolValue == true {
+                    onInvalidation(.reminderReceipt)
+                    continue
+                }
                 if kind == "membership_changed", let target {
                     onInvalidation(.accessChanged(target))
                     continue

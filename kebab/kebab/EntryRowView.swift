@@ -121,7 +121,10 @@ struct EntryRowView: View {
                     Color.clear
                         .contentShape(Rectangle())
                 }
-                .simultaneousGesture(TapGesture().onEnded { onResultActivated?() })
+                .simultaneousGesture(TapGesture().onEnded {
+                    LatencyDiagnostics.mark(.feedInputAccepted, since: LatencyDiagnostics.launchStart)
+                    onResultActivated?()
+                })
             }
 
             EntryProfileRail(entry: entry) { insets in
