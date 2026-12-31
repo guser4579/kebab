@@ -23,16 +23,18 @@ Version **1.0 (135)** signed from
   `20261230235602`. Live joins, receipt authorization, access revocation
   and Realtime passed. All **11** synthetic accounts across the three
   hosted runs were cleaned up.
-- The `notification-dispatch` function is deployed. Its scoped credential
-  is stored in Vault and Edge secrets. The verified scheduler is inactive
-  and the dispatcher remains disabled pending the Apple provider key and
-  the physical pilot.
+- The `notification-dispatch` function is deployed with a
+  production APNs key scoped to `com.sean.kebab`. The authenticated manual
+  worker passed its empty-queue check, and Apple's production endpoint
+  returned `BadDeviceToken` for the deliberately invalid test token. The
+  scheduled job remains inactive pending the physical pilot.
 - The current archive exports a distribution-signed IPA with the production
-  APNs entitlement and push registration enabled. The Apple Developer
-  portal requires sign-in to finish provider setup. There is no connected
-  physical iPhone available to Xcode. TestFlight upload and both Build 135
-  group checks remain pending. Build 134 is the last verified build in both
-  groups.
+  APNs entitlement and push registration enabled. A separate release-testing
+  export from the same archive is signed for the registered test device.
+  Xcode has no connected iPhone and iPhone Mirroring is waiting for the
+  phone to be unlocked. Physical delivery, TestFlight upload, and both
+  Build 135 group checks remain pending. Build 134 is the last verified
+  build in both groups.
 
 [Discovery](NOTIFICATION-DISCOVERY.md) ·
 [Verification and rollout evidence](NOTIFICATION-DELIVERY-135-VERIFICATION.md) ·

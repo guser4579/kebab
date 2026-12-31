@@ -91,9 +91,23 @@ force quit. Activity Center remains the durable destination in those cases.
 | Post-rollout access | 11 active accounts, four RLS-protected delivery tables, zero registered installations and zero groups. Only the service role can execute dispatch. [Catalog check](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/hosted-after-rollout.json) |
 | Production APNs signing | Version 1.0 (135) exports with the Apple Distribution signature, `aps-environment=production` and push registration enabled. Source remains `b13edf233378b10151913b437dc45acb7fd06bad`. [Push archive](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/Kebab-1.0-135-Push.xcarchive) · [IPA metadata](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/push-ipa-verification.json) |
 
-The Apple Developer portal opened to sign-in after its session expired.
-Provider authentication and physical delivery are pending. Xcode listed the
-Mac and simulators with no physical iPhone attached. The dispatcher and
-scheduler remain disabled pending the pilot. Build 135 TestFlight upload
-and both group checks are pending the requested physical verification.
-[Physical device inventory](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-device-inventory.txt)
+### Production APNs provider
+
+Registered and installed a production-only Apple APNs key restricted to
+`com.sean.kebab` under team `CPAS7LJ7Q5`. A restricted local backup and
+the Edge secret store hold the credential. The manual worker returned
+HTTP 200 for the empty queue. Apple's production endpoint returned
+HTTP 400 `BadDeviceToken` for an intentionally invalid device token.
+These checks establish provider setup and request reachability. A push on a
+registered iPhone is still required to verify delivery. The scheduled job
+remains inactive. [Provider setup](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/provider-configured.json)
+· [Apple endpoint check](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/apple-apns-probe.json).
+
+Exported the same push-enabled Build 135 archive for release testing.
+The exported IPA has the production APNs entitlement, registration enabled
+and one registered device in its provisioning profile. Xcode had no connected
+iPhone. iPhone Mirroring reached the request to unlock the phone. Installation,
+physical delivery, TestFlight upload and both group checks are pending.
+[Release-testing IPA](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-release-testing/kebab.ipa)
+· [Signed metadata](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-ipa-verification.json)
+· [Physical device inventory](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-device-inventory.txt).
