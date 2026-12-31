@@ -76,7 +76,7 @@ struct EntryImageStripView: View {
 /// drag at 1× swipes the viewer away. The cover's own background is clear —
 /// the black is drawn here so it can fade during that drag and let the entry
 /// underneath show through.
-private struct ImageViewerView: View {
+struct ImageViewerView: View {
 
     let attachments: [EntryAttachment]
     let initialIndex: Int
@@ -108,6 +108,7 @@ private struct ImageViewerView: View {
                         }
                     }
                     .tabViewStyle(.page)
+                    .accessibilityIdentifier("image-viewer-pages")
                 }
             }
             .ignoresSafeArea()
@@ -147,6 +148,9 @@ private struct ImageViewerView: View {
                 photoStatus("Photo unavailable")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Photo \(index + 1) of \(attachments.count)")
+        .accessibilityHidden(index != currentIndex)
     }
 
     private func photoStatus(_ title: String, retry: (() -> Void)? = nil) -> some View {

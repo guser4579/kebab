@@ -58,7 +58,7 @@ final class PartialSheetPresenter {
     }
 
     func beginEntrance(_ id: UUID, height: CGFloat) {
-        guard isDisplaying(id), !isAtRest, height > 0 else { return }
+        guard isDisplaying(id), !isAtRest, height.isFinite, height > 0 else { return }
         // Freeze the measured surface while the outer translation is running.
         // After it settles, forms can grow and follow the keyboard as before.
         entranceHeight = height
@@ -190,35 +190,15 @@ private struct PartialSheetHost: ViewModifier {
     }
 
     private func panel(id: UUID) -> some View {
-        let atRest = presenter.isAtRest
-        let windowBottom = displayEdge.windowBottom
-        let gutter = BottomEdgeSurface.gutter
-        let useReducedMotion = reduceMotion
-        return presenter.content()
-            .environment(\.sheetEntranceHeight, presenter.entranceHeight)
-            .transaction { transaction in
-                if presenter.entranceHeight != nil { transaction.animation = nil }
-            }
-            .onGeometryChange(for: CGFloat?.self) { geometry in
-                guard !keyboardIsOnscreen, windowBottom > 0, geometry.size.height > 0 else { return nil }
-                return geometry.size.height
-            } action: { height in
-                if let height { presenter.beginEntrance(id, height: height) }
-            }
-            .padding([.horizontal, .bottom], gutter)
-            .overlay(alignment: .top) {
-                toast.alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
-            }
-            .accessibilityAction(.escape) { presenter.dismissCurrent() }
-            .accessibilityHidden(!atRest)
-            .visualEffect { surface, geometry in
-                let frame = geometry.frame(in: .global)
-                let travel = max(frame.height, windowBottom - frame.minY) + gutter
-                return surface
-                    .offset(y: atRest || useReducedMotion ? 0 : travel)
-                    .opacity(useReducedMotion && !atRest ? 0 : 1)
-            }
-            .transition(.identity)
+        MeasuredSheetPanel(
+            presenter: presenter,
+            id: id,
+            windowBottom: displayEdge.windowBottom,
+            keyboardIsOnscreen: keyboardIsOnscreen,
+            reduceMotion: reduceMotion
+        ) {
+            toast
+        }
     }
 
     @ViewBuilder private var toast: some View {
@@ -226,6 +206,139 @@ private struct PartialSheetHost: ViewModifier {
             FeedbackToast(text: notice.message, tone: notice.tone)
                 .transition(.opacity)
                 .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Capture the final layout before animating. Keep the panel's translation
+/// independent of its contents and let each sheet choose its own height.
+private struct MeasuredSheetPanel<Notice: View>: View {
+    let presenter: PartialSheetPresenter
+    let id: UUID
+    let windowBottom: CGFloat
+    let keyboardIsOnscreen: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let notice: () -> Notice
+    @State private var intrinsicContentReady = true
+
+    var body: some View {
+        let atRest = presenter.isAtRest
+        let gutter = BottomEdgeSurface.gutter
+        let measure = presenter.isDisplaying(id) && !atRest && intrinsicContentReady &&
+            !keyboardIsOnscreen && windowBottom > 0
+        presenter.content()
+            .environment(\.sheetEntranceHeight, presenter.entranceHeight)
+            .onPreferenceChange(SheetIntrinsicContentReady.self) { intrinsicContentReady = $0 }
+            .background {
+                SheetEntranceProbe(isActive: measure) { height in
+                    guard intrinsicContentReady, !keyboardIsOnscreen else { return }
+                    presenter.beginEntrance(id, height: height)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .padding([.horizontal, .bottom], gutter)
+            .overlay(alignment: .top) {
+                notice().alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
+            }
+            .accessibilityAction(.escape) { presenter.dismissCurrent() }
+            .accessibilityHidden(!atRest)
+            .visualEffect { surface, geometry in
+                let frame = geometry.frame(in: .global)
+                let travel = max(frame.height, windowBottom - frame.minY) + gutter
+                return surface
+                    .offset(y: atRest || reduceMotion ? 0 : travel)
+                    .opacity(reduceMotion && !atRest ? 0 : 1)
+            }
+            .transition(.identity)
+    }
+}
+
+private struct SheetIntrinsicContentReady: PreferenceKey {
+    static let defaultValue = true
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        if !nextValue() { value = false }
+    }
+}
+
+/// A naturally sized sheet viewport with one persistent scroll identity.
+/// Its first proposal is compact while the scroll content lays out, and its
+/// readiness prevents that provisional size becoming an entrance frame.
+struct IntrinsicSheetScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            content().onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                contentHeight = height
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .frame(maxHeight: max(1, contentHeight ?? 1))
+        .preference(key: SheetIntrinsicContentReady.self, value: contentHeight != nil)
+    }
+}
+
+/// UIKit samples the actual layout on consecutive display ticks. The probe
+/// runs during preparation only and restarts on each distinct presentation.
+private struct SheetEntranceProbe: UIViewRepresentable {
+    let isActive: Bool
+    let onMeasure: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.onMeasure = onMeasure
+        view.isActive = isActive
+    }
+
+    static func dismantleUIView(_ view: Probe, coordinator: ()) { view.stop() }
+
+    final class Probe: UIView {
+        var onMeasure: ((CGFloat) -> Void)?
+        var isActive = false {
+            didSet {
+                guard oldValue != isActive else { return }
+                if isActive { start() } else { stop() }
+            }
+        }
+
+        private var link: CADisplayLink?
+        private var previous: CGRect?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { stop() }
+            else if isActive { start() }
+        }
+
+        private func start() {
+            guard window != nil, link == nil else { return }
+            let link = CADisplayLink(target: self, selector: #selector(sample))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+
+        func stop() {
+            link?.invalidate()
+            link = nil
+            previous = nil
+        }
+
+        @objc private func sample() {
+            guard let window, !bounds.isEmpty else { return }
+            let frame = convert(bounds, to: window)
+            guard frame == previous else {
+                previous = frame
+                return
+            }
+            stop()
+            onMeasure?(frame.height)
         }
     }
 }
@@ -289,10 +402,9 @@ private struct PartialSheetChrome: ViewModifier {
     func body(content: Content) -> some View {
         let contour = contour(bleed: 0)
         let bleed = Style.Spacing.x2
-        PixelAlignedSheetLayout(scale: displayScale) {
+        PixelAlignedSheetLayout(scale: displayScale, entranceHeight: entranceHeight) {
             content.padding(.bottom, max(0, displayEdge.safeArea - EntryPartialSheetMetrics.bottomInset))
         }
-        .frame(height: entranceHeight, alignment: .top)
         .background {
             // Sample the same Plus glass inside its optical rim. Extend the
             // backing out of bounds and clip to the panel's actual silhouette.
@@ -318,12 +430,13 @@ private struct PartialSheetChrome: ViewModifier {
 
 private struct PixelAlignedSheetLayout: Layout {
     let scale: CGFloat
+    let entranceHeight: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         var size = subviews[0].sizeThatFits(proposal)
         // With the bottom edge anchored, whole-pixel height also aligns the
         // opposite edge when scaled text has fractional line heights.
-        size.height = (size.height * scale).rounded(.up) / scale
+        size.height = entranceHeight ?? (size.height * scale).rounded(.up) / scale
         return size
     }
 

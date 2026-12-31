@@ -96,7 +96,7 @@ nonisolated enum SearchLenses {
             tiles.append(SearchTile(
                 id: "random",
                 title: "Random",
-                icon: "dices",
+                icon: "shuffle",
                 behavior: .random,
                 members: newestFirst.map { member($0, "Created", $0.created_at) },
                 fixedColor: .violet
@@ -189,7 +189,7 @@ nonisolated enum SearchLenses {
     /// Core destinations remain available while the corpus loads and for an empty journal.
     static func shortcuts(from tiles: [SearchTile]) -> [SearchTile] {
         let core: [SearchTile] = [
-            SearchTile(id: "random", title: "Random", icon: "dices", behavior: .random, members: [], fixedColor: .violet),
+            SearchTile(id: "random", title: "Random", icon: "shuffle", behavior: .random, members: [], fixedColor: .violet),
             listTile("lists", "Lists", "tick-02", [], color: .green),
             listTile("resurfaced", "Resurfaced", "refresh-04", [], color: .amber),
             listTile("photos", "Photos", "image-03", [], color: .lemon),

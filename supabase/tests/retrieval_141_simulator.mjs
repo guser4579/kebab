@@ -9,7 +9,7 @@ const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT);
 const origin = "http://127.0.0.1:" + gateway;
 const tag = randomUUID().slice(0, 8);
 const [avery, blake, casey] = await Promise.all(["avery", "blake", "casey"].map(
-  name => login(name + "-retrieval-141-" + tag + "@kebab.example")
+  name => login(name + "-" + (process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
 ));
 for (const [person, name] of [[avery, "Avery Fixture"], [blake, "Blake Fixture"], [casey, "Casey Fixture"]]) {
   await call("/rest/v1/profiles", {
@@ -45,11 +45,30 @@ await call("/rest/v1/entries?id=eq." + link, {
 await add(avery, "141 Weekend errands list before the celebratory dinner.\n- [ ] Find the blue scarf\n- [ ] Get oranges");
 const joke = await add(avery, "141 The folding bike has a good joke on its sticker. Take that photo home and show it to the neighbours.");
 const photo = process.env.KEBAB_RETRIEVAL_FIXTURE_JPEG ? await readFile(process.env.KEBAB_RETRIEVAL_FIXTURE_JPEG) : null;
-const photoPath = avery.id + "/" + joke + "-0.jpg";
-const photoToken = randomUUID();
-if (photo) {
-  await call("/rest/v1/entries?id=eq." + joke, { method: "PATCH", jwt: avery.jwt,
-    body: { attachments: [{ type: "image", url: "editor:" + photoPath }] } });
+const storedPhotos = new Map();
+const attach = (id, attachments) => call("/rest/v1/entries?id=eq." + id, {
+  method: "PATCH", jwt: avery.jwt, body: { attachments }
+});
+function fixturePhoto(id, index, bytes) {
+  const path = avery.id + "/" + id + "-" + index + ".jpg";
+  storedPhotos.set(path, { bytes, token: randomUUID() });
+  return { type: "image", url: "editor:" + path };
+}
+if (photo) await attach(joke, [fixturePhoto(joke, 0, photo)]);
+if (process.argv.includes("--attachment-browse")) {
+  if (!photo) throw new Error("Pass KEBAB_RETRIEVAL_FIXTURE_JPEG for the attachment browse fixture");
+  const secondPhoto = process.env.KEBAB_RETRIEVAL_SECOND_JPEG
+    ? await readFile(process.env.KEBAB_RETRIEVAL_SECOND_JPEG) : photo;
+  const gallery = await add(avery, "144 Alder trail gallery. Two views of the path around the lake.");
+  await attach(gallery, [fixturePhoto(gallery, 0, photo), fixturePhoto(gallery, 1, secondPhoto)]);
+  const file = await add(avery, "144 Field trip notes. The checklist is saved with the route.");
+  await attach(file, [{ type: "file", url: "editor:" + avery.id + "/" + file + ".pdf",
+    file: { path: avery.id + "/" + file + ".pdf", name: "Trail field notes.pdf", mime: "application/pdf", size: 1024, kind: "pdf" }
+  }]);
+  for (const label of ["Birch", "Cedar", "Elm", "Fir", "Maple", "Oak", "Pine", "Spruce", "Willow"]) {
+    const id = await add(avery, "144 " + label + " reference archive");
+    await attach(id, [{ type: "link", url: "https://example.com/" + label.toLowerCase(), title: label + " archive" }]);
+  }
 }
 const personal = await add(blake, "141 Basalt private archive note. Make an index for every outcrop along the coast.");
 await call("/rest/v1/entries?id=eq." + personal, {
@@ -87,17 +106,22 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
-    if (photo && url.pathname === "/storage/v1/object/sign/entry-files/" + photoPath && req.method === "POST") {
+    const signPrefix = "/storage/v1/object/sign/entry-files/";
+    const signPhoto = storedPhotos.get(url.pathname.slice(signPrefix.length));
+    if (url.pathname.startsWith(signPrefix) && signPhoto && req.method === "POST") {
       const jwt = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
       if (!jwt) return res.writeHead(401).end();
       const viewer = await call("/auth/v1/user", { jwt });
       if (viewer.id !== avery.id) return res.writeHead(403).end();
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-        signedURL: "/object/sign/retrieval-fixture/" + photoToken
+        signedURL: "/object/sign/retrieval-fixture/" + signPhoto.token
       }));
     }
-    if (photo && url.pathname === "/storage/v1/object/sign/retrieval-fixture/" + photoToken && req.method === "GET") {
-      return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(photo);
+    const photoPrefix = "/storage/v1/object/sign/retrieval-fixture/";
+    if (url.pathname.startsWith(photoPrefix) && req.method === "GET") {
+      const token = url.pathname.slice(photoPrefix.length);
+      const stored = [...storedPhotos.values()].find(object => object.token === token);
+      if (stored) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(stored.bytes);
     }
     if (url.pathname.endsWith("/multiplayer_search_page_118") && delay) {
       await new Promise(resolve => setTimeout(resolve, delay));

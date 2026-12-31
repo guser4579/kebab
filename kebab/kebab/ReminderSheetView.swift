@@ -136,7 +136,7 @@ struct ReminderSheetView: View {
                 EntryPartialSheetRow(title: "Edit current reminder", stackTrailingAtAccessibilitySize: true, action: {
                     advance(to: .confirmation(for: existing.mode))
                 }) {
-                    Icon(existing.mode == .random ? "dices" : "calendar-04")
+                    Icon(existing.mode == .random ? "shuffle" : "calendar-04")
                 } trailing: {
                     Text(ReminderDisplay.affordanceLabel(for: existing, canDeliver: true, now: now))
                         .font(Style.Typography.meta())
@@ -184,7 +184,7 @@ struct ReminderSheetView: View {
         case .pickADate:
             Icon("date-time")
         case .random:
-            Icon("dices")
+            Icon("shuffle")
         }
     }
 
@@ -334,7 +334,7 @@ struct ReminderSheetView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Icon("dices", glyphSize: 18, gridSize: 18)
+                    Icon("shuffle", glyphSize: 18, gridSize: 18)
                         .foregroundColor(Style.Color.primaryText)
                     Text(ReminderDisplay.randomAffordanceLabel)
                         .font(Style.Typography.face(16, .medium))

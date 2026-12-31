@@ -36,6 +36,8 @@ struct PartialSheetPresenterTests {
         presenter.present(id: replacement) { _ in EmptyView() }
         presenter.beginEntrance(canceled, height: 240)
         presenter.beginEntrance(replacement, height: 0)
+        presenter.beginEntrance(replacement, height: .infinity)
+        presenter.beginEntrance(replacement, height: .nan)
         #expect(presenter.isDisplaying(replacement))
         #expect(!presenter.isAtRest)
         #expect(presenter.entranceFeedbackSequence == 0)

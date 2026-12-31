@@ -52,6 +52,7 @@ enum Style {
         static let icon = secondary
         static let selectedBackground = composerSend
         static let selectedForeground = composerSendForeground
+        static let searchShortcutBackground = dynamic(light: "161718", dark: "30302E")
         static let disabledBackground = dynamic(light: "E5E2DA", dark: "30302E")
         static let disabledForeground = dynamic(light: "625F58", dark: "ADA9A0")
         static let sheetScrim = SwiftUI.Color.black.opacity(0.26)

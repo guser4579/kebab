@@ -1,9 +1,40 @@
 import Foundation
 import Testing
+import UIKit
 @testable import kebab
 
 @Suite("Retrieval and Search 141")
 struct RetrievalSearchTests {
+    @Test func suppliedIconsAreTheOnlyFolderAndRandomAssets() {
+        #expect(UIImage(named: "folder-01") != nil)
+        #expect(UIImage(named: "shuffle") != nil)
+        for retired in ["folder", "folder-minus", "add-collection", "dices"] {
+            #expect(UIImage(named: retired) == nil)
+        }
+    }
+
+    @Test func searchHeaderUsesTheOpticalGapAndAFullHitTarget() {
+        let visualEnd = Style.Layout.entryContentPadding + SearchGeometry.chevronWidth
+        #expect(Style.Icon.actionHit + SearchGeometry.backToFieldSpacing - visualEnd == 24)
+        #expect(SearchGeometry.shortcutGap == 16)
+    }
+
+    @Test func recentAttachmentOrderPreservesCanonicalNeighbors() {
+        let image = EntryAttachment(type: "image", url: "editor:a/photo.jpg", title: nil, favicon_url: nil, image_url: nil)
+        let link = EntryAttachment(type: "link", url: "https://example.com", title: "Article", favicon_url: nil, image_url: nil)
+        let previous = entry("Earlier photo", created: Date(timeIntervalSince1970: 30), attachments: [image])
+        let current = entry("Later photo", created: Date(timeIntervalSince1970: 40), attachments: [image, image, link])
+        let text = entry("No attachments", created: Date(timeIntervalSince1970: 50))
+        #expect(SearchRecentKind.allCases.map(\.rawValue) == ["images", "links", "files"])
+        #expect(SearchRecentKind.images.entries(in: [text, previous, current]).map(\.id) == [current.id, previous.id])
+        #expect(SearchRecentKind.links.entries(in: [previous, current, text]).map(\.id) == [current.id])
+        #expect(SearchRecentKind.files.entries(in: [previous, current, text]).isEmpty)
+        let page = SearchRecentPage(id: current.id, orderedIDs: [current.id, previous.id])
+        #expect(page.neighbors(of: current.id, direction: 1) == [previous.id])
+        #expect(page.neighbors(of: previous.id, direction: -1) == [current.id])
+        #expect(page.neighbors(of: previous.id, direction: 1).isEmpty)
+    }
+
     @Test func exactBeforeExpandedWithNoEngagementBoost() async {
         let exact = entry("Foxen process, making work more autonomous")
         let related = entry("Foxen workflow for delegating tasks so the team can work independently",

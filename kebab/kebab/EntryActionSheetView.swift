@@ -59,7 +59,7 @@ struct EntryActionSheetView: View {
                     if let onAddToCollection {
                         actionRow(
                             title: "Add to collection",
-                            iconName: "folder",
+                            iconName: "folder-01",
                             action: { onAddToCollection() }
                         )
                     }

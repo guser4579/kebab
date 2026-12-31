@@ -1,26 +1,36 @@
 import SwiftUI
 
+enum SearchFilterFacet: String, CaseIterable, Identifiable {
+    case collection, content, results, access, person, date, sort
+
+    var id: Self { self }
+    var label: String { rawValue.capitalized }
+}
+
 struct SearchFiltersSheet: View {
     let collections: [Collection]
     let people: [SearchPerson]
     let onDismiss: () -> Void
     let apply: (SearchFilters) -> Void
+    let initialFacet: SearchFilterFacet?
 
     @State private var filters: SearchFilters
     private let calendar = Calendar.current
 
     init(filters: SearchFilters, collections: [Collection], people: [SearchPerson],
-         onDismiss: @escaping () -> Void, apply: @escaping (SearchFilters) -> Void) {
+         initialFacet: SearchFilterFacet? = nil, onDismiss: @escaping () -> Void, apply: @escaping (SearchFilters) -> Void) {
         _filters = State(initialValue: filters)
         self.collections = collections
         self.people = people
         self.onDismiss = onDismiss
         self.apply = apply
+        self.initialFacet = initialFacet
     }
 
     var body: some View {
         EntryPartialSheet(title: "Search filters", contentHandlesScrolling: true, onDismiss: onDismiss) {
             VStack(spacing: Style.Spacing.x2) {
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         row("Collection") {
@@ -29,12 +39,13 @@ struct SearchFiltersSheet: View {
                                 SearchFilterOption(value: Optional($0.id), title: collectionPath($0))
                             })
                         }
-                        selector("Content", selection: $filters.content)
-                        selector("Sort", selection: $filters.sort)
-                        selector("Results", selection: $filters.object)
-                        selector("Access", selection: $filters.audience)
+                        .id(SearchFilterFacet.collection)
+                        selector("Content", selection: $filters.content).id(SearchFilterFacet.content)
+                        selector("Sort", selection: $filters.sort).id(SearchFilterFacet.sort)
+                        selector("Results", selection: $filters.object).id(SearchFilterFacet.results)
+                        selector("Access", selection: $filters.audience).id(SearchFilterFacet.access)
                         if !people.isEmpty {
-                            selector("People by", selection: $filters.personRole)
+                            selector("People by", selection: $filters.personRole).id(SearchFilterFacet.person)
                             row("Person") {
                                 optionsMenu("Person", selection: $filters.personID,
                                             choices: [SearchFilterOption(value: nil as UUID?, title: "Anyone")] + people.map {
@@ -42,7 +53,7 @@ struct SearchFiltersSheet: View {
                                 })
                             }
                         }
-                        selector("Date field", selection: $filters.dateField)
+                        selector("Date field", selection: $filters.dateField).id(SearchFilterFacet.date)
                         dateRow("From", date: $filters.from, exclusiveEnd: false)
                         dateRow("Through", date: $filters.until, exclusiveEnd: true)
                         Button("Reset filters") { filters = SearchFilters() }
@@ -55,6 +66,12 @@ struct SearchFiltersSheet: View {
                 }
                 .frame(maxHeight: 428)
                 .scrollBounceBehavior(.basedOnSize)
+                .onAppear {
+                    if let initialFacet, initialFacet != .person || !people.isEmpty {
+                        proxy.scrollTo(initialFacet, anchor: .top)
+                    }
+                }
+                }
 
                 EntryPartialSheetPrimary(title: "Apply filters",
                                          disabled: filters.from.map { start in filters.until.map { $0 <= start } ?? false } ?? false) {

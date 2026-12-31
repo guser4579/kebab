@@ -359,7 +359,7 @@ struct SearchLensesTests {
         SearchTile(
             id: id,
             title: id,
-            icon: "dices",
+            icon: "shuffle",
             behavior: .list,
             members: [SearchLensMember(entryId: UUID(), reason: "", date: now)],
             fixedColor: fixed

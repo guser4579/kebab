@@ -18,7 +18,6 @@ struct MultiplayerShareView: View {
     @State private var loadingPhoto = false
     @State private var busy = false
     @State private var failure: String?
-    @State private var height: CGFloat = 0
     @State private var task: Task<Void, Never>?
     @FocusState private var field: Field?
     @AccessibilityFocusState private var errorFocused: Bool
@@ -43,7 +42,7 @@ struct MultiplayerShareView: View {
 
     var body: some View {
         EntryPartialSheet(title: title, contentHandlesScrolling: true, onDismiss: onDismiss) {
-            ScrollView {
+            IntrinsicSheetScroll {
                 VStack(spacing: 0) {
                     if let failure {
                         explanation(failure)
@@ -65,11 +64,7 @@ struct MultiplayerShareView: View {
                 .disabled(busy)
                 .padding(.top, 12)
                 .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .frame(maxHeight: height > 0 ? height : nil)
             .id(flow.step)
         }
         .onDisappear { task?.cancel() }

@@ -3097,7 +3097,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(match141("Foxen workflow").waitForExistence(timeout: 10))
         capture("141-collection-scope-conceptual")
 
-        tap(app.buttons["search-filters"])
+        tap(app.buttons["search-filter-content"])
         XCTAssertTrue(app.staticTexts["Search filters"].waitForExistence(timeout: 8))
         let apply = app.buttons["apply-search-filters"]
         XCTAssertTrue(apply.waitForExistence(timeout: 8))
@@ -3111,11 +3111,15 @@ final class NativeProbeTests: XCTestCase {
         tap(apply)
         let clear = app.buttons["clear-search-refinements"]
         XCTAssertTrue(clear.waitForExistence(timeout: 8))
+        let chips = app.scrollViews["search-filter-chips"]
+        for _ in 0..<4 where !clear.isHittable { chips.swipeLeft() }
         capture("141-applied-sort")
         tap(clear)
         XCTAssertTrue(clear.waitForNonExistence(timeout: 8))
 
-        tap(scope)
+        let clearScope = app.buttons["clear-search-scope"]
+        for _ in 0..<4 where !clearScope.isHittable { chips.swipeRight() }
+        tap(clearScope)
         XCTAssertTrue(scope.label.contains("All"))
         search141("Team Notes", field: field)
         let collection = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch
@@ -3209,7 +3213,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 14))
         XCTAssertGreaterThanOrEqual(row.frame.height, 44)
         capture("141-accessibility-exact-result")
-        tap(app.buttons["search-filters"])
+        tap(app.buttons["search-filter-content"])
         let apply = app.buttons["apply-search-filters"]
         XCTAssertTrue(apply.waitForExistence(timeout: 8))
         capture("141-accessibility-filters")
@@ -3264,6 +3268,207 @@ final class NativeProbeTests: XCTestCase {
             tap(app.buttons["Back"].firstMatch)
             XCTAssertTrue(app.buttons["search-random"].waitForExistence(timeout: 8))
         }
+    }
+
+    func testSheets144ShareRepeated() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "light")
+        try repeatShare144(name: "light")
+    }
+
+    func testSheets144CompactAndKeyboard() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "dark")
+        try repeatShare144(name: "compact")
+        let share = app.buttons["Share entry"].firstMatch
+        tap(share)
+        let email = app.buttons["Share by email"].firstMatch
+        XCTAssertTrue(email.waitForExistence(timeout: 6))
+        tap(email)
+        if app.buttons["Skip"].waitForExistence(timeout: 4) { tap(app.buttons["Skip"]) }
+        let recipient = app.textFields["Recipient’s email"]
+        XCTAssertTrue(recipient.waitForExistence(timeout: 8))
+        tap(recipient)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        capture("144-share-keyboard")
+        dragSheet(distance: 155)
+        XCTAssertTrue(recipient.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+    }
+
+    func testSheets144ActionsAndReduceMotion() throws {
+        try withReduceMotion {
+            try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "dark")
+            try repeatShare144(name: "reduced")
+            let body = app.staticTexts["144 Willow reference archive"].firstMatch
+            scrollToBody(body)
+            tap(try XCTUnwrap(moreAction(above: body)))
+            let add = app.buttons["Add to collection"]
+            XCTAssertTrue(add.waitForExistence(timeout: 8))
+            capture("144-entry-actions")
+            tap(add)
+            let none = app.buttons["No collection"].firstMatch
+            XCTAssertTrue(none.waitForExistence(timeout: 8))
+            capture("144-add-to-collection")
+            tap(app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "xmark", "close"])).firstMatch)
+            XCTAssertTrue(none.waitForNonExistence(timeout: 8))
+            scrollToBody(body)
+            tap(try XCTUnwrap(moreAction(above: body)))
+            tap(app.buttons["Remind me"].firstMatch)
+            let tomorrow = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+            XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
+            capture("144-reminder-actions")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+            XCTAssertTrue(tomorrow.waitForNonExistence(timeout: 8))
+            tap(app.scrollViews["collection-navigation"].buttons["Research 141"])
+            tap(app.buttons["Collection actions"])
+            let rename = app.buttons["Rename collection"]
+            XCTAssertTrue(rename.waitForExistence(timeout: 8))
+            capture("144-collection-actions")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)).tap()
+            XCTAssertTrue(rename.waitForNonExistence(timeout: 8))
+        }
+    }
+
+    private func repeatShare144(name: String) throws {
+        let share = app.buttons["Share entry"].firstMatch
+        let copy = app.buttons["Copy Link"].firstMatch
+        let grabber = app.buttons["sheet-grabber"]
+        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        var first: CGRect?
+        for index in 0..<3 {
+            tap(share)
+            XCTAssertTrue(copy.waitForExistence(timeout: 6))
+            XCTAssertTrue(grabber.exists)
+            if let first { XCTAssertEqual(grabber.frame.minY, first.minY, accuracy: 1) }
+            else { first = grabber.frame }
+            capture("144-share-\(name)-\(index)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+            XCTAssertTrue(copy.waitForNonExistence(timeout: 6))
+        }
+    }
+
+    func testSearch144LandingChipsAndRandom() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "light")
+        let field = openSearch141()
+        let ids = ["search-recent-images", "search-recent-links", "search-recent-files", "search-random", "search-collections"]
+        let rows = ids.map { app.buttons[$0] }
+        XCTAssertTrue(rows[0].waitForExistence(timeout: 8))
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            XCTAssertTrue(upper.frame.maxY <= lower.frame.minY + 1)
+            XCTAssertGreaterThanOrEqual(upper.frame.height, 43.5)
+        }
+        XCTAssertEqual(rows[3].frame.minY - rows[2].frame.maxY, 16, accuracy: 1)
+        XCTAssertEqual(rows[4].frame.minY - rows[3].frame.maxY, 16, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(app.buttons["search-back"].frame.width, 43.5)
+        capture("144-search-landing")
+        tap(rows[3])
+        let next = app.buttons["next-random-entry"]
+        XCTAssertTrue(next.waitForExistence(timeout: 12))
+        capture("144-random-shuffle")
+        let visibleBody = app.staticTexts.containing(NSPredicate(format: "label MATCHES %@", "^14[14] .*")).firstMatch
+        XCTAssertTrue(visibleBody.waitForExistence(timeout: 8))
+        let before = visibleBody.label
+        tap(next)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            visibleBody.exists && visibleBody.label != before
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 8), .completed)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(rows[3].waitForExistence(timeout: 8))
+        search141("Foxen", field: field)
+        let hit = match141("Foxen workflow")
+        XCTAssertTrue(hit.waitForExistence(timeout: 10))
+        let chips = app.scrollViews["search-filter-chips"]
+        XCTAssertTrue(chips.exists)
+        let sort = app.buttons["search-filter-sort"]
+        for _ in 0..<4 where !sort.isHittable { chips.swipeLeft() }
+        XCTAssertTrue(sort.isHittable)
+        tap(sort)
+        tap(app.buttons["Sort"].firstMatch)
+        tap(app.buttons["Oldest"].firstMatch)
+        tap(app.buttons["apply-search-filters"])
+        XCTAssertTrue(sort.waitForExistence(timeout: 8))
+        XCTAssertEqual(sort.value as? String, "Oldest")
+        XCTAssertTrue(sort.isSelected)
+        capture("144-filter-chips-selected")
+        let firstY = hit.frame.minY
+        tap(hit)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(hit.waitForExistence(timeout: 8))
+        XCTAssertEqual(hit.frame.minY, firstY, accuracy: 12)
+        XCTAssertEqual(field.value as? String, "Foxen")
+        XCTAssertEqual(sort.value as? String, "Oldest")
+        tap(app.buttons["Clear search"])
+        XCTAssertTrue(app.buttons["Clear recent searches"].waitForExistence(timeout: 8))
+        capture("144-search-history-divider")
+    }
+
+    func testSearch144RecentsAndPaging() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "dark")
+        _ = openSearch141()
+        tap(app.buttons["search-recent-images"])
+        let photos = app.buttons.matching(identifier: "search-recent-photo-preview")
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 8))
+        capture("144-recent-images")
+        tap(photos.firstMatch)
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        capture("144-viewer-first")
+        swipe144(from: 0.8, to: 0.22, at: 0.5)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Photo 2 of 2"))
+            .firstMatch.waitForExistence(timeout: 8))
+        capture("144-viewer-second")
+        tap(close)
+        let gallery = recent144("Alder trail gallery")
+        XCTAssertTrue(gallery.waitForExistence(timeout: 8))
+        tap(gallery)
+        let firstBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "144 Alder trail")).firstMatch
+        XCTAssertTrue(firstBody.waitForExistence(timeout: 8))
+        let media = app.scrollViews["posted-image-gallery"]
+        if media.exists {
+            media.swipeLeft()
+            XCTAssertTrue(firstBody.exists)
+        }
+        swipe144(from: 0.84, to: 0.18, at: 0.63)
+        let secondBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 The folding bike")).firstMatch
+        XCTAssertTrue(secondBody.waitForExistence(timeout: 8))
+        capture("144-entry-paged-forward")
+        swipe144(from: 0.18, to: 0.84, at: 0.63)
+        XCTAssertTrue(firstBody.waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(gallery.waitForExistence(timeout: 8))
+        capture("144-recent-images-restored")
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["search-recent-links"])
+        let link = recent144("Link for later")
+        let list = app.scrollViews["search-recent-list"]
+        for _ in 0..<4 where !link.isHittable { list.swipeUp() }
+        XCTAssertTrue(link.isHittable)
+        let y = link.frame.minY
+        capture("144-recent-links")
+        tap(link)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 Link for later")).firstMatch
+            .waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        XCTAssertEqual(link.frame.minY, y, accuracy: 12)
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["search-recent-files"])
+        let file = recent144("Trail field notes.pdf")
+        XCTAssertTrue(file.waitForExistence(timeout: 8))
+        capture("144-recent-files")
+        tap(file)
+        XCTAssertTrue(app.staticTexts["Trail field notes.pdf"].waitForExistence(timeout: 8))
+    }
+
+    private func recent144(_ text: String) -> XCUIElement {
+        app.buttons.matching(identifier: "search-recent-entry")
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+    }
+
+    private func swipe144(from: CGFloat, to: CGFloat, at y: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: from, dy: y))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: to, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
     }
 
     private func openSearch141() -> XCUIElement {

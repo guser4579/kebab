@@ -9,15 +9,17 @@ struct ArchiveRandomControl: View {
     let isPreparing: Bool
     let canAdvance: Bool
     let advance: () -> Void
+    // The supplied SVG ends 2 units inside its 24-unit view box.
+    static let opticalInset = Style.Icon.glyphSmall * 2 / 24
 
     var body: some View {
         Button(action: advance) {
             Group {
                 if isPreparing { ProgressView().controlSize(.small) }
-                else { Icon("dices", glyphSize: Style.Icon.glyphSmall) }
+                else { Icon("shuffle", glyphSize: Style.Icon.glyphSmall) }
             }
             .foregroundStyle(Style.Color.primaryText)
-            .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
+            .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit, alignment: .trailing)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -63,7 +65,8 @@ struct DetailHeaderBar<Context: View>: View {
                     context
                     if let randomControl { randomControl }
                 }
-                .padding(.horizontal, Style.Spacing.x4)
+                .padding(.leading, Style.Spacing.x4)
+                .padding(.trailing, trailingGutter)
                 .fixedSize(horizontal: false, vertical: true)
             } else {
                 topBar
@@ -96,12 +99,16 @@ struct DetailHeaderBar<Context: View>: View {
                 Spacer(minLength: 0)
                 if let randomControl { randomControl }
             }
-            .padding(.horizontal, Style.Spacing.x4)
+            .padding(.leading, Style.Spacing.x4)
+            .padding(.trailing, trailingGutter)
             .frame(height: Style.Layout.pageHeaderRowHeight, alignment: .center)
         }
         .frame(minHeight: Style.Layout.pageHeaderRowHeight)
     }
 
+    private var trailingGutter: CGFloat {
+        Style.Spacing.x4 - (randomControl == nil ? 0 : ArchiveRandomControl.opticalInset)
+    }
 }
 
 struct SharedEntryDetailHeader: View {

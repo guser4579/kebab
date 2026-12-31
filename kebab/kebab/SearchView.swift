@@ -1,5 +1,15 @@
 import SwiftUI
 
+enum SearchGeometry {
+    static let chevronWidth: CGFloat = 8
+    static let glyphToField: CGFloat = 24
+    static let shortcutGap = Style.Spacing.x4
+    static let backToFieldSpacing = Style.Layout.entryContentPadding + chevronWidth + glyphToField -
+        Style.Icon.actionHit
+    // close.svg is 24 units wide with its rightmost stroke at unit 19.
+    static let clearGutter = Style.Layout.entryContentPadding - Style.Icon.glyphSmall * 5 / 24
+}
+
 struct SearchView: View {
     let workspace: SearchWorkspace
     let feedViewModel: FeedViewModel
@@ -44,12 +54,12 @@ private struct SearchHeaderView: View {
 
             // One navigation row: chevron + field, chevron centered against
             // the field. The push/pop behavior itself is unchanged.
-            HStack(spacing: 12) {
-                BackChevronButton(footprint: .fullTarget, action: onBack)
-
+            HStack(spacing: SearchGeometry.backToFieldSpacing) {
+                BackChevronButton(footprint: .search, action: onBack)
+                    .accessibilityIdentifier("search-back")
                 searchField
             }
-            .padding(.horizontal, Style.Spacing.x4)
+            .padding(.trailing, Style.Layout.entryContentPadding)
 
             Color.clear
                 .frame(height: 16)
@@ -112,6 +122,7 @@ private enum SearchRoute: Hashable {
     case result(UUID)
     case random
     case collections
+    case recent(SearchRecentKind)
 }
 
 private struct SearchContentView: View {
@@ -131,6 +142,7 @@ private struct SearchContentView: View {
     @State private var opening = false
     @State private var status: String?
     @State private var visibleQuery: String?
+    @State private var filterAnchor: SearchFilterFacet?
 
     private var scopeName: String {
         guard let id = results.filters.collectionID,
@@ -161,6 +173,8 @@ private struct SearchContentView: View {
                 SearchRandomView(workspace: workspace, feed: feed, corpus: corpus)
             case .collections:
                 SearchCollectionsView(model: collections, onSelect: openCollection)
+            case .recent(let kind):
+                SearchRecentsView(kind: kind, workspace: workspace, corpus: corpus, feed: feed)
             }
         }
     }
@@ -168,14 +182,27 @@ private struct SearchContentView: View {
     private var landing: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                SearchNavigationRow(title: "Random", subtitle: nil, icon: "dices", action: startRandom)
-                    .accessibilityIdentifier("search-random")
-                SearchNavigationRow(title: "Collections", subtitle: nil, icon: "folder") {
-                    onDismissKeyboard()
-                    route = .collections
+                ForEach(SearchRecentKind.allCases) { kind in
+                    SearchNavigationRow(title: kind.title, subtitle: nil, icon: kind.icon, compact: true) {
+                        onDismissKeyboard()
+                        route = .recent(kind)
+                    }
+                    .accessibilityIdentifier("search-recent-\(kind.rawValue)")
                 }
-                .accessibilityIdentifier("search-collections")
+                VStack(spacing: SearchGeometry.shortcutGap) {
+                    SearchNavigationRow(title: "Random entry", subtitle: nil, icon: "shuffle",
+                                        compact: true, whiteGlyph: true, action: startRandom)
+                        .accessibilityIdentifier("search-random")
+                    SearchNavigationRow(title: "Collections", subtitle: nil, icon: "folder-01",
+                                        compact: true, whiteGlyph: true) {
+                        onDismissKeyboard()
+                        route = .collections
+                    }
+                    .accessibilityIdentifier("search-collections")
+                }
+                .padding(.top, SearchGeometry.shortcutGap)
                 if !history.items.isEmpty {
+                    Divider().accessibilityIdentifier("recent-search-divider")
                     HStack {
                         Text("Recent searches")
                             .font(Style.Typography.meta())
@@ -199,12 +226,14 @@ private struct SearchContentView: View {
                             Button { history.delete(id: item.id) } label: {
                                 Icon("close", glyphSize: Style.Icon.glyphSmall)
                                     .foregroundStyle(Style.Color.secondary)
-                                    .frame(width: 44, height: 44)
+                                    .frame(width: 44, height: 44, alignment: .trailing)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove \(item.query) from recent searches")
                         }
-                        .padding(.horizontal, Style.Spacing.x4)
+                        .padding(.leading, Style.Layout.entryContentPadding)
+                        .padding(.trailing, SearchGeometry.clearGutter)
                     }
                 }
             }
@@ -214,82 +243,66 @@ private struct SearchContentView: View {
     }
 
     private var refinements: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            refinementsBar
-            if !filterSummary.isEmpty {
-                Button {
-                    workspace.apply(SearchFilters(collectionID: results.filters.collectionID))
-                } label: {
-                    HStack(spacing: Style.Spacing.x2) {
-                        Text(filterSummary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Icon("close", glyphSize: Style.Icon.glyphSmall)
-                    }
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .font(Style.Typography.meta())
-                .foregroundStyle(Style.Color.secondary)
-                .padding(.horizontal, Style.Spacing.x4)
-                .accessibilityLabel("Clear filters, \(filterSummary)")
-                .accessibilityIdentifier("clear-search-refinements")
-            }
-        }
-        .overlay(alignment: .bottom) { Divider() }
-    }
-
-    private var filterSummary: String {
         let filters = results.filters
-        let person = filters.personID.flatMap { id in corpus.searchablePeople.first { $0.id == id }?.name }
-        return [
-            filters.object == .all ? nil : filters.object.rawValue,
-            filters.content == .any ? nil : filters.content.rawValue,
-            filters.audience == .all ? nil : filters.audience.rawValue,
-            person,
-            filters.from == nil && filters.until == nil ? nil : filters.dateField.rawValue + " dates",
-            filters.sort == .match ? nil : filters.sort.rawValue
-        ].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private var refinementsBar: some View {
-        HStack(spacing: Style.Spacing.x2) {
-            Button {
-                if results.filters.collectionID == nil { showFilters() }
-                else {
-                    var filters = results.filters
-                    filters.collectionID = nil
-                    workspace.apply(filters)
-                }
-            } label: {
-                HStack(spacing: Style.Spacing.x2) {
-                    Text(scopeName).lineLimit(1)
-                    if results.filters.collectionID != nil {
-                        Icon("close", glyphSize: Style.Icon.glyphSmall)
+        return ScrollView(.horizontal) {
+            HStack(spacing: Style.Spacing.x2) {
+                ForEach(SearchFilterFacet.allCases) { facet in
+                    let value = activeValue(for: facet, filters: filters)
+                    SearchFilterChip(title: value ?? (facet == .collection ? "All" : facet.label),
+                                     selected: value != nil) { showFilters(facet) }
+                        .accessibilityLabel(facet == .collection ? "Scope, \(value ?? "All")" : facet.label)
+                        .accessibilityValue(facet == .collection ? "" : value ?? "Any")
+                        .accessibilityIdentifier(facet == .collection ? "search-scope" : "search-filter-\(facet.rawValue)")
+                        .id(facet)
+                    if facet == .collection, filters.collectionID != nil {
+                        SearchFilterChip(title: "Clear scope", selected: false, showsDisclosure: false) {
+                            var unscoped = results.filters
+                            unscoped.collectionID = nil
+                            workspace.apply(unscoped)
+                        }
+                        .accessibilityIdentifier("clear-search-scope")
                     }
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                if filters != SearchFilters(collectionID: filters.collectionID) {
+                    SearchFilterChip(title: "Clear filters", selected: false, showsDisclosure: false) {
+                        workspace.apply(SearchFilters(collectionID: results.filters.collectionID))
+                    }
+                    .accessibilityIdentifier("clear-search-refinements")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(results.filters.collectionID == nil ? "Scope, All" : "Scope, \(scopeName). Clear scope")
-            .accessibilityIdentifier("search-scope")
-
-            Spacer(minLength: Style.Spacing.x2)
-            Button(action: showFilters) {
-                Text(results.filters.hasContentFilters ? "Filters applied" : "Filters")
-                    .lineLimit(2)
-                    .multilineTextAlignment(.trailing)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Style.Color.linkAccent)
-            .accessibilityIdentifier("search-filters")
+            .scrollTargetLayout()
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+            .padding(.vertical, Style.Spacing.base)
         }
-        .font(Style.Typography.meta())
-        .padding(.horizontal, Style.Spacing.x4)
+        .scrollPosition(id: $filterAnchor, anchor: .leading)
+        .scrollIndicators(.hidden)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityIdentifier("search-filter-chips")
+    }
+
+    private func activeValue(for facet: SearchFilterFacet, filters: SearchFilters) -> String? {
+        switch facet {
+        case .collection: filters.collectionID == nil ? nil : scopeName
+        case .content: filters.content == .any ? nil : filters.content.rawValue
+        case .results: filters.object == .all ? nil : filters.object.rawValue
+        case .access: filters.audience == .all ? nil : filters.audience.rawValue
+        case .person:
+            filters.personID.flatMap { id in corpus.searchablePeople.first { $0.id == id }?.name }
+        case .date: dateChipTitle(filters)
+        case .sort: filters.sort == .match ? nil : filters.sort.rawValue
+        }
+    }
+
+    private func dateChipTitle(_ filters: SearchFilters) -> String? {
+        let format = Date.FormatStyle().day().month(.abbreviated).year(.twoDigits)
+        let start = filters.from?.formatted(format)
+        let end = filters.until.flatMap { Calendar.current.date(byAdding: .day, value: -1, to: $0) }?.formatted(format)
+        switch (start, end) {
+        case (let start?, let end?): return "\(filters.dateField.rawValue) \(start) – \(end)"
+        case (let start?, nil): return "\(filters.dateField.rawValue) from \(start)"
+        case (nil, let end?): return "\(filters.dateField.rawValue) through \(end)"
+        case (nil, nil): return nil
+        }
     }
 
     private var resultList: some View {
@@ -326,7 +339,7 @@ private struct SearchContentView: View {
         if !set.collections.isEmpty {
             section("Collections")
             ForEach(set.collections.prefix(results.visibleCount)) { collection in
-                SearchNavigationRow(title: collection.name, subtitle: collection.parentName, icon: "folder") {
+                SearchNavigationRow(title: collection.name, subtitle: collection.parentName, icon: "folder-01") {
                     workspace.noteOpened(entryId: collection.id)
                     openCollection(collection.id)
                 }
@@ -466,12 +479,12 @@ private struct SearchContentView: View {
         }
     }
 
-    private func showFilters() {
+    private func showFilters(_ facet: SearchFilterFacet) {
         guard let sheets, !sheets.isPresented else { return }
         onDismissKeyboard()
         sheets.present { actions in
             SearchFiltersSheet(filters: results.filters, collections: collections.collections,
-                               people: corpus.searchablePeople, onDismiss: { actions.dismiss() }) { filters in
+                               people: corpus.searchablePeople, initialFacet: facet, onDismiss: { actions.dismiss() }) { filters in
                 workspace.apply(filters)
                 actions.dismiss()
             }
@@ -487,16 +500,59 @@ private struct SearchContentView: View {
     }
 }
 
+private struct SearchFilterChip: View {
+    let title: String
+    let selected: Bool
+    var showsDisclosure = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Style.Spacing.x2) {
+                Text(title).font(Style.Typography.meta())
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if showsDisclosure {
+                    Image(systemName: selected ? "checkmark" : "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(selected ? Style.Color.selectedForeground : Style.Color.primaryText)
+            .frame(maxWidth: 260)
+            .padding(.horizontal, Style.Spacing.x3)
+            .padding(.vertical, Style.Spacing.base)
+            .frame(minHeight: 34)
+            .background(selected ? Style.Color.selectedBackground : Style.Color.elevatedSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(Style.Color.separator, lineWidth: selected ? 0 : 1) }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct SearchNavigationRow: View {
     let title: String
     let subtitle: String?
     let icon: String
+    var compact = false
+    var whiteGlyph = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: Style.Spacing.x3) {
-                Icon(icon).foregroundStyle(Style.Color.secondary)
+                if whiteGlyph {
+                    Icon(icon)
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Style.Color.searchShortcutBackground, in: RoundedRectangle(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                } else {
+                    Icon(icon).foregroundStyle(Style.Color.secondary).accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: Style.Spacing.base) {
                     Text(title).font(Style.Typography.body())
                     if let subtitle {
@@ -509,8 +565,8 @@ struct SearchNavigationRow: View {
                     .foregroundStyle(Style.Color.secondary)
                     .accessibilityHidden(true)
             }
-            .frame(minHeight: Style.Icon.actionHit)
-            .padding(.vertical, Style.Spacing.x2)
+            .padding(.vertical, compact ? Style.Spacing.base : Style.Spacing.x2)
+            .frame(minHeight: compact ? Style.Icon.actionHit : Style.Icon.actionHit + Style.Spacing.x4)
             .padding(.horizontal, Style.Layout.entryContentPadding)
             .contentShape(Rectangle())
         }
@@ -534,9 +590,13 @@ private struct SearchCollectionsView: View {
                         .padding(Style.Spacing.x4)
                 }
                 ForEach(model.parentCollections) { parent in
-                    SearchNavigationRow(title: parent.name, subtitle: nil, icon: "folder") { onSelect(parent.id) }
+                    SearchNavigationRow(title: parent.name, subtitle: nil, icon: "folder-01", compact: true) {
+                        onSelect(parent.id)
+                    }
                     ForEach(model.subCollections(for: parent.id)) { child in
-                        SearchNavigationRow(title: child.name, subtitle: nil, icon: "folder") { onSelect(child.id) }
+                        SearchNavigationRow(title: child.name, subtitle: nil, icon: "folder-01", compact: true) {
+                            onSelect(child.id)
+                        }
                             .padding(.leading, Style.Spacing.x4)
                     }
                     Divider()
