@@ -135,6 +135,40 @@ final class NativeProbeTests: XCTestCase {
         capture("ref-real-history")
     }
 
+    func testRefinementTypingReflow() throws {
+        let address = "arrival-fe-\(UUID().uuidString.lowercased())@kebab.example"
+        try launch(as: "arrival", gateway: 55566, appearance: "light", newAddress: address)
+        let draft = app.textViews["composer-editor"].firstMatch
+        let empty = app.staticTexts["No entries here"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        tap(draft)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        let sentence = "Blue door by the ferry? "
+        let sample = String(repeating: sentence, count: 7)
+        for index in 0..<3 {
+            draft.typeText(sample)
+            XCTAssertTrue((draft.value as? String)?.hasPrefix(sentence) == true)
+            XCTAssertFalse(empty.exists)
+            if index == 0 { capture("ref-wrapped-draft") }
+            if index < 2 {
+                draft.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: sample.count))
+                XCTAssertFalse(app.buttons["Send entry"].exists)
+                XCTAssertFalse(empty.exists)
+            }
+        }
+        app.terminate()
+        try launch(as: "arrival", gateway: 55566, appearance: "light")
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue((draft.value as? String)?.hasPrefix(sentence) == true)
+        XCTAssertFalse(empty.exists)
+        capture("ref-wrapped-restored")
+        tap(app.buttons["Send entry"])
+        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", sentence)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertFalse(empty.exists)
+        capture("ref-wrapped-posted")
+    }
+
     func testRefinementMenu() throws {
         let address = "arrival-rf-\(UUID().uuidString.lowercased())@kebab.example"
         try launch(as: "arrival", gateway: 55566, appearance: "light", newAddress: address)

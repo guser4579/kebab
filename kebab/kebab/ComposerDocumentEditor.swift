@@ -14,6 +14,27 @@ final class ComposerDocumentTextView: UITextView {
     private var gutterViews: [Int: UIView] = [:]
     private var listLines: [Int: (offset: Int, level: Int, kind: Markup.ListKind, text: String)] = [:]
     private var layingOutGutter = false
+    private var deferredMeasurement = false
+
+    /// During didProcessEditing, UIKit can synchronously invalidate the
+    /// enclosing SwiftUI layout before TextKit has updated its glyphs.
+    /// UITextView.sizeThatFits changes its live text container's geometry,
+    /// which must wait until the storage finishes processing that edit.
+    func measuredTextHeight(width: CGFloat) -> CGFloat? {
+        guard textStorage.editedRange.location == NSNotFound else {
+            if !deferredMeasurement {
+                deferredMeasurement = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.deferredMeasurement = false
+                    self.invalidateIntrinsicContentSize()
+                }
+            }
+            return nil
+        }
+        return sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+    }
+
     // NSLayoutManager references its storage weakly.
     private let documentStorage: NSTextStorage
 

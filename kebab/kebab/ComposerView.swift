@@ -102,9 +102,10 @@ struct GrowingTextView: UIViewRepresentable {
             return nil
         }
 
-        let fittedHeight = uiView.sizeThatFits(
-            CGSize(width: width, height: .greatestFiniteMagnitude)
-        ).height
+        guard let fittedHeight = uiView.measuredTextHeight(width: width) else {
+            // Keep the last frame and scroll mode through a reentrant edit.
+            return CGSize(width: width, height: uiView.bounds.height > 0 ? uiView.bounds.height : minHeight)
+        }
 
         let available = proposal.height.flatMap { $0.isFinite && $0 > minHeight ? $0 : nil }
         let heightLimit = isRoomy
