@@ -545,9 +545,11 @@ async function runComposer107() {
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--shared-activity-130")) {
+  if (process.argv.includes("--shared-activity-130") || process.argv.includes("--notification-delivery-135")) {
     await runSharedFeedActivity130({
-      request, signIn, observeSignal: checkRealtime ? observeShare : undefined, onStage: label => { stage = label; }
+      request, signIn, observeSignal: checkRealtime ? observeShare : undefined,
+      verifyNotificationDelivery: process.argv.includes("--notification-delivery-135"),
+      onStage: label => { stage = label; }
     });
   } else if (process.argv.includes("--client-119")) {
     stage = "legacy invitation and Storage copy";

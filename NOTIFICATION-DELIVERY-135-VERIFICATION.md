@@ -63,7 +63,7 @@ and retest passed. The first reminder navigation test looked for the row at
 the old scroll position after read moved it to Earlier. The final test
 verifies both the destination and the read row.
 
-## Archive and distribution
+## Original archive and distribution gate
 
 Version **1.0 (135)** archived and exported. The IPA has bundle
 `com.sean.kebab`, team `CPAS7LJ7Q5`, a valid Apple Distribution signature
@@ -72,11 +72,28 @@ configuration. [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Notific
 · [IPA signature verification](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Delivery/signature.log)
 · [IPA metadata](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Delivery/ipa-verification.json).
 
-Production migration, APNs dispatcher enablement and TestFlight distribution
-remain pending the authorized pilot. The current hosted project has no
-notification dispatcher. No paired physical iPhone or existing APNs provider
+At the original candidate checkpoint, production migration, dispatcher
+installation and TestFlight distribution were pending the authorized pilot. No paired physical iPhone or existing APNs provider
 credential was available in this session. Simulator accessibility checks
 cover XCTest labels and Dynamic Type. Spoken VoiceOver, delivery in real iOS
 background states, physical permission flows and APNs acceptance remain
 unverified. iOS may defer or suppress background wakeups, including after a
 force quit. Activity Center remains the durable destination in those cases.
+
+
+## Authorized hosted rollout
+
+| Check | Observed result |
+| --- | --- |
+| Migration | Applied `20270101020000_notification_delivery_135.sql` in `bjhyaqjimicxtgulvnrl`. Ledger version `20261230235602`, hosted name `kebab_notification_delivery_135_a5d3d3c64a29`. [Ledger and hashes](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/migration-applied.json) |
+| Hosted activity | New direct and invitation joins produced the expected participant receipts once. Invitation replay, self exclusion, exact reply lookup and denial after revoke passed. Realtime observed recipient/outsider signals at 1/0. Three runs cleaned up all 11 fixture accounts. [Build 135 contract](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/hosted-notification-delivery-135.log) · [Authorization](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/hosted-authorization-after-migration.log) · [Shared activity](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/hosted-shared-after-migration.log) |
+| Hosted delivery infrastructure | Dispatcher version 1 is active as an Edge Function. Unauthorized calls return 401 and authenticated calls return 503 while provider delivery is disabled. The 15-second Cron job is inactive. Its database-to-worker call keeps the dispatcher credential out of an HTTP request queue. [Worker](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/dispatcher-deployed.json) · [Scheduler](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/scheduler-staged.json) |
+| Post-rollout access | 11 active accounts, four RLS-protected delivery tables, zero registered installations and zero groups. Only the service role can execute dispatch. [Catalog check](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/hosted-after-rollout.json) |
+| Production APNs signing | Version 1.0 (135) exports with the Apple Distribution signature, `aps-environment=production` and push registration enabled. Source remains `b13edf233378b10151913b437dc45acb7fd06bad`. [Push archive](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/Kebab-1.0-135-Push.xcarchive) · [IPA metadata](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/push-ipa-verification.json) |
+
+The Apple Developer portal opened to sign-in after its session expired.
+Provider authentication and physical delivery are pending. Xcode listed the
+Mac and simulators with no physical iPhone attached. The dispatcher and
+scheduler remain disabled pending the pilot. Build 135 TestFlight upload
+and both group checks are pending the requested physical verification.
+[Physical device inventory](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-device-inventory.txt)

@@ -27,9 +27,11 @@ const client118 = mode?.startsWith("--client-118-");
 const activityAuthorization = mode?.startsWith("--activity-authorization-");
 const activityCenter = mode?.startsWith("--activity-center-");
 const sharedActivity = mode?.startsWith("--shared-activity-130-");
+const notificationDelivery = mode?.startsWith("--notification-delivery-");
 const activityPolish = mode?.startsWith("--activity-polish-128-");
 const reactionActivity = mode?.startsWith("--reaction-activity-");
 const invitePreview = mode?.endsWith("-invitation-preview");
+const notificationDispatch = mode?.endsWith("-notification-dispatch");
 const shareEmail = mode?.endsWith("-share-email");
 
 function token() {
@@ -68,6 +70,7 @@ async function migrationPlan() {
   if (activityAuthorization) selected = ["20261231210000_multiplayer_activity_authorization.sql"];
   if (activityCenter) selected = ["20261231220000_multiplayer_activity_center_125.sql"];
   if (sharedActivity) selected = ["20270101010000_shared_feed_activity_130.sql"];
+  if (notificationDelivery) selected = ["20270101020000_notification_delivery_135.sql"];
   if (activityPolish) selected = ["20270101000000_reminder_activity_cutover_128.sql"];
   if (reactionActivity) selected = ["20261231230000_reactions_activity_127.sql"];
   for (const name of selected) {
@@ -95,6 +98,7 @@ async function migrationPlan() {
   if (activityAuthorization) prefix = "kebab_multiplayer_activity_authorization";
   if (activityCenter) prefix = "kebab_multiplayer_activity_center_125";
   if (sharedActivity) prefix = "kebab_shared_feed_activity_130";
+  if (notificationDelivery) prefix = "kebab_notification_delivery_135";
   if (activityPolish) prefix = "kebab_reminder_activity_cutover_128";
   if (reactionActivity) prefix = "kebab_reactions_activity_127";
   return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
@@ -106,7 +110,7 @@ async function verifyApplied(auth, name) {
 }
 
 async function edgeSource() {
-  const functionName = invitePreview ? "multiplayer-invitation-preview" : shareEmail ? "multiplayer-share-email" : edge;
+  const functionName = notificationDispatch ? "notification-dispatch" : invitePreview ? "multiplayer-invitation-preview" : shareEmail ? "multiplayer-share-email" : edge;
   const names = ["index.ts", "handler.mjs"];
   const sources = await Promise.all(names.map((name) => readFile(
     new URL(`../functions/${functionName}/${name}`, import.meta.url), "utf8"
@@ -127,14 +131,14 @@ if (mode === "--maintenance") {
   if (!response.ok) throw new Error(`Multiplayer maintenance returned HTTP ${response.status}.`);
   const { leased, removed } = await response.json();
   console.log(JSON.stringify({ leased, removed }));
-} else if (mode === "--edge-plan" || mode === "--plan-share-email" || mode === "--plan-invitation-preview") {
+} else if (mode === "--edge-plan" || mode === "--plan-share-email" || mode === "--plan-invitation-preview" || mode === "--plan-notification-dispatch") {
   const { functionName, files, sha256 } = await edgeSource();
   console.log(JSON.stringify({ name: functionName, files: files.map((file) => file.name), sha256 }, null, 2));
-} else if (["--deploy-edge", "--bundle-edge", "--deploy-share-email", "--bundle-share-email", "--deploy-invitation-preview", "--bundle-invitation-preview"].includes(mode)) {
+} else if (["--deploy-edge", "--bundle-edge", "--deploy-share-email", "--bundle-share-email", "--deploy-invitation-preview", "--bundle-invitation-preview", "--deploy-notification-dispatch", "--bundle-notification-dispatch"].includes(mode)) {
   const { functionName, files, sha256 } = await edgeSource();
   if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed Edge hash must match.");
   const auth = token();
-  const metadata = { name: functionName, entrypoint_path: "index.ts", verify_jwt: !invitePreview };
+  const metadata = { name: functionName, entrypoint_path: "index.ts", verify_jwt: !invitePreview && !notificationDispatch };
   const body = new FormData();
   body.append("metadata", JSON.stringify(metadata));
   for (const { name, source } of files) body.append("file", new Blob([source]), name);
@@ -144,11 +148,11 @@ if (mode === "--maintenance") {
   console.log(JSON.stringify({ name: functionName, status: result.status, version: result.version, sha256 }));
 } else {
   const { query, name, sha256, components } = await migrationPlan();
-  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql", "--client-107-sql", "--client-113-sql", "--client-114-sql", "--client-118-sql", "--client-119-sql", "--activity-authorization-sql", "--activity-center-sql", "--reaction-activity-sql", "--activity-polish-128-sql", "--shared-activity-130-sql"].includes(mode)) {
+  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql", "--client-107-sql", "--client-113-sql", "--client-114-sql", "--client-118-sql", "--client-119-sql", "--activity-authorization-sql", "--activity-center-sql", "--reaction-activity-sql", "--activity-polish-128-sql", "--shared-activity-130-sql", "--notification-delivery-sql"].includes(mode)) {
     process.stdout.write(query);
-  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan", "--client-107-plan", "--client-113-plan", "--client-114-plan", "--client-118-plan", "--client-119-plan", "--activity-authorization-plan", "--activity-center-plan", "--reaction-activity-plan", "--activity-polish-128-plan", "--shared-activity-130-plan"].includes(mode)) {
+  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan", "--client-107-plan", "--client-113-plan", "--client-114-plan", "--client-118-plan", "--client-119-plan", "--activity-authorization-plan", "--activity-center-plan", "--reaction-activity-plan", "--activity-polish-128-plan", "--shared-activity-130-plan", "--notification-delivery-plan"].includes(mode)) {
     console.log(JSON.stringify({ name, sha256, components }, null, 2));
-  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply", "--client-107-apply", "--client-113-apply", "--client-114-apply", "--client-118-apply", "--client-119-apply", "--activity-authorization-apply", "--activity-center-apply", "--reaction-activity-apply", "--activity-polish-128-apply", "--shared-activity-130-apply"].includes(mode)) {
+  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply", "--client-107-apply", "--client-113-apply", "--client-114-apply", "--client-118-apply", "--client-119-apply", "--activity-authorization-apply", "--activity-center-apply", "--reaction-activity-apply", "--activity-polish-128-apply", "--shared-activity-130-apply", "--notification-delivery-apply"].includes(mode)) {
     if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
     const auth = token();
     if (!await verifyApplied(auth, name)) {

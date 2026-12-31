@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
-export async function runSharedFeedActivity130({ request, signIn, observeSignal, onStage = () => {} }) {
+export async function runSharedFeedActivity130({ request, signIn, observeSignal, verifyNotificationDelivery = false, onStage = () => {} }) {
   const suffix = randomUUID();
   const [owner, member, third, outsider] = await Promise.all(
     ["owner", "member", "third", "outsider"].map(role => signIn(`${role}-130-${suffix}@kebab.example`))
@@ -22,7 +22,18 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
     ...target, p_email: user.email, p_opaque_token: randomBytes(32).toString("base64url"), p_mutation_id: randomUUID()
   });
   const { context_id } = await share(member);
-  await share(third);
+  if (verifyNotificationDelivery) {
+    const token = randomBytes(32).toString("base64url");
+    await rpc(owner, "multiplayer_create_invitation_114", {
+      ...target, p_opaque_token: token, p_mutation_id: randomUUID()
+    });
+    const accept = { p_opaque_token: token, p_mutation_id: randomUUID() };
+    const join = await rpc(third, "multiplayer_accept_invitation_114", accept);
+    assert.equal(join.entry_id, shared);
+    assert.deepEqual(await rpc(third, "multiplayer_accept_invitation_114", accept), join);
+  } else {
+    await share(third);
+  }
   const roster = user => rpc(user, "multiplayer_entry_people_130", target);
   const filterIDs = page => page.map(r => r.id).filter(id => [newer, shared, older].includes(id));
   const args = (parent, content) => ({
@@ -39,7 +50,27 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   });
 
   // This contract isolates the unread reply-family assertions below.
-  const initialJoins = (await inbox(owner)).filter(row => row.kind === "member_joined" && row.root_id === shared);
+  const joins = async user => (await inbox(user)).filter(row =>
+    row.root_id === shared && ["member_joined", "invite_accepted"].includes(row.kind));
+  const initialJoins = await joins(owner);
+  if (verifyNotificationDelivery) {
+    onStage("canonical membership transitions, participant receipts, and exact target isolation");
+    assert.equal(initialJoins.length, 2);
+    assert(initialJoins.every(row => row.kind === "member_joined" && row.entry_id === shared));
+    assert.deepEqual(new Set(initialJoins.map(row => row.actor.person_id)), new Set([member.id, third.id]));
+    const memberJoins = await joins(member);
+    assert.equal(memberJoins.length, 1);
+    assert.equal(memberJoins[0].actor.person_id, third.id);
+    assert.deepEqual(await joins(third), []);
+    assert.deepEqual(await joins(outsider), []);
+    const resolve = user => rpc(user, "notification_resolve_receipt_135", { p_receipt: initialJoins[0].id });
+    assert.equal((await resolve(owner))[0].entry_id, shared);
+    assert.deepEqual(await resolve(member), []);
+    assert.deepEqual(await resolve(outsider), []);
+    const unreadSubjects = await rpc(owner, "notification_unread_subjects_135");
+    assert.deepEqual(new Set(unreadSubjects.map(row => row.notification_id)), new Set(initialJoins.map(row => row.id)));
+    console.log("Direct and invite joins verified with isolated recipient receipts and no replay or self receipt.");
+  }
   if (initialJoins.length) await touch(owner, initialJoins.map(row => row.id));
 
   onStage("roster authorization, initial creation order, exact keyset");
@@ -88,6 +119,11 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   assert.deepEqual(await exactReplies(outsider, targets), []);
   const memberNested = (await unread(member)).find(row => row.entry_id === nested.p_entry_id);
   assert(memberNested);
+  const resolveNested = user => rpc(user, "notification_resolve_receipt_135", { p_receipt: memberNested.notification_id });
+  if (verifyNotificationDelivery) {
+    assert.equal((await resolveNested(member))[0].entry_id, nested.p_entry_id);
+    assert.deepEqual(await resolveNested(outsider), []);
+  }
   assert(!(await unread(third)).some(row => row.entry_id === nested.p_entry_id));
   const seeRead = await observeSignal?.({ recipient: owner, outsider, marker: "reply_receipt_only" });
   const thirdFirst = (await unread(third)).find(row => row.entry_id === first.p_entry_id);
@@ -138,6 +174,7 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   });
   await seeRoster?.();
   assert.deepEqual(await roster(member), null);
+  if (verifyNotificationDelivery) assert.deepEqual(await resolveNested(member), []);
   assert.deepEqual(await exactReplies(member, [nested.p_entry_id]), []);
   assert.deepEqual(await unread(member), []);
   assert(!(await feed(member)).some(row => row.id === shared));

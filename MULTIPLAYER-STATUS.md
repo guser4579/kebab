@@ -9,27 +9,34 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
-## Client 135 candidate
+## Client 135 rollout
 
 Version **1.0 (135)** signed from
 `b13edf233378b10151913b437dc45acb7fd06bad` on `codex/notification-delivery-135`.
 
-- Activity now uses actor/action/preview copy, with exact-target previews,
-  named reminders and join receipts projected from active membership.
-  Collaborative delivery has a staged 45-second grouping window and rechecks
-  current authorization before local alert presentation.
-- Debug passed **356** tests and Release passed **355**, each in **34**
-  suites. **Five** native scenarios passed. Hosted baseline authorization
-  and Realtime passed with **seven** synthetic accounts cleaned up across
-  both runs. The candidate migration was exercised on loopback.
-- The signed archive and exported IPA passed local signature and metadata
-  verification. Production schema and dispatcher activation, physical APNs
-  verification and TestFlight distribution remain pending. Build 134 is the
-  last verified build in both TestFlight groups.
+- Activity uses actor/action/preview copy, exact-target previews, named
+  reminders and join receipts from active membership. Debug passed **356**
+  tests and Release passed **355**, with **five** native simulator scenarios.
+- Supabase project `bjhyaqjimicxtgulvnrl` recorded
+  `20270101020000_notification_delivery_135.sql` as
+  `kebab_notification_delivery_135_a5d3d3c64a29`, version
+  `20261230235602`. Live joins, receipt authorization, access revocation
+  and Realtime passed. All **11** synthetic accounts across the three
+  hosted runs were cleaned up.
+- The `notification-dispatch` function is deployed. Its scoped credential
+  is stored in Vault and Edge secrets. The verified scheduler is inactive
+  and the dispatcher remains disabled pending the Apple provider key and
+  the physical pilot.
+- The current archive exports a distribution-signed IPA with the production
+  APNs entitlement and push registration enabled. The Apple Developer
+  portal requires sign-in to finish provider setup. There is no connected
+  physical iPhone available to Xcode. TestFlight upload and both Build 135
+  group checks remain pending. Build 134 is the last verified build in both
+  groups.
 
 [Discovery](NOTIFICATION-DISCOVERY.md) ·
-[Verification and recordings](NOTIFICATION-DELIVERY-135-VERIFICATION.md) ·
-[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Delivery/Kebab-1.0-135.xcarchive).
+[Verification and rollout evidence](NOTIFICATION-DELIVERY-135-VERIFICATION.md) ·
+[Push-enabled archive](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/Kebab-1.0-135-Push.xcarchive).
 
 ## Client 134
 

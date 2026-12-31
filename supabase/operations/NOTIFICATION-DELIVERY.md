@@ -23,13 +23,16 @@ new canonical receipts for accounts with a recently registered installation.
    development or `production` for distribution. Keep dispatch disabled
    until a test installation can register. Never log device tokens, provider
    credentials or notification content.
-4. Invoke the Edge Function every 15 seconds on staging if supported. Use
-   Supabase Cron and Vault to store the scheduler's scoped dispatch secret.
-   The job sends an authenticated POST and no content. Stopping the job and
-   setting `KEBAB_APNS_DISPATCH_ENABLED=false` stops transport. Track only
-   success/failure counts and prune scheduled-job history per hosting policy.
-   [Supabase scheduling](https://supabase.com/docs/guides/functions/schedule-functions)
-   · [Cron intervals](https://supabase.com/docs/guides/cron/quickstart).
+4. Stage the checked-in `stage_notification_dispatch_135.sql` on the
+   authorized Kebab project after creating the matching Vault credential.
+   The job starts inactive. Its bounded HTTP call requires a due group,
+   sends only dispatcher authentication, and keeps the header out of
+   persistent request queues. For the pilot, invoke the authenticated
+   dispatcher manually after a registered installation has eligible activity.
+   After the pilot passes, enable the named Cron job. To pause delivery,
+   disable that job and set `KEBAB_APNS_DISPATCH_ENABLED=false`.
+   [Cron intervals](https://supabase.com/docs/guides/cron/quickstart)
+   · [Database HTTP client](https://supabase.com/docs/guides/database/extensions/http).
 5. Verify on physical devices before broad distribution. Check permission
    denied and granted, background and foreground, app termination, exact
    taps, read/view idempotency, revocation before and after queueing, and
@@ -42,3 +45,10 @@ unexpired group once after authorization. Transport is at most once by
 design, so ambiguous delivery failures preserve the inbox without producing
 redundant alerts. The OS can coalesce pending background pushes and the app
 never treats delivery as a read.
+
+
+For the production-path pilot, export the same push-enabled archive for
+release testing on a registered iPhone and confirm the embedded entitlement
+reads `aps-environment=production`. Use a Kebab-scoped production APNs key.
+Keep the TestFlight upload separate until the test phone receives and opens
+a fresh, authorized activity alert.
