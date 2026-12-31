@@ -121,6 +121,7 @@ The app retains privacy-safe stage markers for those operations.
 · [Baseline video frames](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/baseline-frames.tsv)
 · [Candidate timing JSON](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/candidate-metrics.json)
 · [Rendered frame and stage medians](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/startup-milestones.json)
+· [Inspected startup frames](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/native-startup-strip.png)
 · [Native cold recording](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/C1/Interaction.mp4)
 · [Offline touch and reconnect recording](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Native-Touch/Interaction.mp4).
 
@@ -132,7 +133,7 @@ The app retains privacy-safe stage markers for those operations.
 | Full Release app suite | 361 passed across 35 suites |
 | Loopback service contracts | Generic alert payloads, preserved legacy wake behavior, exact targets, provider failure and deduplication, stale route isolation, independent badges and private reminders passed |
 | Hosted | Direct post-commit dispatch and APNs invalid-token retirement passed. Activity authorization and canonical badge/reminder regressions passed. Recipient/outsider observations were 2/0, 1/0 and 3/0. All authorized fixture account cleanups completed. |
-| Native | Both cold-start/offline legs, an offline coordinate touch and reconnect, and the cacheless revocation scenario passed. Dark Accessibility Large and system Reduce Motion scenarios passed and their rendered captures were inspected. |
+| Native | Both cold-start/offline legs, an offline coordinate touch and reconnect, and the cacheless revocation scenario passed. Dark Accessibility Large and system Reduce Motion scenarios passed and their rendered captures were inspected. The clean simulator badge run showed 2 unread before and after offline relaunch, 1 after the first exact read and no badge after the second. |
 
 [Debug result](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Debug-final.xcresult)
 · [Release result](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Release.xcresult)
@@ -141,16 +142,23 @@ The app retains privacy-safe stage markers for those operations.
 · [Dark Accessibility Large](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Native-Accessibility/Tests.xcresult)
 · [Dark Reduce Motion](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Native-Reduce-Motion/Tests.xcresult)
 · [Offline touch screenshot](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/native-offline-detail.png)
-· [Cacheless authorization](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Native-Authorization/evidence.json).
+· [Cacheless authorization](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Native-Authorization/evidence.json)
+· [Clean native badge verification](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Native-Badge-Clean/evidence.json).
+The reused simulator's SpringBoard badge assertion did not see the icon
+value. The same build and test passed on a clean simulator, including
+all five requested Home Screen and offline/read states.
 
 The signed source is `0240bed71ff4ef678ea9c70df14d97309048a7d6` on
 `codex/direct-alerts-139`. The native app code at that commit matches
 the simulator source `5d8743c`. Strict signing validation confirmed
 `com.sean.kebab` version **1.0 (139)**, team **CPAS7LJ7Q5** and the
-production APNs and remote-notification capabilities.
+production APNs and remote-notification capabilities. Xcode completed the
+upload. App Store Connect showed the build **Testing** in both
+`kebab-beta` and `kebab-beta-ext`.
 
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/Kebab-1.0-139.xcarchive)
 · [Export hash](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/ipa-sha256.txt)
+· [TestFlight group evidence](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/testflight-verification.json)
 · [TestFlight release status](MULTIPLAYER-STATUS.md).
 
 ## Device checklist for Sean

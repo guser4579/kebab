@@ -14,8 +14,11 @@ threaded collaboration, per-user hide and leave, and deletion tombstones.
 Version **1.0 (139)** signed from `0240bed71ff4ef678ea9c70df14d97309048a7d6`
 on `codex/direct-alerts-139`. Xcode validated, exported and uploaded the
 signed archive. Apple accepted the upload at **10:37:47 a.m. ET on
-December 31, 2026** and reported processing. TestFlight group verification
-awaits an authenticated App Store Connect session.
+December 31, 2026**. App Store Connect showed processing **Complete**
+and Build 139 **Testing** in both `kebab-beta` and `kebab-beta-ext`.
+[Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/testflight-verification.json).
 
 - Direct generic APNs ships for eligible shared activity and synced due
   reminders. The payload carries no private copy or icon badge. An
@@ -35,8 +38,9 @@ awaits an authenticated App Store Connect session.
   revalidation and reconciled after reconnect.
 - **362 Debug** and **361 Release** tests passed. Native verification
   exercised cached and cacheless launch, offline relaunch and touch,
-  revocation during hydration, dark Accessibility Large and Reduce
-  Motion. The provider test is separate from physical iPhone delivery.
+  revocation during hydration, dark Accessibility Large, Reduce Motion
+  and exact Home Screen badge changes across offline relaunch and reads.
+  Physical iPhone delivery remains a separate check.
 
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/Kebab-1.0-139.xcarchive)
 · [Apple upload log](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/upload.log)
