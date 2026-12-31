@@ -4,6 +4,25 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 143 rollout · First Experience refinement
+
+Version **1.0 (143)** signed from `31520de7fa388281bd0a85642d983494dca37d64` on `codex/first-experience-refinement`. The later release record is documentation only.
+
+Xcode [reported upload success](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/upload.log) at **18:01:51 ET** on 31 December 2026. The iOS [Build Uploads table](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/processing.jpg) subsequently showed 1.0 (143) **Complete**. The group checks below were read from their own Builds tabs.
+
+| TestFlight group | iOS 1.0 (143) | Group evidence |
+|---|---|---|
+| [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) | **Testing** | [18:06:46 ET](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/internal.jpg) · Confirmed the existing internal assignment |
+| [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) | **Testing** | [18:07:27 ET](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/external.jpg) · Added the build and submitted it for external TestFlight review |
+
+[Apple records](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/testflight-verification.json) · [Both group rows](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/group-proof.png) · [Vault index readback](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/vault.jpg)
+
+Restored the 141 animated welcome, authentication lava and compact owner actions. Retained the Menu field and 142 recovery and audience protections. Empty All is quiet. Every new deliberate invitation checks for a missing name or photo. Profile edits never trigger a delivery or clipboard change.
+
+[Release verification](FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md) · [Implementation and Vault follow-up](FIRST-EXPERIENCE-REFINEMENT.md) · [Visual comparison](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Comparison.png) · [Private evidence](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/INDEX.md) · [Release archive](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/Kebab-1.0-143.xcarchive) · [Xcode upload IPA](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/upload-package/kebab.ipa) · [Separate distribution export](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Refinement-Evidence/Delivery/export/kebab.ipa).
+
+Upload IPA SHA-256 `41a8a6bf77483ab2e03f46c7ae1a3959c18fdbd10315461180919b16a548b2b2`. Both packages match before the regenerated signature. Debug 380 and Release 379 passed across 37 suites each. Across the 143 iterations, 34 distinct native scenarios passed, including 10 runs on the final source. Five failed attempts and their successful repeats remain available. Physical installation, spoken VoiceOver, haptics, real notification permission changes and production delivery remain unverified. No App Store production submission.
+
 ## Client 142 rollout · First Experience
 
 Version **1.0 (142)** from `59789206ea7ffd06d61aef7df8662780680551b4` on `codex/first-experience`. Apple accepted the upload at **4:30:09 p.m. ET, December 31, 2026**. Build Uploads showed **Complete**. The group tables independently displayed **Testing** for iOS 1.0 (142) in [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) and [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds). The external group required a TestFlight beta review submission. No App Store production submission.

@@ -1,5 +1,15 @@
 # Kebab engineering guide
 
+## 143 · First Experience refinement
+
+Use the [implementation and copy changes](FIRST-EXPERIENCE-REFINEMENT.md), [discovery matrix](FIRST-EXPERIENCE-REFINEMENT-DISCOVERY.md) and [release evidence](FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md). Treat the following 142 section as history.
+
+- Keep the 141 examples and shared AuthView field behind all three screens. SettingsView mounts its quieter renderer with the root Menu only. Retain MorphingBlob for genuine resolution. Keep all other surfaces free of lava.
+- FeedStore confirms empty resolution. ScopeFeedView and MainAppView gate the centered label during composition, pending work and conflicting presentations. A first-use flag must never decide the UI. SearchCorpusStore still distinguishes an empty archive after a real query.
+- GrowingTextView defers measurement during pending text storage edits. Never call sizeThatFits on that live TextKit container during didProcessEditing. Keep the previous bounds, scroll mode and selection until invalidation.
+- Keep one sheet and a transient InvitationContinuation. Use only freshly confirmed raw profile fields. Missing either field qualifies on each deliberate owner selection. Unknown and complete profiles bypass. No collaboration history or defaults gates. ProfileStore owns validated partial writes. A fresh explicit action follows any interruption. Keep retries, the recipient, exact target checks and existing Markdown destination control.
+- Preserve target-aware draft storage, account cleanup, audience boundaries, reminders and sign-out cancellation. Do not add onboarding metadata, new persistence, decorative feed elements or ambient haptics.
+
 ## First Experience ownership · Build 142
 
 Use [discovery](FIRST-EXPERIENCE-TECHNICAL-DISCOVERY.md), [implementation plan](FIRST-EXPERIENCE-IMPLEMENTATION-PLAN.md), [visual direction](FIRST-EXPERIENCE-VISUAL-DIRECTION.md) and [verification](FIRST-EXPERIENCE-VERIFICATION.md) together. A prompt, an approved design, a runtime fact and an Apple distribution state answer different questions.

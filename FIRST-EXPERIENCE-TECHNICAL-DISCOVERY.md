@@ -1,5 +1,8 @@
 # First Experience · Technical discovery
 
+> Historical Build 142 record. The [owner’s 143 amendment](FIRST-EXPERIENCE-REFINEMENT.md) supersedes the illustrated welcome and first capture, explanatory sharing and idle Search copy, ambient settings details and one-time name offer. Use the [current verification record](FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md) for release evidence.
+
+
 31 December 2026 · Private engineering record · pre-implementation
 
 ## Source and authority

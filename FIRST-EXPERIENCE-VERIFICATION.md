@@ -1,5 +1,8 @@
 # First Experience · Kebab 1.0 (142)
 
+> Historical Build 142 record. The [owner’s 143 amendment](FIRST-EXPERIENCE-REFINEMENT.md) supersedes the illustrated welcome and first capture, explanatory sharing and idle Search copy, ambient settings details and one-time name offer. Use the [current verification record](FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md) for release evidence.
+
+
 31 December 2026 · Branch `codex/first-experience` · [tested source](https://github.com/guser4579/kebab/commit/59789206ea7ffd06d61aef7df8662780680551b4) · [private evidence](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Evidence/INDEX.md)
 
 ## Decision and scope

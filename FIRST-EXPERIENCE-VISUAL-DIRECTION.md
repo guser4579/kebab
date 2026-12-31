@@ -1,5 +1,8 @@
 # A blue door by the ferry
 
+> Historical Build 142 record. The [owner’s 143 amendment](FIRST-EXPERIENCE-REFINEMENT.md) supersedes the illustrated welcome and first capture, explanatory sharing and idle Search copy, ambient settings details and one-time name offer. Use the [current verification record](FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md) for release evidence.
+
+
 ## Reference lock · pre-implementation
 
 Kebab is the primary reference. Study an unfinished question someone might send themselves. Let the reply make the same place recognizable days later. Show both in the first frame. A very small illustrated landmark connects the lines without adding a fictional post. The actual first entry replaces the entire composition.

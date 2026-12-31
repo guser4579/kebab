@@ -1,5 +1,8 @@
 # First Experience · implementation plan
 
+> Historical Build 142 record. The [owner’s 143 amendment](FIRST-EXPERIENCE-REFINEMENT.md) supersedes the illustrated welcome and first capture, explanatory sharing and idle Search copy, ambient settings details and one-time name offer. Use the [current verification record](FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md) for release evidence.
+
+
 Branch codex/first-experience from 26a3a34. Baseline and reference lock precede application changes. The isolated native harness adds a disposable first login and captures the same All → draft → persisted entry → Share sequence before and after.
 
 | Order | Owner and change | Negative case and acceptance | Rollback |

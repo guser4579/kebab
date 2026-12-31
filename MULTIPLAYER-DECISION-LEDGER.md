@@ -2,6 +2,12 @@
 
 **Updated:** December 31, 2026
 
+## 143 · First Experience refinement
+
+31 December 2026 · Owner amendment. This replaces conflicting 142 guidance below. Restore the original auth lava and six-example welcome. Keep the Menu field but use solid details. Remove illustrated first capture, permanent idle instructions, sharing paragraphs, name-only eligibility and lifetime retirement. Preserve explicit acceptance, audience clarity, expiration, revocation, account and entry isolation and user-directed Markdown export.
+
+Recheck the confirmed name and stored photo after each deliberate owner invitation choice. Either missing field warrants one optional edit in that attempt, even on a previously shared entry. Never block an otherwise authorized invitation on a failed lookup. Preserve partial data. Save and Skip resume recipient entry or explicit copy. No automatic sharing. See the [decision matrix](FIRST-EXPERIENCE-REFINEMENT-DISCOVERY.md) and [copy and state contract](FIRST-EXPERIENCE-REFINEMENT.md).
+
 ## First Experience · December 31, 2026
 
 The approved FE1–10 scope permits a small original illustration on arrival and an optional profile edit at the first eligible owner invitation. An authenticated owner choosing email or Copy Link can be offered a name when a current profile read confirms it is absent. A missing photograph alone is insufficient. Allow a skip, remember dismissal for the account on this installation and leave Account available. Profile persistence is a separate operation. Resume email editing or explicit copy confirmation. Never mint an invitation, write the pasteboard or send from the profile completion callback. A share menu, export, preview or membership check alone is never profile intent.

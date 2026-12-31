@@ -75,7 +75,7 @@ details yourself. The manifest establishes evidence presence and test
 results. XCTest accessibility labels, values and actions do not establish
 spoken VoiceOver traversal or physical haptic feel.
 
-## First Experience native replay
+## First Experience native replay · 143
 
 Use the same app and harness runner above. Start the existing loopback Supabase, SMTP sink and gateway. On a disposable fixture run `node supabase/tests/multiplayer_invitation_simulator.mjs --extended-activity --client-118 --first-experience` with the loopback environment. Use its 55566 listener only. The optional routes intercept synthetic profile failures and count invitation operations. The collection adapter supplies two missing local operations for a synthetic owner. These routes are test fixtures. Never enable them against a deployed service.
 
@@ -90,8 +90,22 @@ Use a new output directory per invocation, reset only the designated test applic
 | SaveEmail | fe-saved-name-email | Same recipient field, no delivery. |
 | CopyRetry | fe-name-retry, fe-copy-confirm, fe-link-created | Reject a save, preserve input, inspect pasteboard sentinel and operation counts before confirming. |
 | PhotoCancel | fe-picker-cancel, fe-picker-resumed | Native picker return preserves the name. Skip resumes email without a request. |
-| SkipLinkAndCancel | fe-retired-after-relaunch | No clipboard change or repeated offer. |
-| LookupFailureAndDismissal | fe-dismiss-retired | Unknown bypass, fresh eligible read, then retirement. |
+| SkipLinkAndCancel | ref-relaunch-offer | Skip is local to an attempt. A fresh invitation after relaunch offers again. |
+| LookupFailureAndDismissal | ref-dismiss-reoffer | Unknown bypass, slow dismissal, fresh eligible read and re-offer. |
+
+Use the same isolated gateway for the profile scenarios. Avatar objects are temporary authenticated, per-owner simulator fixtures in memory. They accept only the explicitly enabled synthetic accounts. Do not overlap tests that change this gateway’s error mode or assert its operation counters.
+
+| Native test suffix after testRefinement | Key check |
+|---|---|
+| Deck | Record at least three cycles. Check constant CTA and decorative controls absent. |
+| ReducedMotionAndLegal | Stable deck and field, both policies and restoration of the original system setting. |
+| Menu | Ambient root, solid Appearance, Manage account, Edit profile and Feedback, return and dismissal. |
+| TypingReflow | At XXXL, type and delete repeated multiline content. Restore the draft and send it. Inspect crash logs as well as screenshots. |
+| PhotoOnlyAndRemoval | Save photo only, preserve it when adding a name, bypass complete profile, check direct pasteboard change, remove the photo and re-offer with prefilled name. |
+| CombinedSaveRetry | Reject the write after upload. Verify cleanup, retained image and text, retry, no delivery and complete-profile bypass. |
+| EmptyQuery and SearchHistory | Verify empty idle Search, actual empty-archive query, clearing and a real recent search. |
+
+Run AccountSwitch on a fresh test installation. A prior Random draft must evoke the local-work warning. Exercise that guard separately with ExitAndEmpty. Preserve the original failure evidence. Use the [current release record](../../FIRST-EXPERIENCE-REFINEMENT-VERIFICATION.md) for the precise fixture and hardware limitations.
 
 Also exercise testClient114RetainsInvitationThroughSignup with fe-arrived-after-signup. Inspect the interval between preview dismissal and exact detail in the recording. Use the current shared header and actual target text. Exercise testSharedActivity131OwnOfflineReplyPromotesOnceAfterRelaunch using the follow-up receipt fixture. For testClient108CameraUsesTheCompactAttachmentRoute request 108-native-camera or 108-camera-unavailable according to the actual simulator capability. For retrieval accessibility use 141-accessibility-exact-result. Review the permission UI, clipboard, retry and scroll behavior manually in addition to assertions. Keep the local sink and any operational exports private. Check fixture ownership before cleanup and verify counts afterward.
 
