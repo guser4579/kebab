@@ -4,6 +4,18 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 142 rollout · First Experience
+
+Version **1.0 (142)** from `59789206ea7ffd06d61aef7df8662780680551b4` on `codex/first-experience`. Apple accepted the upload at **4:30:09 p.m. ET, December 31, 2026**. Build Uploads showed **Complete**. The group tables independently displayed **Testing** for iOS 1.0 (142) in [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) and [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds). The external group required a TestFlight beta review submission. No App Store production submission.
+
+[Verification and all 68 states](FIRST-EXPERIENCE-VERIFICATION.md) · [design](FIRST-EXPERIENCE-VISUAL-DIRECTION.md) · [private evidence](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Evidence/INDEX.md) · [signed archive](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Evidence/Delivery/Kebab-1.0-142.xcarchive) · [IPA](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Evidence/Delivery/export/kebab.ipa) · [signing](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Evidence/Delivery/signed-build.json) · [Apple group records](/Users/seanforquer/Documents/Codex/Kebab-First-Experience-Evidence/Delivery/testflight-verification.json).
+
+IPA SHA-256 `a597d52259b4dd24b6025c4fb09d342e1d4bbfaafdb39f4232acdde0261066ed`. Final app tests passed 378 Debug and 377 Release across 37 suites each. The signed source and the later verification harness are distinguished in the report. The observed sign-in, draft, identity, invitation, media retry, retrieval and account paths are simulator evidence. Real installation, push, haptics, spoken VoiceOver, physical permissions and human outcomes remain open. See the report for retained failures and manual checks.
+
+Current reusable invitations require explicit acceptance. The original immediate-access summary below belongs to the v1 rollout. First Experience adds contextual profile help and safe return paths without changing backend grants, privacy or notification delivery.
+
+## Original deployment summary · historical
+
 The production backend is deployed on Supabase Free. Existing Kebab accounts
 receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
