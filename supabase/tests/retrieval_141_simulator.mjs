@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, request as proxy } from "node:http";
-import { call, createEntry, login } from "./multiplayer_live_test.mjs";
-
-const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
+process.env.KEBAB_LOCAL_GATEWAY_PORT ??= "55540";
+const { call, createEntry, login } = await import("./multiplayer_live_test.mjs");
+const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT);
 const origin = "http://127.0.0.1:" + gateway;
 const tag = randomUUID().slice(0, 8);
 const [avery, blake, casey] = await Promise.all(["avery", "blake", "casey"].map(
