@@ -197,6 +197,10 @@ if (finalPolish) {
   }
 }
 let editDelay = false;
+let profileResponse = "normal";
+const firstExperience = process.argv.includes("--first-experience");
+const attempts = { create: 0, deliver: 0 };
+const firstCollections = new Map();
 let activity128Response = "normal";
 let activity128Requests = 0;
 let activity128Aborts = 0;
@@ -270,6 +274,52 @@ const share = buildShareEmailHandler({
 const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, backend).pathname;
+    if (firstExperience) {
+      // The loopback schema lacks the three collection mutation RPCs.
+      // Emulate only the QA user's two synthetic destinations, never a hosted call.
+      const mutation = pathname.match(/^\/rest\/v1\/rpc\/(create_collection|create_subcollection|add_entry_to_collection)$/);
+      if (mutation && req.method === "POST" && req.headers.authorization) {
+        const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
+        if (!/^arrival-fe-[a-f0-9-]+@kebab\.example$/.test(viewer.email)) return res.writeHead(403).end();
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks));
+        const rows = firstCollections.get(viewer.id) ?? [];
+        const filing = mutation[1] === "add_entry_to_collection";
+        const parent = body.p_parent_id?.toLowerCase() ?? null;
+        if (parent && !rows.some(row => row.id === parent && !row.parent_id)) return res.writeHead(403).end();
+        if (filing && !rows.some(row => row.id === body.p_collection_id?.toLowerCase())) return res.writeHead(403).end();
+        if (!filing && !["Coast", "Ferries"].includes(body.p_name)) return res.writeHead(400).end();
+        const id = filing ? body.p_collection_id : randomUUID();
+        const args = ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "55538",
+          "-U", "postgres", "-d", "postgres", "-v", "owner=" + viewer.id, "-v", "id=" + id,
+          "-v", "parent=" + (parent ?? ""), "-v", "entry=" + (body.p_entry_id ?? ""), "-v", "name=" + (body.p_name ?? "")];
+        const dbResult = execFileSync("psql", args, {
+          input: filing ? "insert into public.collection_entries(collection_id,entry_id) select :'id'::uuid,id from public.entries where user_id=:'owner'::uuid and id=:'entry'::uuid returning 1;" :
+            "begin; insert into public.collections(id,name,parent_id,created_by) values (:'id'::uuid,:'name',nullif(:'parent','')::uuid,:'owner'::uuid); insert into public.collection_members(collection_id,user_id) values (:'id'::uuid,:'owner'::uuid); commit;",
+          stdio: ["pipe", "pipe", "pipe"], encoding: "utf8"
+        });
+        if (filing) return res.writeHead(dbResult.trim() === "1" ? 204 : 403).end();
+        const row = { id, name: body.p_name, parent_id: parent, item_count: 0, updated_at: new Date().toISOString() };
+        rows.push(row);
+        firstCollections.set(viewer.id, rows);
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify([row]));
+      }
+      if (pathname.startsWith("/__test/profile/")) {
+        profileResponse = pathname.split("/").at(-1);
+        return res.end("OK");
+      }
+      if (pathname === "/__test/attempts") return res.end(JSON.stringify(attempts));
+      if (pathname === "/rest/v1/rpc/multiplayer_create_invitation_114") attempts.create++;
+      if (pathname === "/functions/v1/multiplayer-share-email") attempts.deliver++;
+      if (pathname === "/rest/v1/profiles") {
+        if (profileResponse === "slow") await new Promise(resolve => setTimeout(resolve, 3500));
+        if (profileResponse === "unavailable" || (profileResponse === "reject" && req.method === "POST")) {
+          return res.writeHead(503, { "Content-Type": "application/json" }).end("{}");
+        }
+      }
+    }
     if (smoothness && pathname.startsWith("/__test/reactions/")) {
       unavailableReactions = pathname.endsWith("/unavailable");
       return res.end("OK");
@@ -372,7 +422,7 @@ const server = createServer(async (req, res) => {
         id: collectionFixtureID, name: "Sheet fixture", parent_id: null,
         item_count: client122 ? 1 : 0, updated_at: new Date().toISOString()
       }] : [];
-      const rows = viewer.id === author.id ? [...sheetFixture, ...navigationCollections] : [];
+      const rows = viewer.id === author.id ? [...sheetFixture, ...navigationCollections] : firstCollections.get(viewer.id) ?? [];
       res.setHeader("Content-Type", "application/json");
       return res.end(JSON.stringify(rows));
     }
