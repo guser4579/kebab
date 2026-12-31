@@ -9,6 +9,34 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 140 rollout
+
+Version **1.0 (140)** signed from `3a391c5506add4d03cdb53dc103bef1f805c5f1c`
+on `codex/smoothness-140`. Apple accepted the upload at **11:38:14 a.m. ET
+on December 31, 2026**. App Store Connect showed processing **Complete**
+and the exact build **Testing** in both `kebab-beta` and `kebab-beta-ext`.
+[Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Delivery/testflight-verification.json).
+
+- Shared reply text and its known reactions now arrive together. Activity
+  Center retains authorized exact previews, expanded groups and the scroll
+  anchor on return. Personal snapshots support offline relaunch.
+- In the paired simulator recordings, post-render displacement fell from
+  **40.2 pt to 0 pt** for the next reply and **17.2 pt to 0 pt** for the
+  lower Activity child. Cold placeholder and warm-return timing are
+  documented separately.
+- **364 Debug** and **363 Release** tests passed. Native evidence covers
+  the iPhone 17 and iPhone SE, dark Accessibility Large, Reduce Motion,
+  media, offline recovery and account isolation. Hosted tests verified
+  scoped Realtime, exact replies, reaction updates and access withdrawal.
+  Hosted migrations and deploys for this release total zero.
+
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Delivery/Kebab-1.0-140.xcarchive)
+· [Apple upload log](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Delivery/upload.log)
+· [Smoothness audit](SMOOTHNESS-AUDIT.md)
+· [Verification and recordings](SMOOTHNESS-VERIFICATION.md).
+
 ## Client 139 rollout
 
 Version **1.0 (139)** signed from `0240bed71ff4ef678ea9c70df14d97309048a7d6`

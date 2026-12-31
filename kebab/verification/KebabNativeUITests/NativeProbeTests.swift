@@ -2148,8 +2148,11 @@ final class NativeProbeTests: XCTestCase {
             let editor = app.textViews["full-screen-text-editor"].firstMatch
             XCTAssertTrue(editor.waitForExistence(timeout: 8))
             tap(editor)
-            editor.typeKey(.rightArrow, modifierFlags: .command)
-            editor.typeText(" " + addition)
+            let original = try XCTUnwrap(editor.value as? String)
+            let next = original + " " + addition
+            editor.typeKey("a", modifierFlags: .command)
+            editor.typeText(next)
+            XCTAssertEqual(editor.value as? String, next)
             tap(app.buttons["full-screen-editor-submit"])
             XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
         }

@@ -74,3 +74,15 @@ minimum effective touch area, and export scope.
 
 Production behavior for these areas follows the current approved implementation.
 Readiness for an app-wide audit does not settle these decisions.
+
+## Hydration and motion acceptance
+
+Trace the first usable frame, the snapshot that provided it, and every later
+change in row geometry before proposing a fix. Use the current signed app as
+the visual baseline. Exercise warm, cacheless, offline and revoked paths under
+small-screen, larger-text and Reduce Motion layouts. Save native recordings and
+numeric displacement next to the functional results. Report visible frame time
+and accessibility readiness separately. Use synthetic fixtures and log stage,
+duration and count without private content or identifiers. Recheck account
+boundaries and active scroll anchors before signing a release.
+[Smoothness audit](SMOOTHNESS-AUDIT.md)

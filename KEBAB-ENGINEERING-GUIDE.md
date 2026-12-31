@@ -105,3 +105,30 @@ TextKit resolves the same content-size trait for styled and plain text.
 Bound icon growth within the appropriate grid and keep at least 44 × 44
 points for controls. Use flexible sheet rows within the existing material
 and dismissal behavior. [Build 136 audit](ACTIVITY-ACCESSIBILITY-136-VERIFICATION.md)
+
+## Layout stability during hydration
+
+Use an authorized coherent snapshot for the first usable frame. Keep its
+byline, content, known reaction chips, media footprint and action rail
+together while revalidating. A cold destination can show structured
+placeholders with the same row or section roles. Keep interactive controls
+and the current anchor usable during warm revalidation. Use stable target
+IDs and deterministic ordering. Apply genuine additions or removals as a
+diff with the established Reduce Motion treatment.
+
+### Read model boundaries
+
+`FeedStore` owns feed-scope rows and ordering. `FeedViewModel` retains recent
+complete thread snapshots and coalesces authoritative thread reads.
+`EntryReactionStore` owns confirmed counts, optimistic intents and the unknown
+reaction footprint. `ActivityCenterStore` owns group state, scroll anchor and
+authorized exact previews. A foreground hydration deadline bounds the initial
+read. Keep the previous authorized snapshot usable on transport failure, and
+clear affected entries and receipts when a newer authorization check withdraws
+access. Scope all reads and writes to the active account and LocalStore
+generation. Use durable caches only for authorized personal content and
+persist the redacted Activity projection across launches.
+
+Evidence pairs native screenshots and recordings with content-free event
+timestamps and row geometry. XCTest query readiness is a separate metric.
+[Build 140 audit](SMOOTHNESS-AUDIT.md)

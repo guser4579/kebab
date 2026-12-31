@@ -279,3 +279,20 @@ These notes record the initial rollout gates. Later Build entries and the
   alerts recoverable in Activity Center.
 - Keep actual rendered-frame timings separate from accessibility and
   XCTest launch boundaries. [Build 139 verification](DIRECT-ALERTS-139-VERIFICATION.md).
+
+## Build 140 coherent snapshots
+
+- Render an available authorized snapshot immediately and reconcile it by
+  stable content ID. Load each first page of replies with its confirmed reaction
+  counts, and apply newly fetched Activity rows and exact previews together.
+- Keep a bounded personal snapshot for confirmed reaction counts and complete
+  personal threads. Keep shared thread bodies and exact Activity previews in
+  authorized session memory. A cold launch reacquires shared access before
+  showing exact private content.
+- Reuse Activity group disclosure and scroll position in the same account.
+  Preserve the existing target, unread state and notification copy. Realtime
+  still updates the open screen through the existing authorizations.
+- Use a structured placeholder for a first read and reserve media geometry.
+  Treat a failed read, a confirmed empty response and an access withdrawal as
+  distinct states. Base motion acceptance on actual simulator recordings.
+  [Build 140 audit](SMOOTHNESS-AUDIT.md)
