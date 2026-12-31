@@ -4,7 +4,7 @@ import UIKit
 final class NativeProbeTests: XCTestCase {
     private var app: XCUIApplication!
 
-    private func launch(as name: String, gateway: Int = 55540, fixture: String = "visual", appearance: String = "dark") throws {
+    private func launch(as name: String, gateway: Int = 55540, fixture: String = "visual", appearance: String = "dark", newAddress: String? = nil) throws {
         continueAfterFailure = false
         app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
         app.launchArguments = ["-multiplayer_v1", "YES", "-kebab.appearance", appearance]
@@ -14,7 +14,8 @@ final class NativeProbeTests: XCTestCase {
         app.launch()
         let next = app.buttons["Continue with email"]
         if next.waitForExistence(timeout: 6) {
-            let email = try XCTUnwrap(mail().flatMap { $0["To"] as? [[String: String]] ?? [] }
+            if newAddress != nil { capture("fe-welcome") }
+            let email = try newAddress ?? XCTUnwrap(mail().flatMap { $0["To"] as? [[String: String]] ?? [] }
                 .compactMap { $0["Address"] }.first { $0.hasPrefix("\(name)-\(fixture)-") })
             next.tap()
             let field = app.textFields.firstMatch
@@ -44,6 +45,44 @@ final class NativeProbeTests: XCTestCase {
             code.typeText(String(body[range]))
         }
         XCTAssertTrue(app.buttons["notifications-bell"].waitForExistence(timeout: 15))
+    }
+
+    func testFirstExperienceCapture() throws {
+        let address = "arrival-fe-\(UUID().uuidString.lowercased())@kebab.example"
+        try launch(as: "arrival", appearance: "light", newAddress: address)
+        let editor = app.textViews["composer-editor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'normally text'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        capture("fe-new-all")
+        tap(editor)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        capture("fe-focused")
+        editor.typeText("Blue door by the ferry?")
+        capture("fe-draft")
+        tap(app.buttons["Send entry"])
+        let row = app.staticTexts["Blue door by the ferry?"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        capture("fe-first-row")
+        app.terminate()
+        try launch(as: "arrival", appearance: "light")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let share = app.buttons["Share entry"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10))
+        tap(share)
+        XCTAssertTrue(app.buttons["Share by email"].waitForExistence(timeout: 5))
+        capture("fe-share")
+        tap(app.buttons["Share by email"])
+        if app.buttons["Continue without a name"].waitForExistence(timeout: 2) {
+            capture("fe-identity")
+            tap(app.buttons["Continue without a name"])
+        }
+        let recipient = app.textFields.firstMatch
+        XCTAssertTrue(recipient.waitForExistence(timeout: 5))
+        tap(recipient)
+        recipient.typeText("fixture@kebab.example")
+        capture("fe-email")
+        XCTAssertTrue(app.buttons["Share"].exists)
     }
 
     private func openInvitationFixture(_ fixture: String) {
