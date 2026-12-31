@@ -207,9 +207,11 @@ struct ActivityTargetExposure: ViewModifier {
                 .onDisappear { hasExposure = false }
                 .task(id: receipts) {
                     guard !receipts.isEmpty else { return }
+                    let started = LatencyDiagnostics.clock.now
                     if activity?.unreadReplyIDs(for: target).isEmpty == false { onExposure() }
                     do { try await Task.sleep(for: ReplyActivityVisibility.acknowledgementDelay) } catch { return }
                     guard !Task.isCancelled, hasExposure else { return }
+                    LatencyDiagnostics.mark(.exactExposure, since: started, count: receipts.count)
                     await acknowledge?(target)
                 }
         } else {

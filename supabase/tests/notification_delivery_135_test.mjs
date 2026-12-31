@@ -5,6 +5,7 @@ import { buildDispatcher } from "../functions/notification-dispatch/handler.mjs"
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const port = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
+const verifyPresentation = process.argv.includes("--presentation-138");
 const fixture = randomUUID();
 const rpc = (user, name, body = {}, status) =>
   call(`/rest/v1/rpc/${name}`, { jwt: user?.jwt, method: "POST", body, status });
@@ -92,11 +93,21 @@ assert.equal(before.entry_id, nested);
 assert.deepEqual(await rpc(outsider, "notification_resolve_receipt_135", { p_receipt: before.id }), []);
 const reactionRow = (await inbox(member)).find(row => row.kind === "reaction_added" && row.entry_id === first);
 assert(reactionRow?.is_reply);
+if (verifyPresentation) {
+  const presentation = (actor, id) => rpc(actor, "notification_presentation_138", { p_receipt: id });
+  const context = await presentation(member, before.id);
+  assert.equal(context.receipt.entry_id, nested);
+  assert.deepEqual(context.entries.map(item => item.id), [nested, first]);
+  assert.equal(await presentation(outsider, before.id), null);
+  assert.equal((await presentation(member, reactionRow.id)).entries[0].id, first);
+  assert.equal((await presentation(member, memberJoin.id)).entries[0].id, root);
+}
 await rpc(owner, "multiplayer_revoke_member", { p_context_id: share.context_id, p_user_id: member.id,
   p_mutation_id: randomUUID() });
 assert.deepEqual(await rpc(member, "notification_resolve_receipt_135", { p_receipt: before.id }), []);
 assert.deepEqual(await rpc(member, "notification_resolve_receipt_135", { p_receipt: reactionRow.id }), []);
 assert.deepEqual(await joins(member), []);
+if (verifyPresentation) assert.equal(await rpc(member, "notification_presentation_138", { p_receipt: before.id }), null);
 
 sql(`
 update kebab_private.notification_groups_135 set closes_at = now() - interval '1 second'
@@ -127,6 +138,7 @@ await rpc(owner, "multiplayer_set_activity_state_127", {
   p_notification_ids: [latest.id], p_action: "read", p_mutation_id: randomUUID()
 });
 assert((await rpc(owner, "notification_resolve_receipt_135", { p_receipt: latest.id }))[0].read_at);
+if (verifyPresentation) assert.equal(await rpc(owner, "notification_presentation_138", { p_receipt: latest.id }), null);
 assert.equal((await rpc(owner, "notification_resolve_receipt_135", { p_receipt: comments[1].id }))[0].read_at, null);
 assert((await inbox(owner)).some(row => row.entry_id === comments[1].entry_id));
 assert(!(await inbox(outsider)).some(row => row.entry_id === personal));
@@ -134,11 +146,13 @@ console.log("Authorized claim, exact tap, revocation-before-dispatch, batching, 
 
 const secret = randomUUID();
 const wakeups = [];
+const diagnostics = [];
 const emitter = buildDispatcher({
   secret,
   config: () => ({ endpoint: "https://api.sandbox.push.apple.com", topic: "com.sean.kebab", bearer: "fixture" }),
   claim: () => deliveries,
   invalidate: () => assert.fail("no token should be invalidated"),
+  trace: event => diagnostics.push(event),
   send: async request => {
     wakeups.push(await request.json());
     assert.equal(request.headers.get("apns-push-type"), "background");
@@ -154,6 +168,31 @@ assert.equal((await invoke("wrong")).status, 401);
 assert.equal((await (await invoke(secret)).json()).accepted, deliveries.length);
 assert.equal(wakeups.length, deliveries.length);
 for (const wake of wakeups) assert.deepEqual(Object.keys(wake).sort(), ["aps", "kebab.activity.group"]);
+assert.equal(diagnostics.filter(row => row.stage === "apns_request").length, deliveries.length);
+assert.equal(diagnostics.filter(row => row.stage === "apns_response" && row.status === 200).length, deliveries.length);
+for (const row of diagnostics) {
+  assert.match(row.requestID, /^[a-f0-9-]{36}$/);
+  assert(!("token" in row) && !("group_id" in row) && !("preview" in row));
+  if (row.stage === "apns_response") assert(diagnostics.some(item =>
+    item.stage === "apns_request" && item.requestID === row.requestID));
+}
+if (verifyPresentation) {
+  const sample = deliveries[0];
+  const unregisteredAt = Date.parse(sample.expires_at) - 310_000;
+  let cutoff;
+  const unattributed = buildDispatcher({
+    secret,
+    config: () => ({ endpoint: "https://api.sandbox.push.apple.com", topic: "com.sean.kebab", bearer: "fixture" }),
+    claim: () => [sample],
+    invalidate: (_, before) => { cutoff = before; },
+    send: () => Response.json({ reason: "Unregistered", timestamp: unregisteredAt }, { status: 410 })
+  });
+  await unattributed(new Request("http://localhost/fixture", {
+    method: "POST", headers: { authorization: `Bearer ${secret}` }
+  }));
+  assert.equal(cutoff, new Date(unregisteredAt).toISOString());
+  console.log("Authorized notification context, revoked and read suppression, and provider invalidation cutoff passed.");
+}
 for (const user of [owner, member, joiner]) {
   await rpc(user, "notification_unregister_device_135", { p_device: devices.get(user.id).id });
 }

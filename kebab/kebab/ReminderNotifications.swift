@@ -354,10 +354,12 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
     ) async {
         let userInfo = response.notification.request.content.userInfo
         if let raw = userInfo[ActivityPushDelivery.receiptKey] as? String, let receipt = UUID(uuidString: raw) {
+            LatencyDiagnostics.mark(.notificationTap)
             await ActivityPushDelivery.shared.receiveTap(receipt)
             return
         }
         guard let entryId = entryId(from: response.notification) else { return }
+        LatencyDiagnostics.mark(.notificationTap)
         let occurrence = UserNotificationScheduler.occurrence(from: response.notification.request.content.userInfo)
         await MainActor.run {
             ReminderNotificationBridge.shared.receiveTap(entryId: entryId, occurrence: occurrence)
@@ -369,6 +371,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         guard let entryId = entryId(from: notification) else { return [] }
+        LatencyDiagnostics.mark(.reminderForeground)
         let occurrence = UserNotificationScheduler.occurrence(from: notification.request.content.userInfo)
         let handledInApp = await MainActor.run {
             ReminderNotificationBridge.shared.receiveForegroundDelivery(entryId: entryId, occurrence: occurrence)

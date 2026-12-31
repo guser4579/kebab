@@ -20,6 +20,7 @@ struct kebabApp: App {
     @AppStorage("kebab.appearance") private var appearance = "dark"
 
     init() {
+        LatencyDiagnostics.mark(.launch, since: LatencyDiagnostics.launchStart)
         // Installed before the first frame so a reminder tap that cold-
         // launched the app is captured and replayed once the reminder store
         // attaches — the deep link is never dropped.

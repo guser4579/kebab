@@ -1336,7 +1336,7 @@ struct MainAppView: View {
                     await refreshActivityBell()
                     if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
                     await replayInvitationAccessChanges()
-                    await scopeCoordinator.store(for: .all).revalidateNewest()
+                    await scopeCoordinator.store(for: .all).revalidateNewest(followingChange: false)
                 }
             }
             // Fully backing out of Search ends the session; the next open
@@ -1406,7 +1406,6 @@ struct MainAppView: View {
                   let userID = authViewModel.currentUserId else { return }
             await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID, onConnectionChange: {
                 reactionStore.updateConnection($0)
-                if $0 { Task { await refreshActivityBell() } }
             }) { signal in
                 guard authViewModel.currentUserId == userID else { return }
                 if case let .reaction(id) = signal {
@@ -1438,8 +1437,9 @@ struct MainAppView: View {
                 if case .replyReceipt = signal {
                     multiplayerActivityRefreshRevision &+= 1
                     Task {
-                        await activityStore.refreshReplyReceipts()
-                        await refreshActivityBell()
+                        async let receipts: Void = activityStore.refreshReplyReceipts()
+                        async let bell: Void = refreshActivityBell()
+                        _ = await (receipts, bell)
                     }
                     return
                 }
@@ -1448,11 +1448,12 @@ struct MainAppView: View {
                 searchCorpusStore.markStale()
                 multiplayerActivityRefreshRevision &+= 1
                 Task {
+                    async let bell: Void = refreshActivityBell()
+                    async let receipts: Void = activityStore.refreshReplyReceipts()
                     if let subjectID {
                         await feedViewModel.refreshSharedEntry(subjectID, inPlace: true, fromRealtime: true)
                     }
-                    await refreshActivityBell()
-                    await activityStore.refreshReplyReceipts()
+                    _ = await (bell, receipts)
                     if isSearchActive { await searchCorpusStore.refreshIfNeeded() }
                 }
                 scopeCoordinator.revalidateAllWarm()

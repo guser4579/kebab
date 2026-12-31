@@ -324,6 +324,7 @@ final class ActivityCenterStore: ObservableObject {
     }
 
     private func load(request: UUID, viewer: UUID, cursor: UUID?) async {
+        let started = LatencyDiagnostics.clock.now
         do {
             // If a receipt action completes during the fetch, read again so
             // no older page can undo its durable read/dismiss/snooze state.
@@ -363,6 +364,7 @@ final class ActivityCenterStore: ObservableObject {
                 state = serverRows.isEmpty ? .confirmedEmpty : .loaded
                 persist(pending: pending)
                 Self.log.debug("Applied activity state, count=\(self.serverRows.count), more=\(canContinue)")
+                LatencyDiagnostics.mark(.activityApplied, since: started, count: fetched.count)
                 return
             }
             try Task.checkCancellation()
@@ -452,8 +454,12 @@ final class ActivityCenterStore: ObservableObject {
         }
         while let change = pending.first, !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == viewer {
             do {
+                let started = LatencyDiagnostics.clock.now
                 try await repository.changeActivity(change)
                 guard repository.supabase.auth.currentSession?.user.id == viewer else { return }
+                if change.action == .read {
+                    LatencyDiagnostics.mark(.readCommitted, since: started, count: change.notificationIDs.count)
+                }
                 mutationRevision += 1
                 let ids = Set(change.notificationIDs)
                 serverRows = serverRows.map { ids.contains($0.id) ? change.applying(to: $0) : $0 }

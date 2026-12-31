@@ -30,9 +30,17 @@ struct MultiplayerRealtimeInvalidator {
 
         let status = channel.statusChange
         let monitor = Task {
+            var wasSubscribed = false
             for await value in status {
                 guard !Task.isCancelled, supabase.auth.currentSession?.user.id == userID else { break }
-                onConnectionChange(value == .subscribed)
+                let subscribed = value == .subscribed
+                if subscribed && !wasSubscribed {
+                    // The channel can resubscribe without restarting this
+                    // task. Catch up after every gap, including the first.
+                    onInvalidation(.general(nil))
+                }
+                wasSubscribed = subscribed
+                onConnectionChange(subscribed)
             }
         }
         defer {
@@ -47,11 +55,10 @@ struct MultiplayerRealtimeInvalidator {
                 return
             }
 
-            // Close the subscribe/reconnect race with a canonical refresh.
-            onInvalidation(.general(nil))
             for await event in inserts {
                 guard !Task.isCancelled,
                       supabase.auth.currentSession?.user.id == userID else { break }
+                LatencyDiagnostics.realtime(commit: event.commitTimestamp)
                 let kind = event.record["kind"]?.stringValue
                 let target = event.record["subject_id"]?.stringValue.flatMap(UUID.init(uuidString:))
                 if kind == "membership_changed", let target {

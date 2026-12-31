@@ -42,6 +42,7 @@ Deno.serve(buildDispatcher({
   secret: Deno.env.get("KEBAB_APNS_DISPATCH_SECRET"),
   config: configuration,
   claim: () => rpc("notification_dispatch_135"),
+  trace: (event: object) => console.log(JSON.stringify(event)),
   invalidate: (token: string, before: string) => rpc("notification_invalidate_token_135", {
     p_token: token, p_before: before,
   }),

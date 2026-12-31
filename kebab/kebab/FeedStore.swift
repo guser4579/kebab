@@ -58,6 +58,7 @@ final class FeedStore: ObservableObject {
     /// Written by the scroll container; read by send/arrival logic.
     @Published var isAtLiveEdge: Bool = true
     @Published private(set) var hasLoadedOnce: Bool = false
+    private(set) var hasAuthoritativePage = false
     @Published private(set) var isLoadingOlder: Bool = false
 
     private(set) var hasMoreHistory: Bool = true
@@ -133,6 +134,9 @@ final class FeedStore: ObservableObject {
     var initialPageSize: Int { scope == .all ? 75 : 50 }
     static let olderPageSize = 50
     private let owner: UUID?
+    private let cacheGeneration = LocalStore.writeGeneration
+    private var cachedPersonal: [Entry]?
+    private var cachedOrder: [UUID: String]?
     private var cacheKey: String { scope.cacheKey + "." + (owner?.uuidString ?? "signed-out") }
     private var belongsToSession: Bool { owner != nil && owner == supabase.auth.currentSession?.user.id }
     @Published private(set) var olderLoadFailed = false
@@ -154,13 +158,16 @@ final class FeedStore: ObservableObject {
         self.owner = supabase.auth.currentSession?.user.id
         // SWR: open instantly on the cached newest page.
         guard let owner else { return }
-        let legacy = LocalStore.load([Entry].self, from: scope.cacheKey)
-        if let cached = LocalStore.load([Entry].self, from: cacheKey) ?? legacy,
+        let started = LatencyDiagnostics.clock.now
+        let current = LocalStore.load([Entry].self, from: cacheKey)
+        if let cached = current ?? LocalStore.load([Entry].self, from: scope.cacheKey),
            !cached.isEmpty || scope != .all || !multiplayerEnabled,
            cached.allSatisfy({ $0.user_id == owner && $0.share_context_id == nil }) {
             entries = cached
+            cachedPersonal = current
             if usesActivityOrder {
                 let cursors = LocalStore.load([UUID: String].self, from: cacheKey + ".activity-order") ?? [:]
+                cachedOrder = cursors
                 activityOrder = Dictionary(uniqueKeysWithValues: cached.compactMap { row in
                     cursors[row.id].map { (row.id, ActivityOrder(raw: $0, fallback: row.created_at)) }
                 })
@@ -170,6 +177,7 @@ final class FeedStore: ObservableObject {
             hasLoadedOnce = true
             // Cache holds only the newest page — cursors come from the network.
             hasMoreHistory = true
+            if scope == .all { LatencyDiagnostics.mark(.cachedFeed, since: started, count: cached.count) }
         }
     }
 
@@ -215,13 +223,17 @@ final class FeedStore: ObservableObject {
     /// loading UI. New ids flow in at the live edge or into the arrival
     /// buffer; known ids are patched in place; resurfaced ids become
     /// move-to-live-edge events.
-    func revalidateNewest() async {
+    func revalidateNewest(followingChange: Bool = true) async {
         guard !isRevalidating else {
-            if usesActivityOrder { refreshAgain = true }
+            if usesActivityOrder && followingChange { refreshAgain = true }
             return
         }
         isRevalidating = true
-        initialLoadFailed = false
+        if initialLoadFailed { initialLoadFailed = false }
+        let started = LatencyDiagnostics.clock.now
+        // A first uncached All frame needs a viewport-sized server window.
+        // Keep the same sort order and real keyset for the remaining history.
+        let limit = usesActivityOrder && !hasLoadedOnce ? 24 : initialPageSize
         let revision = localRevision
         let known = loadedIds.union(pendingArrivals.map(\.id))
         let acknowledged = Set(confirmedReplies.keys)
@@ -234,8 +246,9 @@ final class FeedStore: ObservableObject {
         }
 
         do {
-            let rows = try await fetchPage(limit: initialPageSize, before: nil)
-            hasLoadedOnce = true
+            let rows = try await fetchPage(limit: limit, before: nil)
+            if scope == .all { LatencyDiagnostics.mark(.feedResponse, since: started, count: rows.count) }
+            hasAuthoritativePage = true
             if usesActivityOrder {
                 let firstPage = oldestCursor == nil
                 let returned = Set(rows.map(\.entry.id))
@@ -245,7 +258,7 @@ final class FeedStore: ObservableObject {
                 mergeActivityPage(rows, isHistory: false)
                 if firstPage {
                     oldestCursor = rows.last.map { ($0.feedOrderAtRaw, $0.entry.id) }
-                    hasMoreHistory = rows.count == initialPageSize
+                    hasMoreHistory = rows.count == limit
                 }
             } else if entries.isEmpty && isAtLiveEdge {
                 entries = rows.map(\.entry)
@@ -256,14 +269,16 @@ final class FeedStore: ObservableObject {
             } else if !rows.isEmpty {
                 mergeNewestPage(rows)
             }
+            if !hasLoadedOnce { hasLoadedOnce = true }
             let missing = known.subtracting(rows.map { $0.entry.id })
             if !missing.isEmpty {
                 await reconcileMissing(missing, revision: revision)
             }
             if entries.isEmpty && pendingArrivals.isEmpty { hasMoreHistory = false }
             saveCache()
+            if scope == .all { LatencyDiagnostics.mark(.feedReconciled, since: started, count: rows.count) }
         } catch {
-            if !hasLoadedOnce && belongsToSession { initialLoadFailed = true }
+            if !Task.isCancelled, !hasLoadedOnce && belongsToSession { initialLoadFailed = true }
         }
     }
 
@@ -445,7 +460,8 @@ final class FeedStore: ObservableObject {
                     && !racingFront.contains(where: { $0.id == entry.id })
                     && !demoted.contains(where: { $0.id == entry.id })
             }
-            entries = racingFront + window + demoted + olderTail
+            let ordered = racingFront + window + demoted + olderTail
+            if entries != ordered { entries = ordered }
             loadedIds.formUnion(windowIds)
         } else {
             let buffered = arrivalIDs
@@ -555,7 +571,7 @@ final class FeedStore: ObservableObject {
         if entries != ordered { entries = ordered }
         loadedIds = Set(ordered.map(\.id))
         if !pendingArrivals.isEmpty { pendingArrivals.removeAll() }
-        newArrivalIDs.removeAll()
+        if !newArrivalIDs.isEmpty { newArrivalIDs.removeAll() }
         saveCache()
     }
 
@@ -807,12 +823,16 @@ final class FeedStore: ObservableObject {
         // The server must authorize shared content again after a cold start.
         let personal = Array(entries.lazy.filter { $0.share_context_id == nil && $0.user_id == owner }
             .prefix(initialPageSize))
-        LocalStore.save(personal, as: cacheKey)
+        if cachedPersonal != personal, LocalStore.save(personal, as: cacheKey, generation: cacheGeneration) {
+            cachedPersonal = personal
+        }
         if usesActivityOrder {
             let keys = Dictionary(uniqueKeysWithValues: personal.compactMap { row in
                 activityOrder[row.id].map { (row.id, $0.raw) }
             })
-            LocalStore.save(keys, as: cacheKey + ".activity-order")
+            if cachedOrder != keys, LocalStore.save(keys, as: cacheKey + ".activity-order", generation: cacheGeneration) {
+                cachedOrder = keys
+            }
         }
     }
 }

@@ -88,6 +88,7 @@ struct ScopeFeedView: View {
     /// every row closure) on every scroll frame, purely to decide whether one
     /// overlay button is visible.
     @State private var isBeyondOneScreen = false
+    @State private var recordedFirstFeed = false
 
     /// Newest-first: outbox pending entries (except ones held while away)
     /// render at the live edge ahead of the server rows.
@@ -208,6 +209,12 @@ struct ScopeFeedView: View {
         .onChange(of: store.hasLoadedOnce, initial: true) { _, loaded in
             EditorPrewarm.trackKeyboard()
             if loaded { EditorPrewarm.schedule() }
+        }
+        .task(id: entries.isEmpty) {
+            guard !entries.isEmpty, !recordedFirstFeed, store.scope == .all else { return }
+            recordedFirstFeed = true
+            LatencyDiagnostics.mark(store.hasAuthoritativePage ? .firstAuthorizedFeed : .firstCachedFeed,
+                                    since: LatencyDiagnostics.launchStart, count: entries.count)
         }
     }
 

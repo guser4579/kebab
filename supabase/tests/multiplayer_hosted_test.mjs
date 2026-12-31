@@ -236,6 +236,7 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
     sockets.add(socket);
     const topic = "realtime:hosted-multiplayer-verification-" + randomUUID();
     let signalCount = 0;
+    let firstCommitLag;
     const ready = new Promise((resolve, reject) => {
       let joined = false;
       let changesReady = false;
@@ -282,11 +283,15 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
           const record = payload.data?.record ?? payload.record;
           if ((!subjectID || (record?.subject_id === subjectID && record.kind === "content_changed")) &&
               (!checklistOnly || record?.checklist_only === true) &&
-              (!reactionOnly || record?.reaction_only === true) && (!marker || record?.[marker] === true)) signalCount++;
+              (!reactionOnly || record?.reaction_only === true) && (!marker || record?.[marker] === true)) {
+            signalCount++;
+            const commit = Date.parse(payload.data?.commit_timestamp ?? payload.commit_timestamp);
+            if (signalCount === 1 && Number.isFinite(commit)) firstCommitLag = Date.now() - commit;
+          }
         }
       });
     });
-    return { socket, ready, signalCount: () => signalCount };
+    return { socket, ready, signalCount: () => signalCount, firstCommitLag: () => firstCommitLag };
   }
   const own = subscribe(recipient);
   const other = subscribe(outsider, outsiderOwnSignals ? outsider : recipient);
@@ -295,6 +300,9 @@ async function observeShare({ recipient, outsider, subjectID, checklistOnly = fa
     stage = "recipient receives a Realtime signal and outsider receives none";
     for (let attempt = 0; attempt < 35 && own.signalCount() === 0; attempt++) await wait(350);
     console.log(`Realtime inserts observed by recipient and outsider: ${own.signalCount()}/${other.signalCount()}.`);
+    if (own.firstCommitLag() !== undefined) {
+      console.log(`Realtime first commit-to-observer sample: ${own.firstCommitLag()} ms (host wall clock).`);
+    }
     assert(own.signalCount() > 0, "recipient did not receive the signal");
     await wait(600);
     assert.equal(other.signalCount(), 0);
@@ -547,9 +555,11 @@ async function runComposer107() {
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--app-icon-badge-137")) {
+  if (process.argv.includes("--app-icon-badge-137") || process.argv.includes("--notification-latency-138")) {
     await runAppIconBadge137({
-      request, signIn, observeSignal: checkRealtime ? observeShare : undefined, onStage: label => { stage = label; }
+      request, signIn, observeSignal: checkRealtime ? observeShare : undefined,
+      verifyPresentation: process.argv.includes("--notification-latency-138"),
+      onStage: label => { stage = label; }
     });
   } else if (process.argv.includes("--share-link-activity-136")) {
     await runShareLinkActivity136({

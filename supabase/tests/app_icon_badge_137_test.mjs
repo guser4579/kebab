@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 import { buildDispatcher } from "../functions/notification-dispatch/handler.mjs";
 
-export async function runAppIconBadge137({ request, signIn, observeSignal, simulateDevices, onStage = () => {} }) {
+export async function runAppIconBadge137({
+  request, signIn, observeSignal, simulateDevices, verifyPresentation = false, onStage = () => {}
+}) {
   const salt = randomUUID();
   const [owner, first, second, outsider] = await Promise.all(
     ["owner", "member", "third", "outsider"].map(role => signIn(`${role}-badge-137-${salt}@kebab.example`))
@@ -76,8 +78,19 @@ export async function runAppIconBadge137({ request, signIn, observeSignal, simul
   const state = (actor, id, action, extra = {}) => rpc(actor, "multiplayer_set_activity_state_127", {
     p_notification_ids: [id], p_action: action, p_mutation_id: randomUUID(), ...extra
   });
+  if (verifyPresentation) {
+    const load = (actor, id) => rpc(actor, "notification_presentation_138", { p_receipt: id });
+    const exact = page.find(row => row.entry_id === nested);
+    const join = page.find(row => row.kind === "member_joined");
+    assert.deepEqual((await load(owner, exact.id)).entries.map(entry => entry.id), [nested, comment]);
+    assert.deepEqual((await load(owner, join.id)).entries.map(entry => entry.id), [root]);
+    assert.equal((await load(owner, reaction.id)).receipt.emoji, "👍");
+    assert.equal(await load(outsider, exact.id), null);
+    assert.equal(await load(first, exact.id), null);
+  }
   const verifyDevices = await simulateDevices?.(rpc, owner);
   await state(owner, read.id, "read");
+  if (verifyPresentation) assert.equal(await rpc(owner, "notification_presentation_138", { p_receipt: read.id }), null);
   await counts([4, 2, 1, 0]);
   await verifyDevices?.();
   await state(owner, reaction.id, "snooze", { p_snoozed_until: new Date(Date.now() + 60_000).toISOString() });

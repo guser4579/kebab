@@ -79,7 +79,14 @@ final class AuthViewModel: ObservableObject {
 
     init(supabase: SupabaseClient) {
         self.supabase = supabase
-        Task { await checkSession() }
+        if let cached = supabase.auth.currentSession, !cached.isExpired {
+            // The SDK's session getter accepts this same unexpired local
+            // session without a request. Skip a separate launch frame.
+            applySession(cached)
+            hasResolvedInitialSession = true
+        } else {
+            Task { await checkSession() }
+        }
         authEventsTask = Task { [weak self] in
             for await (event, _) in supabase.auth.authStateChanges {
                 // `.initialSession` is checkSession's job (it carries the
@@ -95,15 +102,20 @@ final class AuthViewModel: ObservableObject {
         authEventsTask?.cancel()
     }
 
+    private func applySession(_ session: Session) {
+        currentUserId = session.user.id
+        currentUserEmail = session.user.email
+        isAuthenticated = true
+        LatencyDiagnostics.mark(.authReady, since: LatencyDiagnostics.launchStart)
+    }
+
     func checkSession() async {
         let initialOwner = currentUserId
         defer { hasResolvedInitialSession = true }
         do {
             let session = try await supabase.auth.session
             guard supabase.auth.currentSession?.user.id == session.user.id else { return }
-            currentUserId = session.user.id
-            currentUserEmail = session.user.email
-            isAuthenticated = true
+            applySession(session)
         } catch let error where error.isTransportFailure {
             guard currentUserId == initialOwner else { return }
             // Offline durability: a transport failure (no signal, token refresh
@@ -111,9 +123,8 @@ final class AuthViewModel: ObservableObject {
             // stored session exists — the cached feed should appear and tokens
             // refresh whenever connectivity returns.
             if let localSession = supabase.auth.currentSession {
-                currentUserId = localSession.user.id
-                currentUserEmail = localSession.user.email
-                isAuthenticated = true
+                applySession(localSession)
+                LatencyDiagnostics.mark(.authOffline, since: LatencyDiagnostics.launchStart)
             } else {
                 handleSessionEnded()
             }

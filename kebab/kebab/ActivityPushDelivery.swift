@@ -43,11 +43,14 @@ final class ActivityPushDelivery: ObservableObject {
 
     func refreshBadge() async throws -> Int? {
         guard let supabase, let viewer = supabase.auth.currentSession?.user.id else { return nil }
-        return try await badge.reconcile(viewer: viewer) {
+        let started = LatencyDiagnostics.clock.now
+        let refreshed = try await badge.reconcile(viewer: viewer) {
             let count: Int = try await supabase.rpc("multiplayer_activity_unread_count_137").execute().value
             guard supabase.auth.currentSession?.user.id == viewer else { throw CancellationError() }
             return count
         }
+        if refreshed != nil { LatencyDiagnostics.mark(.badgeReconciled, since: started) }
+        return refreshed
     }
 
     func receiveBadgeWake(_ binding: UUID) async -> Bool {
@@ -132,6 +135,7 @@ final class ActivityPushDelivery: ObservableObject {
         guard Self.enabled, inBackground, let supabase, let viewer = supabase.auth.currentSession?.user.id,
               await UserNotificationScheduler().authorizationStatus().canDeliver,
               supabase.auth.currentSession?.user.id == viewer else { return false }
+        let started = LatencyDiagnostics.clock.now
         do {
             let rows: [MultiplayerActivity] = try await supabase.rpc(
                 "notification_claim_group_135", params: ["p_group": group.uuidString, "p_device": deviceID.uuidString]
@@ -139,31 +143,51 @@ final class ActivityPushDelivery: ObservableObject {
             guard let row = rows.first, let target = ActivityReplyPreview.Target(row),
                   let root = row.root_id, supabase.auth.currentSession?.user.id == viewer else { return false }
 
-            let entries = EntryRepository(supabase: supabase, multiplayerEnabled: true)
-            let subjects = try await entries.fetchEntries(ids: [target.entryID])
-            guard let subject = subjects.first else { return false }
-            let parents = try await entries.fetchEntries(ids: [subject.parent_id].compactMap { $0 })
-            let presentation = ActivityReplyPreview.presentations(for: [target], from: subjects + parents)[row.id]
-            guard let ownership = presentation?.ownership,
-                  let current = try await resolve(row.id), current.read_at == nil,
-                  current.dismissed_at == nil, (current.snoozed_until ?? .distantPast) <= .now,
+            guard let snapshot = try await presentationContext(for: target, using: supabase),
+                  let presentation = ActivityReplyPreview.presentations(for: [target], from: snapshot.entries)[row.id],
+                  let ownership = presentation.ownership,
                   supabase.auth.currentSession?.user.id == viewer else { return false }
+            let current = snapshot.receipt
 
             let actors = Set(rows.dropFirst().compactMap(\.actor?.person_id))
                 .subtracting([row.actor?.person_id].compactMap { $0 }).count
             let action = NotificationCopy.action(for: rows, latest: current, viewer: viewer, ownership: ownership)
             let content = UNMutableNotificationContent()
             content.title = NotificationCopy.headline(actor: current.actor?.name, otherActors: actors, action: action)
-            content.body = NotificationCopy.systemLine(presentation?.preview ?? "Open Kebab to view the update.")
+            content.body = NotificationCopy.systemLine(presentation.preview ?? "Open Kebab to view the update.")
             content.threadIdentifier = Self.identifierPrefix + root.uuidString.lowercased()
             content.sound = .default
             content.userInfo = [Self.receiptKey: row.id.uuidString]
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(
                 identifier: Self.identifierPrefix + group.uuidString.lowercased(), content: content, trigger: nil
             ))
+            LatencyDiagnostics.mark(.localAlertScheduled, since: started)
             return true
         } catch {
             return false
+        }
+    }
+
+    private struct PresentationContext: Decodable {
+        let receipt: MultiplayerActivity
+        let entries: [Entry]
+    }
+
+    private func presentationContext(for target: ActivityReplyPreview.Target, using supabase: SupabaseClient)
+        async throws -> PresentationContext? {
+        do {
+            return try await supabase.rpc("notification_presentation_138", params: [
+                "p_receipt": target.notificationID.uuidString
+            ]).execute().value
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            let repository = EntryRepository(supabase: supabase, multiplayerEnabled: true)
+            let entries = try await repository.fetchEntries(ids: [target.entryID])
+            guard let entry = entries.first else { return nil }
+            let parent = try await repository.fetchEntries(ids: [entry.parent_id].compactMap { $0 })
+            guard let receipt = try await resolve(target.notificationID),
+                  receipt.read_at == nil, receipt.dismissed_at == nil,
+                  (receipt.snoozed_until ?? .distantPast) <= .now else { return nil }
+            return PresentationContext(receipt: receipt, entries: entries + parent)
         }
     }
 
@@ -200,10 +224,12 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async
         -> UIBackgroundFetchResult {
         if let raw = userInfo[ActivityPushDelivery.badgeKey] as? String, let binding = UUID(uuidString: raw) {
+            LatencyDiagnostics.mark(.wakeReceived)
             return await ActivityPushDelivery.shared.receiveBadgeWake(binding) ? .newData : .noData
         }
         guard let raw = userInfo[ActivityPushDelivery.groupKey] as? String,
               let group = UUID(uuidString: raw) else { return .noData }
+        LatencyDiagnostics.mark(.wakeReceived)
         let delivered = await ActivityPushDelivery.shared.receive(group: group, inBackground: application.applicationState != .active)
         if delivered { _ = try? await ActivityPushDelivery.shared.refreshBadge() }
         return delivered ? .newData : .noData

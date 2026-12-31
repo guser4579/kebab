@@ -6,11 +6,12 @@ import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
 const links = process.argv.includes("--share-links-136");
+const latency = process.argv.includes("--latency-138");
 const previews = process.argv.includes("--reply-previews");
 const counter = process.argv.includes("--new-entry-counter");
 const followUp = previews || counter || process.argv.includes("--follow-up");
-const port = links ? 55586 : counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
-const build = links ? 136 : counter ? 134 : previews ? 132 : followUp ? 131 : 130;
+const port = latency ? 55587 : links ? 55586 : counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
+const build = latency ? 138 : links ? 136 : counter ? 134 : previews ? 132 : followUp ? 131 : 130;
 const suffix = randomUUID();
 const names = [
   ["avery", "Avery Carter — Design Research and Collaboration"],
@@ -94,6 +95,8 @@ const nestedBody = previews ? "Casey’s exact nested reply\nWe can review the f
   "Add one final paragraph for the launch follow-up. ".repeat(8) : "Casey’s exact nested reply";
 const replyIDs = new Map();
 let online = true;
+let feedDelay = 0;
+let feedRequests = 0;
 let offlineFixtureSeeded = false;
 let otherDeviceEntry;
 async function addReply(author, key, text, parent = shared) {
@@ -107,11 +110,16 @@ async function addReply(author, key, text, parent = shared) {
 }
 
 const server = createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, `http://127.0.0.1:${port}`);
+  const { pathname, searchParams } = new URL(req.url, `http://127.0.0.1:${port}`);
   const answer = result => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   if (pathname.startsWith("/__test/")) {
     try {
-      if (links && pathname.endsWith("/create-link")) {
+      if (latency && pathname.endsWith("/latency-reset")) {
+        feedDelay = Math.max(0, Math.min(2500, Number(searchParams.get("delay") ?? 0)));
+        feedRequests = 0;
+      } else if (latency && pathname.endsWith("/latency-count")) {
+        return answer({ feedRequests });
+      } else if (links && pathname.endsWith("/create-link")) {
         invitedLink = randomBytes(32).toString("base64url");
         await rpc(avery, "create_invitation_114", {
           p_entry_id: shared, p_opaque_token: invitedLink, p_mutation_id: randomUUID()
@@ -167,11 +175,24 @@ const server = createServer(async (req, res) => {
     }
   }
   if (!online) return req.socket.destroy();
+  const isMeasuredFeed = latency && pathname.endsWith("/multiplayer_feed_page_130");
+  const start = performance.now();
+  if (isMeasuredFeed) {
+    feedRequests++;
+    if (feedDelay) await new Promise(resolve => setTimeout(resolve, feedDelay));
+    if (!online || req.destroyed) return;
+  }
   const forwarded = proxy(`http://127.0.0.1:${gateway}${req.url}`, {
     method: req.method, headers: req.headers
   }, upstream => {
     res.writeHead(upstream.statusCode, upstream.headers);
     upstream.pipe(res);
+    if (isMeasuredFeed) {
+      res.once("finish", () => console.log(JSON.stringify({
+        stage: "feedResponse", at: new Date().toISOString(),
+        elapsedMs: Math.round(performance.now() - start), status: upstream.statusCode
+      })));
+    }
   });
   forwarded.on("error", () => res.writeHead(502).end());
   req.pipe(forwarded);

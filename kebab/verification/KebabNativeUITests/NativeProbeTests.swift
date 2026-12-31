@@ -1452,6 +1452,7 @@ final class NativeProbeTests: XCTestCase {
         case groupedPreviews = 132
         case newEntryCounter = 134
         case shareLinks = 136
+        case latency = 138
 
         var port: Int {
             switch self {
@@ -1460,6 +1461,7 @@ final class NativeProbeTests: XCTestCase {
             case .groupedPreviews: 55584
             case .newEntryCounter: 55585
             case .shareLinks: 55586
+            case .latency: 55587
             }
         }
 
@@ -1495,6 +1497,68 @@ final class NativeProbeTests: XCTestCase {
                                         viewer: String = "avery") throws -> [FixtureReplyReceipt] {
         let data = try Data(contentsOf: fixture.endpoint("receipts", viewer: viewer))
         return try JSONDecoder().decode([FixtureReplyReceipt].self, from: data)
+    }
+
+    func testLatency138CachedColdLaunchAndOfflineReturn() throws {
+        try launchSharedActivity(as: "avery", fixture: .latency, appearance: "light")
+        let cached = app.staticTexts["130 Newer personal entry"]
+        let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
+        XCTAssertTrue(cached.waitForExistence(timeout: 12))
+        XCTAssertTrue(shared.waitForExistence(timeout: 12))
+        let fixture = SharedActivityFixture.latency
+        let delay = try fixture.endpoint("latency-reset").absoluteString + "?delay=1500"
+        _ = try Data(contentsOf: XCTUnwrap(URL(string: delay)))
+        defer { try? sharedActivityFixture("latency-reset", fixture: fixture) }
+        for index in 1...3 {
+            app.terminate()
+            let start = ProcessInfo.processInfo.systemUptime
+            app.launch()
+            XCTAssertTrue(cached.exists && cached.isHittable)
+            let cachedMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            XCTAssertTrue(shared.waitForExistence(timeout: 12))
+            let authoritativeMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            XCTAssertTrue(app.textViews["composer-editor"].firstMatch.isHittable)
+            print("latency cold sample=\(index) cachedVisibleMs=\(cachedMS) sharedVisibleMs=\(authoritativeMS)")
+            if index == 1 { capture("138-network-reconciled") }
+        }
+        let count = try Data(contentsOf: fixture.endpoint("latency-count"))
+        print("latency coldFeedRequests=\(String(decoding: count, as: UTF8.self))")
+        try sharedActivityFixture("down", fixture: fixture)
+        defer { try? sharedActivityFixture("up", fixture: fixture) }
+        app.terminate()
+        let start = ProcessInfo.processInfo.systemUptime
+        app.launch()
+        XCTAssertTrue(cached.waitForExistence(timeout: 10))
+        XCTAssertFalse(shared.exists)
+        print("latency offlineCachedVisibleMs=\(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))")
+        capture("138-offline-cached-personal")
+    }
+
+    func testLatency138CachelessFeedAndRevocationDuringHydration() throws {
+        let fixture = SharedActivityFixture.latency
+        try launchSharedActivity(as: "evan", fixture: fixture, appearance: "dark")
+        let shared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
+        XCTAssertTrue(shared.waitForExistence(timeout: 12))
+        let empty = app.staticTexts["What’s something you’d normally text yourself?"]
+        XCTAssertFalse(empty.exists)
+        try sharedActivityFixture("down", fixture: fixture)
+        defer { try? sharedActivityFixture("up", fixture: fixture) }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Couldn’t load entries"].waitForExistence(timeout: 12))
+        XCTAssertFalse(shared.exists)
+        XCTAssertFalse(empty.exists)
+        capture("138-cacheless-offline-retry")
+
+        try sharedActivityFixture("up", fixture: fixture)
+        let delay = try fixture.endpoint("latency-reset").absoluteString + "?delay=2500"
+        _ = try Data(contentsOf: XCTUnwrap(URL(string: delay)))
+        defer { try? sharedActivityFixture("latency-reset", fixture: fixture) }
+        tap(app.buttons["Retry"].firstMatch)
+        try sharedActivityFixture("revoke", fixture: fixture)
+        XCTAssertTrue(empty.waitForExistence(timeout: 14))
+        XCTAssertFalse(shared.exists)
+        capture("138-revoked-during-cacheless-hydration")
     }
 
     private func waitForUnreads(_ count: Int, fixture: SharedActivityFixture = .receipts) throws -> Bool {
