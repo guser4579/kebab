@@ -1,5 +1,9 @@
 # Build 138 follow-up verification
 
+The [Build 139 comparison](DIRECT-ALERTS-139-VERIFICATION.md) measures
+first visible cache and hydrated feed frames from these recordings and
+records the approved direct-alert release.
+
 The [audit](LATENCY-RELIABILITY-FOLLOWUP-AUDIT.md) records the APNs privacy
 decision. The tested app behavior is Build 138. This pass produced audit
 documents and verification evidence only.

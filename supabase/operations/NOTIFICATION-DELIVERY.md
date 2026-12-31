@@ -89,3 +89,26 @@ scheduling. Device notification delivery needs the physical test.
 The [schedule script](stage_notification_latency_138.sql) retains the
 existing command and badge job. To restore the prior cadence, change the
 existing alert job schedule back to `15 seconds`.
+
+## Build 139 direct alerts
+
+Apply the direct alert and activation migrations, deploy the bundled
+worker, then apply [the activation schedule](stage_direct_alerts_139.sql)
+on the approved project. It enables the scoped post-commit webhook and
+the minute recovery and private reminder materialization job. Check the
+Edge version, the private endpoint option and all three cron schedules.
+The legacy transport remains in place for old registrations. Modern
+registrations opt into generic alerts without private data or a raw badge.
+
+A direct job carries only a single-job capability through `pg_net`.
+Inspect server enqueue, worker wake, group due time and the provider
+request and response separately. Retry a definitive transient rejection
+within group validity. Preserve the route for an ambiguous provider
+result and never send that alert again. Badge reconciliation uses
+a separate, account-bound background wake and the authoritative count.
+
+To pause direct alerts, clear the private endpoint setting and stop
+`kebab-direct-recovery-139`. Modern inbox updates and the independent
+badge scan remain functional. Existing alert groups continue to be
+available in the inbox. See the [Build 139 verification and device
+checklist](../../DIRECT-ALERTS-139-VERIFICATION.md).

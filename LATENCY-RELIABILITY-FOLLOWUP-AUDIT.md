@@ -1,5 +1,9 @@
 # Build 138 latency and reliability follow-up audit
 
+Build 139 implements the approved generic-alert policy. The subsequent
+[release verification](DIRECT-ALERTS-139-VERIFICATION.md) records the
+independent render measurements and the hosted delivery results.
+
 Audited December 31, 2026 on `codex/latency-reliability-138` at
 `906bef203e33c85ac769a620833321c9fef5dda3`. The signed Build 138 app source
 is `4bc5fd5ed57af69054e6f19de7851f50b91130fd`. This audit records a

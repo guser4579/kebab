@@ -258,3 +258,24 @@ These notes record the initial rollout gates. Later Build entries and the
 - Direct system alerts and raw APNs badge values require an approved
   account-safe fallback. The current protected copy and badge rules
   continue to govern Build 138. [Latency audit](LATENCY-RELIABILITY-AUDIT.md).
+
+## Build 139 direct alert approval
+
+- Eligible shared activity and synced due reminders use direct generic
+  system alerts on installations registered for that transport. The
+  payload has no account-specific text or badge. An already accepted
+  generic alert can arrive after switching accounts.
+- The client resolves an opaque route only under the active account and
+  the same installation login, with current content authorization. The
+  existing authorized foreground presentation, grouping and exact-read
+  rules remain in force.
+- An authenticated background wake may reconcile the badge. A wake never
+  schedules a second visible alert on the direct transport. Sign-out
+  clears the badge before ending the local session. New sessions establish
+  their own authoritative unread projection.
+- Use post-commit dispatch and retain the 45-second shared grouping
+  window. Retry only when the provider explicitly rejected a request
+  within its existing delivery window. Keep ambiguous requests and missed
+  alerts recoverable in Activity Center.
+- Keep actual rendered-frame timings separate from accessibility and
+  XCTest launch boundaries. [Build 139 verification](DIRECT-ALERTS-139-VERIFICATION.md).

@@ -104,3 +104,12 @@ settings or changing delivery volume beyond the scoped window would require
 Sean's approval. Keep the existing reminder permission entry point. Real
 remote delivery requires the Apple capability, signing profile, APNs
 provider access and an explicitly enabled dispatcher.
+
+## Approved Build 139 delivery
+
+Direct generic APNs are approved for background or terminated-app
+delivery. Preserve rich in-app copy. A generic banner can arrive after
+an account switch. Its route requires the current account and installation
+login and its payload cannot apply an icon count. Badge reconciliation
+and exact-read behavior remain authoritative and account-bound.
+[Build 139 delivery verification](DIRECT-ALERTS-139-VERIFICATION.md).
