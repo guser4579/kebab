@@ -2564,6 +2564,28 @@ final class NativeProbeTests: XCTestCase {
         capture("141-withdrawn-search-result")
     }
 
+    func testRetrieval141AccountSwitch() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let first = openSearch141()
+        search141("Foxen", field: first)
+        let privateEntry = match141("Foxen workflow")
+        XCTAssertTrue(privateEntry.waitForExistence(timeout: 10))
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["Settings"])
+        tap(app.buttons["Manage account"])
+        tap(app.buttons["Sign out"])
+        XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 12))
+
+        try launch(as: "blake", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let second = openSearch141()
+        search141("Foxen", field: second)
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 12))
+        XCTAssertFalse(privateEntry.exists)
+        capture("141-account-switch-isolated-search")
+        search141("Basalt", field: second)
+        XCTAssertTrue(match141("Basalt private").waitForExistence(timeout: 12))
+    }
+
     func testRetrieval141ReduceMotion() throws {
         try withReduceMotion {
             try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "dark")
