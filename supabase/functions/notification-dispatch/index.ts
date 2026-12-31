@@ -36,6 +36,8 @@ async function rpc(name: string, body = {}) {
     body: JSON.stringify(body)
   });
   if (!response.ok) throw new Error("Notification delivery RPC unavailable");
+  // PostgREST returns an empty 204 for a successful void RPC.
+  if (response.status === 204) return null;
   return await response.json();
 }
 
