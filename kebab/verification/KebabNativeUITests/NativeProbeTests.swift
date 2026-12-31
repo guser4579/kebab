@@ -71,6 +71,70 @@ final class NativeProbeTests: XCTestCase {
         capture("ref-deck-email")
     }
 
+    func testRefinementReducedMotionAndLegal() throws {
+        continueAfterFailure = false
+        try withReduceMotion {
+            app = XCUIApplication(bundleIdentifier: "com.sean.kebab")
+            app.launchArguments = ["-kebab.appearance", "dark"]
+            app.launchEnvironment = ["KEBAB_MULTIPLAYER_SUPABASE_URL": "http://127.0.0.1:55566",
+                                     "KEBAB_MULTIPLAYER_SUPABASE_KEY": "local-simulator"]
+            app.launch()
+            let next = app.buttons["Continue with email"]
+            XCTAssertTrue(next.waitForExistence(timeout: 10))
+            let frame = next.frame
+            capture("ref-reduced-a")
+            Thread.sleep(forTimeInterval: 7.5)
+            XCTAssertEqual(next.frame, frame)
+            capture("ref-reduced-b")
+            for title in ["Terms of Service", "Privacy Policy"] {
+                let link = app.buttons[title]
+                XCTAssertTrue(link.waitForExistence(timeout: 5))
+                if !link.isHittable { app.swipeUp() }
+                tap(link)
+                let back = app.buttons["Back"].firstMatch
+                XCTAssertTrue(back.waitForExistence(timeout: 6))
+                capture(title == "Privacy Policy" ? "ref-privacy" : "ref-terms")
+                tap(back)
+                XCTAssertTrue(next.waitForExistence(timeout: 6))
+            }
+            tap(next)
+            XCTAssertTrue(app.staticTexts["Enter your email"].waitForExistence(timeout: 6))
+        }
+    }
+
+    func testRefinementEmptyQuery() throws {
+        let address = "arrival-fe-\(UUID().uuidString.lowercased())@kebab.example"
+        try launch(as: "arrival", gateway: 55566, appearance: "dark", newAddress: address)
+        XCTAssertTrue(app.staticTexts["No entries here"].waitForExistence(timeout: 10))
+        let field = openSearch141()
+        XCTAssertFalse(app.staticTexts["Entries you save will appear here."].exists)
+        search141("observatory", field: field)
+        XCTAssertTrue(app.staticTexts["No entries to search yet."].waitForExistence(timeout: 12))
+        capture("ref-empty-query")
+        tap(app.buttons["Clear search"])
+        XCTAssertTrue(app.buttons["search-random"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["No entries to search yet."].exists)
+        XCTAssertFalse(app.staticTexts["Entries you save will appear here."].exists)
+        capture("ref-query-cleared")
+    }
+
+    func testRefinementSearchHistory() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let field = openSearch141()
+        search141("Foxen", field: field)
+        let entry = match141("Foxen workflow")
+        XCTAssertTrue(entry.waitForExistence(timeout: 12))
+        tap(entry)
+        let back = app.buttons["Back"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 6))
+        tap(back)
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        tap(app.buttons["Clear search"])
+        XCTAssertTrue(app.buttons["Clear recent searches"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Entries you save will appear here."].exists)
+        capture("ref-real-history")
+    }
+
     func testRefinementMenu() throws {
         let address = "arrival-rf-\(UUID().uuidString.lowercased())@kebab.example"
         try launch(as: "arrival", gateway: 55566, appearance: "light", newAddress: address)
@@ -270,8 +334,14 @@ final class NativeProbeTests: XCTestCase {
         let pickerImages = grid.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,' OR label BEGINSWITH[c] 'Image,'"))
         XCTAssertTrue(pickerImages.firstMatch.waitForExistence(timeout: 6))
-        let photo = try XCTUnwrap(pickerImages.allElementsBoundByIndex.first { $0.isHittable })
-        photo.tap()
+        // The system picker marks its thumbnail descendants non-hittable.
+        // Use a visible thumbnail center, as in the composer picker probe.
+        let viewport = grid.frame.intersection(app.frame)
+        let photo = try XCTUnwrap(pickerImages.allElementsBoundByIndex.map(\.frame).first {
+            !$0.isEmpty && viewport.contains(CGPoint(x: $0.midX, y: $0.midY))
+        })
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: photo.midX, dy: photo.midY)).tap()
         if grid.exists, app.buttons["Choose"].firstMatch.waitForExistence(timeout: 1) {
             tap(app.buttons["Choose"].firstMatch)
         }
@@ -325,8 +395,14 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(recipient.waitForExistence(timeout: 8))
         XCTAssertFalse(skip.exists)
         capture("ref-complete-bypass")
+        UIPasteboard.general.string = "Direct copy sentinel"
         newMethod("Copy Link")
-        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 10))
+        // The toast can expire before XCTest samples the tree. Check the
+        // actual destination and RPC counter instead of relying on the toast.
+        let copied = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            UIPasteboard.general.hasURLs
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 10), .completed)
         XCTAssertFalse(skip.exists)
         capture("ref-direct-copy")
         let after = try invitationAttempts()
