@@ -296,3 +296,25 @@ These notes record the initial rollout gates. Later Build entries and the
   Treat a failed read, a confirmed empty response and an access withdrawal as
   distinct states. Base motion acceptance on actual simulator recordings.
   [Build 140 audit](SMOOTHNESS-AUDIT.md)
+
+## Build 141 retrieval and Random
+
+- Search defaults to the authorized archive. Opening it from a collection
+  carries that collection as a clearable scope. Collections are navigation
+  destinations. Text, metadata and exact comment hits group by their
+  canonical root and retain their exact target identifiers.
+- Best match ranks source evidence by quality. Explicit sorts may use
+  dates or recent activity. Store shared bodies, rosters and match snippets
+  in session memory. Recheck active visibility and canonical identities
+  before opening a shared result and withdraw it on access loss.
+- Keep a Search workspace with the query, filters, visible result window,
+  expanded groups and scroll anchor. On revalidation keep surviving rows in
+  place. Persist the owned personal corpus for offline relaunch. Use the
+  existing read contract and keep lexical and bounded semantic evaluation
+  on the device.
+- Random traverses the eligible archive with session history and short
+  cooldown. Prepare exact content and essential context before replacing
+  the current detail. Preserve regular composer drafts by target ID and
+  return to Search landing with one Back action. Viewing a draw leaves
+  feed ordering and resurface counts alone.
+  [Discovery](RETRIEVAL-SEARCH-TECHNICAL-DISCOVERY.md) · [Visual direction](RETRIEVAL-SEARCH-VISUAL-DIRECTION.md)
