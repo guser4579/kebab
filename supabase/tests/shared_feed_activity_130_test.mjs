@@ -16,7 +16,6 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   const bell = user => rpc(user, "multiplayer_activity_has_unread_127");
   const older = await createEntry(request, owner, "Personal before the share");
   const shared = await createEntry(request, owner, "Canonical shared root");
-  const newer = await createEntry(request, owner, "Personal after the share");
   const target = { p_entry_id: shared };
   const share = user => rpc(owner, "multiplayer_share_with_email", {
     ...target, p_email: user.email, p_opaque_token: randomBytes(32).toString("base64url"), p_mutation_id: randomUUID()
@@ -34,6 +33,7 @@ export async function runSharedFeedActivity130({ request, signIn, observeSignal,
   } else {
     await share(third);
   }
+  const newer = await createEntry(request, owner, "Personal after the share");
   const roster = user => rpc(user, "multiplayer_entry_people_130", target);
   const filterIDs = page => page.map(r => r.id).filter(id => [newer, shared, older].includes(id));
   const args = (parent, content) => ({

@@ -9,18 +9,22 @@ import Supabase
 nonisolated struct FeedPageRow: Decodable {
     var entry: Entry
     let feedOrderAtRaw: String
+    let meaningfulActivityAt: Date?
 
-    private enum RawKeys: String, CodingKey { case feed_order_at }
+    private enum RawKeys: String, CodingKey { case feed_order_at, meaningful_activity_at }
 
-    init(entry: Entry, feedOrderAtRaw: String) {
+    init(entry: Entry, feedOrderAtRaw: String, meaningfulActivityAt: Date? = nil) {
         self.entry = entry
         self.feedOrderAtRaw = feedOrderAtRaw
+        self.meaningfulActivityAt = meaningfulActivityAt
     }
 
     init(from decoder: Decoder) throws {
         entry = try Entry(from: decoder)
         let c = try decoder.container(keyedBy: RawKeys.self)
         feedOrderAtRaw = try c.decode(String.self, forKey: .feed_order_at)
+        meaningfulActivityAt = try c.decodeIfPresent(String.self, forKey: .meaningful_activity_at)
+            .flatMap { try? DatabaseTimestamp.parse($0) }
     }
 }
 
@@ -107,6 +111,7 @@ final class FeedStore: ObservableObject {
     }
 
     private var activityOrder: [UUID: ActivityOrder] = [:]
+    @Published private var meaningfulActivity: [UUID: Date] = [:]
     private var accessInvalidationRevision: [UUID: Int] = [:]
     private var provisionalReplies: [UUID: UUID] = [:]
     private var provisionalRoots: [UUID] = []
@@ -487,6 +492,7 @@ final class FeedStore: ObservableObject {
     /// rendering, including across time-zone offsets and repeated local hours.
     func mergeActivityPage(_ rows: [FeedPageRow], isHistory: Bool) {
         var displayed = entries
+        var currentActivity = meaningfulActivity
         var buffered = Dictionary(pendingArrivals.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var indices = Dictionary(uniqueKeysWithValues: displayed.enumerated().map { ($0.element.id, $0.offset) })
         let anchor = visibleAnchorID.flatMap { id in displayed.first { $0.id == id } } ?? displayed.first
@@ -497,6 +503,7 @@ final class FeedStore: ObservableObject {
             let oldOrder = activityOrder[id]?.instant
             if let oldOrder, oldOrder > order.instant { continue }
             activityOrder[id] = order
+            currentActivity[id] = row.meaningfulActivityAt
             if row.entry.isTombstone || row.entry.isContentHidden { newArrivalIDs.remove(id) }
             if let index = indices[id] {
                 displayed[index] = row.entry
@@ -516,6 +523,7 @@ final class FeedStore: ObservableObject {
             observedIDs.insert(id)
         }
         loadedIds = Set(displayed.map(\.id))
+        if meaningfulActivity != currentActivity { meaningfulActivity = currentActivity }
         if entries != displayed { entries = displayed }
         let staged = buffered.values.sorted { activityPrecedes($0, $1) }
         if pendingArrivals != staged { pendingArrivals = staged }
@@ -581,13 +589,14 @@ final class FeedStore: ObservableObject {
     private func forgetActivity(for roots: Set<UUID>) {
         guard usesActivityOrder, !roots.isEmpty else { return }
         activityOrder = activityOrder.filter { !roots.contains($0.key) }
+        meaningfulActivity = meaningfulActivity.filter { !roots.contains($0.key) }
         provisionalReplies = provisionalReplies.filter { !roots.contains($0.value) }
         confirmedReplies = confirmedReplies.filter { !roots.contains($0.value) }
         provisionalRoots.removeAll(where: roots.contains)
     }
 
     func lastMeaningfulActivity(for entryID: UUID) -> Date? {
-        usesActivityOrder ? activityOrder[entryID]?.instant : nil
+        usesActivityOrder ? meaningfulActivity[entryID] : nil
     }
 
     func setFeedManipulating(_ manipulating: Bool) {

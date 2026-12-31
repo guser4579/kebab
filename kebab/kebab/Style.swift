@@ -208,9 +208,15 @@ enum Style {
         }
 
         /// UIKit twin for the UITextView-backed editors.
-        static func faceUIFont(_ size: CGFloat, _ weight: FaceWeight = .regular) -> UIFont {
-            let font = UIFont(name: weight.fontName, size: size) ?? .systemFont(ofSize: size)
-            return UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
+        static func unscaledFaceUIFont(_ size: CGFloat, _ weight: FaceWeight = .regular) -> UIFont {
+            UIFont(name: weight.fontName, size: size) ?? .systemFont(ofSize: size)
+        }
+
+        static func faceUIFont(_ size: CGFloat, _ weight: FaceWeight = .regular,
+                               compatibleWith traits: UITraitCollection? = nil) -> UIFont {
+            UIFontMetrics(forTextStyle: .body).scaledFont(
+                for: unscaledFaceUIFont(size, weight), compatibleWith: traits
+            )
         }
 
         static let bodyLineHeight: CGFloat = 24
@@ -312,6 +318,13 @@ enum Style {
 
         /// Offset from the physical top used by the custom page headers.
         static let pageHeaderTopOffset: CGFloat = 60
+        /// Default title rail height. Longer titles and scaled text grow above it.
+        static let pageHeaderRowHeight: CGFloat = 24
+
+        /// Keep the established control footprint and add the body line's growth.
+        static func composerControlHeight(bodyLineHeight: CGFloat, defaultLineHeight: CGFloat) -> CGFloat {
+            Icon.actionHit + max(0, ceil(bodyLineHeight) - ceil(defaultLineHeight))
+        }
 
         /// Shared upper contour for contextual sheets. The window supplies the lower radius.
         static let partialSheetTopRadius: CGFloat = 22

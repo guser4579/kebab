@@ -424,7 +424,10 @@ final class ComposerDocumentEditor {
         let checked = showsFormatting && line.kind == .checklist(checked: true)
         return [
             .paragraphStyle: paragraph,
-            .font: Style.Typography.faceUIFont(16, MarkupText.weight(for: showsFormatting ? style : []) ?? .regular),
+            .font: Style.Typography.faceUIFont(
+                16, MarkupText.weight(for: showsFormatting ? style : []) ?? .regular,
+                compatibleWith: view?.traitCollection
+            ),
             .foregroundColor: checked ? Style.Color.secondaryUIColor : Style.Color.primaryTextUIColor,
             .strikethroughStyle: (checked || (showsFormatting && style.contains(.strikethrough))) ? NSUnderlineStyle.single.rawValue : 0
         ]

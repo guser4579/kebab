@@ -103,7 +103,8 @@ struct ActivityReplyPreview132Tests {
     func dotPresentation() {
         let visibility = ReplyActivityVisibility.acknowledgementDelay
         #expect(visibility == .milliseconds(450))
-        #expect(ReplyActivityVisibility.dotPresentationDuration == visibility * 2)
+        #expect(ReplyActivityVisibility.dotPresentationDuration == visibility * 2 * 3)
+        #expect(ReplyActivityVisibility.dotPresentationDuration == .milliseconds(2700))
     }
 
     private func receipt(_ entryID: UUID, root: UUID, kind: String = "reply_added") -> MultiplayerActivity {

@@ -453,7 +453,20 @@ final class NativeProbeTests: XCTestCase {
         try withReduceMotion { try verifyComposer123(appearance: "light") }
     }
 
-    private func verifyComposer123(appearance: String, oneLine: String = "Make an entry") throws {
+    func testActivityAccessibility136ComposerLargeLight() throws {
+        try verifyComposer123(appearance: "light", oneLine: "A note", checksControlAlignment: true)
+    }
+
+    func testActivityAccessibility136ComposerLargerDark() throws {
+        try verifyComposer123(appearance: "dark", oneLine: "A note", checksControlAlignment: true)
+    }
+
+    func testActivityAccessibility136ComposerDefault() throws {
+        try verifyComposer123(appearance: "light", oneLine: "A note", checksControlAlignment: true, preservesDefaultHeight: true)
+    }
+
+    private func verifyComposer123(appearance: String, oneLine: String = "Make an entry",
+                                   checksControlAlignment: Bool = false, preservesDefaultHeight: Bool = false) throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: appearance)
         let editor = app.textViews["composer-editor"].firstMatch
         let capsule = app.descendants(matching: .any)["composer-capsule"].firstMatch
@@ -479,6 +492,14 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertEqual(editor.label, "Make an entry")
         XCTAssertTrue(send.waitForNonExistence(timeout: 5))
         let idleHeight = capsule.frame.height
+        if preservesDefaultHeight { XCTAssertEqual(idleHeight, 48, accuracy: 1) }
+        if checksControlAlignment {
+            for control in [plus, mic] {
+                XCTAssertGreaterThanOrEqual(control.frame.width, 43.5)
+                XCTAssertGreaterThanOrEqual(control.frame.height, 43.5)
+                XCTAssertEqual(control.frame.midY, capsule.frame.midY, accuracy: 1.5)
+            }
+        }
         snapshot("empty")
         tap(editor)
         let keyboard = app.keyboards.firstMatch
@@ -494,6 +515,11 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertTrue(send.isEnabled)
         XCTAssertEqual(capsule.frame.height, idleHeight, accuracy: 1)
+        if checksControlAlignment {
+            XCTAssertGreaterThanOrEqual(send.frame.width, 43.5)
+            XCTAssertGreaterThanOrEqual(send.frame.height, 43.5)
+            XCTAssertEqual(send.frame.midY, plus.frame.midY, accuracy: 1)
+        }
         snapshot("one-line")
 
         let bottom = capsule.frame.maxY
@@ -517,6 +543,17 @@ final class NativeProbeTests: XCTestCase {
         openRichComposer121()
         XCTAssertTrue(app.textViews["full-screen-text-editor"].firstMatch.waitForExistence(timeout: 8))
         assertPhotoPreviews(1)
+        if checksControlAlignment {
+            let attachments = app.buttons["full-screen-attachments-toggle"].firstMatch
+            let close = app.buttons["Close editor"]
+            let submit = app.buttons["full-screen-editor-submit"].firstMatch
+            for control in [attachments, close, submit] {
+                XCTAssertTrue(control.exists)
+                XCTAssertGreaterThanOrEqual(control.frame.width, 43.5)
+                XCTAssertGreaterThanOrEqual(control.frame.height, 43.5)
+            }
+            XCTAssertEqual(close.frame.midY, submit.frame.midY, accuracy: 1)
+        }
         capture("123-composer-rich-text")
         tap(app.buttons["Close editor"])
         XCTAssertTrue(app.textViews["full-screen-text-editor"].firstMatch.waitForNonExistence(timeout: 6))
@@ -1406,6 +1443,7 @@ final class NativeProbeTests: XCTestCase {
         case receipts = 131
         case groupedPreviews = 132
         case newEntryCounter = 134
+        case shareLinks = 136
 
         var port: Int {
             switch self {
@@ -1413,6 +1451,7 @@ final class NativeProbeTests: XCTestCase {
             case .receipts: 55583
             case .groupedPreviews: 55584
             case .newEntryCounter: 55585
+            case .shareLinks: 55586
             }
         }
 
@@ -1535,6 +1574,40 @@ final class NativeProbeTests: XCTestCase {
         capture("131-native-markdown-share")
         tap(copy)
         XCTAssertTrue(app.buttons["Share entry"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    func testShareLinkActivity136DoesNotRaiseEntryUntilMembership() throws {
+        try launchSharedActivity(as: "avery", fixture: .shareLinks, appearance: "light")
+        let root = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "130 Shared conversation")).firstMatch
+        let newer = app.staticTexts["130 Newer personal entry"]
+        let overline = app.descendants(matching: .any).matching(identifier: "shared-entry-activity-overline").firstMatch
+        XCTAssertTrue(root.waitForExistence(timeout: 12))
+        XCTAssertTrue(newer.waitForExistence(timeout: 12))
+        XCTAssertLessThan(newer.frame.minY, root.frame.minY)
+        XCTAssertFalse(overline.exists)
+
+        try sharedActivityFixture("create-link", fixture: .shareLinks)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(root.waitForExistence(timeout: 12))
+        XCTAssertLessThan(newer.frame.minY, root.frame.minY)
+        XCTAssertFalse(overline.exists)
+        capture("136-invitation-created-without-feed-activity")
+
+        try sharedActivityFixture("join-link", fixture: .shareLinks)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(overline.waitForExistence(timeout: 12))
+        XCTAssertTrue(overline.label.hasPrefix("Active"))
+        XCTAssertLessThan(root.frame.minY, newer.frame.minY)
+        capture("136-member-join-moves-canonical-entry")
+        tap(app.buttons["notifications-bell"])
+        let join = app.buttons.matching(identifier: "multiplayer-activity-row").matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Joined your shared entry", "Blake Morgan")
+        ).firstMatch
+        XCTAssertTrue(join.waitForExistence(timeout: 12))
+        XCTAssertEqual(join.value as? String, "Unread")
+        capture("136-join-activity-receipt")
     }
 
     func testActivityPreviews132ExactTargetsAndIndependentReads() throws {

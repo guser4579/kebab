@@ -603,7 +603,7 @@ struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
     var body: some View {
         let foreground = role == .destructive ? Style.Color.destructive : Style.Color.primaryText
         Button(role: role, action: action) {
-            HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: Style.Spacing.x3) {
+            HStack(alignment: .center, spacing: Style.Spacing.x3) {
                 icon()
                     .foregroundColor(foreground)
                     .frame(width: Style.Icon.grid, height: Style.Icon.grid)
@@ -633,8 +633,8 @@ struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
         Text(title)
             .font(Style.Typography.body())
             .foregroundColor(foreground)
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+            .lineLimit(typeSize > .large ? nil : 1)
+            .fixedSize(horizontal: false, vertical: typeSize > .large)
     }
 }
 

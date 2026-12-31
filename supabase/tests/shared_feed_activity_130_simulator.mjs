@@ -1,14 +1,16 @@
 // Loopback fixture for native feed, exact-read, roster and scrolling tests.
 import { createServer, request as proxy } from "node:http";
+import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { call, createEntry, login } from "./multiplayer_live_test.mjs";
 
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT ?? 55540);
+const links = process.argv.includes("--share-links-136");
 const previews = process.argv.includes("--reply-previews");
 const counter = process.argv.includes("--new-entry-counter");
 const followUp = previews || counter || process.argv.includes("--follow-up");
-const port = counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
-const build = counter ? 134 : previews ? 132 : followUp ? 131 : 130;
+const port = links ? 55586 : counter ? 55585 : previews ? 55584 : followUp ? 55583 : 55582;
+const build = links ? 136 : counter ? 134 : previews ? 132 : followUp ? 131 : 130;
 const suffix = randomUUID();
 const names = [
   ["avery", "Avery Carter — Design Research and Collaboration"],
@@ -40,8 +42,12 @@ const shared = await createEntry(call, avery, [
   "130 Shared conversation",
   ...Array.from({ length: 38 }, (_, index) => `Line ${index + 1} of the shared project notes.`)
 ].join("\n"));
-const { context_id } = await share(shared, blake);
-for (const user of [casey, devon, evan]) await share(shared, user);
+let context_id;
+if (!links) {
+  ({ context_id } = await share(shared, blake));
+  for (const user of [casey, devon, evan]) await share(shared, user);
+}
+let invitedLink;
 await createEntry(call, avery, "130 Newer personal entry");
 if (followUp) {
   for (const [days, label] of [[2, "131 Last active fixture"], [8, "131 Expired overline fixture"]]) {
@@ -52,6 +58,14 @@ if (followUp) {
       }
     });
     await share(entry.id, blake);
+    // Synthetic aged fixtures need genuine aged membership. Entry creation
+    // and explicit resurface no longer stand in for collaboration.
+    execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", String(gateway - 2),
+      "-U", "postgres", "-d", "postgres", "-v", `entry=${entry.id}`], {
+      input: `update public.multiplayer_activity_events a set created_at = e.created_at
+        from public.entries e where e.id = :'entry'::uuid and a.entry_id = e.id and a.kind = 'member_joined';`,
+      stdio: ["pipe", "ignore", "inherit"]
+    });
   }
 }
 if (followUp) {
@@ -97,7 +111,14 @@ const server = createServer(async (req, res) => {
   const answer = result => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   if (pathname.startsWith("/__test/")) {
     try {
-      if (pathname.endsWith("/first")) {
+      if (links && pathname.endsWith("/create-link")) {
+        invitedLink = randomBytes(32).toString("base64url");
+        await rpc(avery, "create_invitation_114", {
+          p_entry_id: shared, p_opaque_token: invitedLink, p_mutation_id: randomUUID()
+        });
+      } else if (links && pathname.endsWith("/join-link")) {
+        await rpc(blake, "accept_invitation_114", { p_opaque_token: invitedLink, p_mutation_id: randomUUID() });
+      } else if (pathname.endsWith("/first")) {
         await addReply(blake, "first", firstBody);
       } else if (pathname.endsWith("/second")) {
         await addReply(casey, "second", nestedBody, replyIDs.get("first"));

@@ -127,6 +127,37 @@ struct FeedStoreOrderingTests {
         #expect(store.unseenCount == 0)
     }
 
+    @Test func onlyConfirmedSharedActivitySetsTheOverlineDate() throws {
+        let store = makeActivityStore()
+        let root = Self.entry(minutesAgo: 10)
+        let recent = Self.entry(minutesAgo: 5)
+        let created = FeedPageRow(entry: root, feedOrderAtRaw: "2026-12-30T12:00:00Z")
+        let other = FeedPageRow(entry: recent, feedOrderAtRaw: "2026-12-30T12:01:00Z")
+        store.mergeActivityPage([other, created], isHistory: false)
+        store.mergeActivityPage([created], isHistory: false)
+        #expect(store.lastMeaningfulActivity(for: root.id) == nil)
+        #expect(store.entries.map(\.id) == [recent.id, root.id])
+
+        let joinedAt = try DatabaseTimestamp.parse("2026-12-30T12:02:00Z")
+        let joined = FeedPageRow(entry: root, feedOrderAtRaw: "2026-12-30T12:02:00Z", meaningfulActivityAt: joinedAt)
+        store.didLeaveLiveEdge()
+        store.mergeActivityPage([joined], isHistory: false)
+        #expect(store.lastMeaningfulActivity(for: root.id) == joinedAt)
+        #expect(store.unseenCount == 0)
+        store.didReachLiveEdge()
+        #expect(store.entries.map(\.id) == [root.id, recent.id])
+
+        let resurfaced = FeedPageRow(entry: root, feedOrderAtRaw: "2026-12-30T12:03:00Z", meaningfulActivityAt: joinedAt)
+        store.mergeActivityPage([resurfaced], isHistory: false)
+        #expect(store.lastMeaningfulActivity(for: root.id) == joinedAt)
+    }
+
+    @Test func composerRailPreservesItsDefaultAndGrowsWithTheBodyLine() {
+        #expect(Style.Layout.composerControlHeight(bodyLineHeight: 20, defaultLineHeight: 20) == 44)
+        #expect(Style.Layout.composerControlHeight(bodyLineHeight: 24, defaultLineHeight: 20) == 48)
+        #expect(Style.Layout.composerControlHeight(bodyLineHeight: 34, defaultLineHeight: 20) == 58)
+    }
+
     @Test func equalServerTimestampsUseDescendingCanonicalIDs() {
         let store = makeActivityStore()
         let first = Self.entry()

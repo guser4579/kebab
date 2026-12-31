@@ -220,7 +220,8 @@ struct ActivityTargetExposure: ViewModifier {
 
 nonisolated enum ReplyActivityVisibility {
     static let acknowledgementDelay: Duration = .milliseconds(450)
-    static let dotPresentationDuration = acknowledgementDelay * 2
+    static let initialDotPresentationDuration = acknowledgementDelay * 2
+    static let dotPresentationDuration = initialDotPresentationDuration * 3
 
     static func isMeaningful(row: CGRect, viewport: CGRect) -> Bool {
         let visible = row.intersection(viewport)

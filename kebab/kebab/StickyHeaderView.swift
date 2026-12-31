@@ -18,8 +18,6 @@ struct StickyHeaderView: View {
     /// below draws the single separator between chrome and feed.
     var showsBottomSeparator: Bool = true
 
-    private let headerTotalHeight: CGFloat = 101
-
     var body: some View {
         VStack(spacing: 0) {
             Color.clear
@@ -34,7 +32,6 @@ struct StickyHeaderView: View {
                 .fill(showsBottomSeparator ? Style.Color.separator : SwiftUI.Color.clear)
                 .frame(height: 1)
         }
-        .frame(height: headerTotalHeight)
         .frame(maxWidth: .infinity)
         .background(Style.Color.background)
     }
@@ -44,6 +41,7 @@ struct StickyHeaderView: View {
             Text("kebab")
                 .font(Style.Typography.headerTitle())
                 .foregroundColor(Style.Color.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
 
             if showsControls {
                 HStack {
@@ -92,6 +90,6 @@ struct StickyHeaderView: View {
                 .padding(.horizontal, Style.Spacing.x4)
             }
         }
-        .frame(height: 24)
+        .frame(minHeight: Style.Layout.pageHeaderRowHeight)
     }
 }

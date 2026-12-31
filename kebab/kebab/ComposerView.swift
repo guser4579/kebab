@@ -12,6 +12,7 @@ struct GrowingTextView: UIViewRepresentable {
     let maxHeight: CGFloat
     var isRoomy = false
     var compactOpticalAdjustment: CGFloat = 0
+    var compactMinimumHeight = Style.Icon.actionHit
     var formatting: FormattingBarModel? = nil
     var showsDocumentFormatting = true
     var accessibilityID = "composer-editor"
@@ -33,7 +34,7 @@ struct GrowingTextView: UIViewRepresentable {
                      bottom: isRoomy ? 12 : 10 + compactOpticalAdjustment,
                      right: trailingInset)
     }
-    private var minHeight: CGFloat { isRoomy ? Style.Layout.composerSingleLineHeight : 44 }
+    private var minHeight: CGFloat { isRoomy ? Style.Layout.composerSingleLineHeight : compactMinimumHeight }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -47,7 +48,7 @@ struct GrowingTextView: UIViewRepresentable {
         textView.textContainer.lineBreakMode        = .byWordWrapping
         textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         textView.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        textView.font      = Style.Typography.faceUIFont(16)
+        textView.font      = Style.Typography.faceUIFont(16, compatibleWith: textView.traitCollection)
         textView.textColor = Style.Color.primaryTextUIColor
         textView.delegate  = context.coordinator
         textView.onWindowAttached = { [weak textView, weak coordinator = context.coordinator] in
@@ -280,6 +281,9 @@ struct ComposerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.partialSheets) private var partialSheets
     @ScaledMetric(relativeTo: .body) private var terminalHeight: CGFloat = 132
+    @ScaledMetric(relativeTo: .body) private var bodyPointSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .body) private var accessoryGlyphSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var sendGlyphSize = Style.Icon.glyph
     // SwiftUI's Inter Medium placeholder and TextKit's Inter Regular ink
     // sit on opposite sides of the row center at the same font size.
     @ScaledMetric(relativeTo: .body) private var opticalLineAdjustment: CGFloat = 0.5
@@ -314,6 +318,13 @@ struct ComposerView: View {
         self.onInteraction = onInteraction
         self.selection = selection
         self.onOpenRichText = onOpenRichText
+    }
+
+    private var controlHeight: CGFloat {
+        Style.Layout.composerControlHeight(
+            bodyLineHeight: Style.Typography.unscaledFaceUIFont(bodyPointSize).lineHeight,
+            defaultLineHeight: Style.Typography.unscaledFaceUIFont(16).lineHeight
+        )
     }
 
     private var sendState: ComposerSendState {
@@ -440,8 +451,8 @@ struct ComposerView: View {
             showsOptions.toggle()
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: 44, height: 44)
+                .font(.system(size: min(accessoryGlyphSize, Style.Icon.grid), weight: .medium))
+                .frame(width: Style.Icon.actionHit, height: controlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -466,8 +477,9 @@ struct ComposerView: View {
                     .accessibilityHidden(true)
             }
             GrowingTextView(text: $text, isFocused: $focused, requestFocus: $requestFocus,
-                            maxHeight: max(44, min(maxHeight, terminalHeight)),
+                            maxHeight: max(controlHeight, min(maxHeight, terminalHeight)),
                             compactOpticalAdjustment: opticalLineAdjustment,
+                            compactMinimumHeight: controlHeight,
                             showsDocumentFormatting: false, accessibilityLabel: placeholder, selection: selection,
                             leadingInset: leading, trailingInset: Style.Spacing.base,
                             onFocus: onFocus, onUserEdit: voice.stop,
@@ -501,9 +513,9 @@ struct ComposerView: View {
             }
         } label: {
             Image(systemName: voice.isRecording ? "waveform" : "mic")
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: min(accessoryGlyphSize, Style.Icon.grid), weight: .medium))
                 .foregroundStyle(voice.isRecording ? Style.Color.destructive : Style.Color.secondary)
-                .frame(width: 44, height: 44)
+                .frame(width: Style.Icon.actionHit, height: controlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -516,9 +528,10 @@ struct ComposerView: View {
                 .fill(enabled ? Style.Color.composerSend : Style.Color.disabledBackground)
                 .frame(width: Style.Layout.actionButtonSize, height: Style.Layout.actionButtonSize)
                 .overlay {
-                    Icon("arrow-up").foregroundStyle(enabled ? Style.Color.composerSendForeground : Style.Color.disabledForeground)
+                    Icon("arrow-up", glyphSize: min(sendGlyphSize, Style.Icon.grid))
+                        .foregroundStyle(enabled ? Style.Color.composerSendForeground : Style.Color.disabledForeground)
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: Style.Icon.actionHit, height: controlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

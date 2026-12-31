@@ -106,14 +106,14 @@ struct FullScreenEntryEditor<Context: View>: View {
 
     private var header: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 60)
+            Color.clear.frame(height: Style.Layout.pageHeaderTopOffset)
             ZStack {
                 Text(title)
                     .font(Style.Typography.face(16, .medium))
                     .foregroundStyle(Style.Color.primaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .padding(.horizontal, 56)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, Style.Icon.actionHit + Style.Spacing.x3)
                 HStack {
                     Button(action: onClose) {
                         Icon("close").foregroundStyle(Style.Color.secondary)
@@ -135,9 +135,9 @@ struct FullScreenEntryEditor<Context: View>: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, Style.Spacing.x2)
-                .frame(height: 24)
+                .frame(height: Style.Layout.pageHeaderRowHeight)
             }
-            .frame(height: 24)
+            .frame(minHeight: Style.Layout.pageHeaderRowHeight)
             Color.clear.frame(height: 12)
             Rectangle().fill(Style.Color.separator).frame(height: 1)
         }

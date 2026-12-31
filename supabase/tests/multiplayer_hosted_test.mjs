@@ -19,6 +19,7 @@ import { runActivityCenterContract } from "./multiplayer_activity_center_test.mj
 import { runReactionsActivity127, runReactionsNative127 } from "./reactions_activity_127_test.mjs";
 
 import { runSharedFeedActivity130 } from "./shared_feed_activity_130_test.mjs";
+import { runShareLinkActivity136 } from "./share_link_activity_136_test.mjs";
 import { runReminderActivity128 } from "./reminder_activity_128_test.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
@@ -545,7 +546,11 @@ async function runComposer107() {
 let passed = false;
 try {
   await request("/rest/v1/rpc/multiplayer_activity_inbox", { method: "POST", status: 401, body: {} });
-  if (process.argv.includes("--shared-activity-130") || process.argv.includes("--notification-delivery-135")) {
+  if (process.argv.includes("--share-link-activity-136")) {
+    await runShareLinkActivity136({
+      request, signIn, observeSignal: checkRealtime ? observeShare : undefined, onStage: label => { stage = label; }
+    });
+  } else if (process.argv.includes("--shared-activity-130") || process.argv.includes("--notification-delivery-135")) {
     await runSharedFeedActivity130({
       request, signIn, observeSignal: checkRealtime ? observeShare : undefined,
       verifyNotificationDelivery: process.argv.includes("--notification-delivery-135"),

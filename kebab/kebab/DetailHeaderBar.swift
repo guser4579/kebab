@@ -58,6 +58,9 @@ struct DetailHeaderBar<Context: View>: View {
             Text(title)
                 .font(Style.Typography.face(16, .medium))
                 .foregroundColor(Style.Color.primaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Style.Icon.actionHit + Style.Spacing.x2)
 
             HStack {
                 BackChevronButton(action: onBack)
@@ -65,9 +68,9 @@ struct DetailHeaderBar<Context: View>: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Style.Spacing.x4)
-            .frame(height: 24, alignment: .center)
+            .frame(height: Style.Layout.pageHeaderRowHeight, alignment: .center)
         }
-        .frame(height: 24)
+        .frame(minHeight: Style.Layout.pageHeaderRowHeight)
     }
 
 }

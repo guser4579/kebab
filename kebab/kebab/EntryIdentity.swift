@@ -260,15 +260,28 @@ struct IdentityMetadata: View {
 
     var body: some View {
         if typeSize.isAccessibilitySize && !metadata.isEmpty {
-            VStack(alignment: .leading, spacing: Style.Spacing.base) {
-                name
-                time
+            stacked
+        } else if typeSize > .large && !metadata.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                inline.fixedSize(horizontal: true, vertical: false)
+                stacked
             }
         } else {
-            HStack(alignment: .center, spacing: Style.Spacing.x2) {
-                name
-                time.layoutPriority(1)
-            }
+            inline
+        }
+    }
+
+    private var inline: some View {
+        HStack(alignment: .center, spacing: Style.Spacing.x2) {
+            name
+            time.layoutPriority(1)
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: Style.Spacing.base) {
+            name
+            time
         }
     }
 

@@ -5,12 +5,13 @@ struct EntryActionGlyph: View {
     let icon: String
     var count: Int = 0
     var tint = Style.Color.secondary
+    @ScaledMetric(relativeTo: .body) private var glyphSize = Style.Icon.glyph
 
     static let hitInset = (Style.Icon.actionHit - Style.Icon.grid) / 2
 
     var body: some View {
         HStack(spacing: Style.Spacing.base) {
-            Icon(icon)
+            Icon(icon, glyphSize: min(glyphSize, Style.Icon.grid))
             if count > 0 {
                 Text(count.formatted())
                     .font(Style.Typography.meta())
@@ -20,7 +21,7 @@ struct EntryActionGlyph: View {
         }
         .foregroundStyle(tint)
         .padding(.horizontal, Self.hitInset)
-        .frame(height: Style.Icon.actionHit)
+        .frame(minHeight: Style.Icon.actionHit)
         .contentShape(Rectangle())
     }
 }
