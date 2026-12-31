@@ -2140,7 +2140,7 @@ final class NativeProbeTests: XCTestCase {
         let childBody = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "129 child edit")).firstMatch
         let marker = UUID().uuidString.prefix(5)
         func save(_ row: XCUIElement, addition: String) throws {
-            scrollToBody(row)
+            scrollToBody(row, scrollWhileOffscreen: true)
             tap(try XCTUnwrap(moreAction(above: row)))
             let edit = app.buttons["Edit entry"].firstMatch
             XCTAssertTrue(edit.waitForExistence(timeout: 8))
