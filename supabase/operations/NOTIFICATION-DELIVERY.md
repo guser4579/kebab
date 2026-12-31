@@ -71,3 +71,21 @@ discard the wake. APNs acceptance alone establishes no device delivery.
 Pause the badge-only schedule by marking `kebab-notification-badge-137`
 inactive in Cron. The canonical receipts, existing notification
 dispatcher and on-device foreground reconciliation continue to operate.
+
+## Build 138 alert timing
+
+The existing alert job scans every five seconds after the approved
+45-second grouping window. The dispatch payload remains an opaque wake.
+After claiming a group, the app loads a fresh authorized receipt and its
+context through `notification_presentation_138` before local presentation.
+Older compatible clients keep their existing lookups.
+
+Worker logs include provider request and response times, an APNs request ID
+and response status. They exclude raw tokens, identifiers for users or
+content, and notification text. A provider response is separate from
+delivery. The app's local `Latency` log marks receipt of a wake and local
+scheduling. Device notification delivery needs the physical test.
+
+The [schedule script](stage_notification_latency_138.sql) retains the
+existing command and badge job. To restore the prior cadence, change the
+existing alert job schedule back to `15 seconds`.

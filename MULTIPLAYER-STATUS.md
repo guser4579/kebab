@@ -9,6 +9,34 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 138 rollout
+
+Version **1.0 (138)** signed from `4bc5fd5ed57af69054e6f19de7851f50b91130fd` on
+`codex/latency-reliability-138`.
+
+- Cached personal feed rows render while authorization revalidates.
+  Uncached All startup uses a smaller first page with the existing keyset.
+  Initial activation uses one read and Realtime reconnect catches up
+  without rebuilding the feed. The paired simulator launch median was
+  **3,025 ms** versus **2,177 ms** in Build 137. The candidate's in-app
+  cached render milestone was **569 ms** median.
+- The alert path now uses two authorized device requests, down from
+  four for grouped notifications with a parent. The 45-second grouping
+  window is retained and the job scans every **5 seconds**. The privacy
+  decision for direct visible alerts remains open.
+- Applied `20270101050000_notification_latency_138.sql` as
+  `kebab_notification_latency_138_dd4fd05416ff`, version `20261231023749`.
+  The dispatcher runs version **5**. Hosted authorization and Realtime
+  isolation passed and cleaned up all **seven** synthetic accounts.
+- **361 Debug** and **360 Release** tests passed. Native checks covered
+  cacheless launch, offline relaunch, revocation during hydration,
+  exact Activity navigation and badge changes. Physical APNs delivery
+  and physical launch timings remain unverified.
+
+[Latency audit](LATENCY-RELIABILITY-AUDIT.md) ·
+[Verification and recordings](LATENCY-RELIABILITY-VERIFICATION.md) ·
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Latency-Reliability-138-Evidence/Delivery/Verified/Kebab-1.0-138.xcarchive).
+
 ## Client 137 rollout
 
 Version **1.0 (137)** signed from `cae319cac6306ae2b530644fff7f7e0627a77e8d` on

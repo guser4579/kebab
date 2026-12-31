@@ -244,3 +244,17 @@ These notes record the initial rollout gates. Later Build entries and the
   A queued wake for an earlier login cannot restore that account's
   badge. Launch, foreground and reconnect recover from missed wakes.
   [Badge implementation and verification](APP-ICON-BADGE-137-VERIFICATION.md).
+
+## Build 138 startup and delivery timing
+
+- Render the authenticated viewer's cached personal page while the feed
+  revalidates. Cacheless startup requests a small first authorized window.
+  Cold shared rows still require authorization. Initial activation shares
+  startup hydration and later reconnects keep their authorization check.
+- Preserve the existing grouped alert policy. After claiming a wake, fetch
+  the authorized receipt, exact subject and parent in one snapshot. Keep
+  the 45-second group and lower the post-window scan interval to five
+  seconds. Correlate provider requests and outcomes without private data.
+- Direct system alerts and raw APNs badge values require an approved
+  account-safe fallback. The current protected copy and badge rules
+  continue to govern Build 138. [Latency audit](LATENCY-RELIABILITY-AUDIT.md).
