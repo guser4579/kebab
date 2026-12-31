@@ -99,7 +99,7 @@ struct ActivityReplyPreview132Tests {
         #expect(!ActivityChange.Action.unsnooze.suppressesUnreadReply)
     }
 
-    @Test("The reply dot presentation is twice the stable read threshold")
+    @Test("The reply dot holds for 2,700 ms while acknowledgement waits 450 ms")
     func dotPresentation() {
         let visibility = ReplyActivityVisibility.acknowledgementDelay
         #expect(visibility == .milliseconds(450))
