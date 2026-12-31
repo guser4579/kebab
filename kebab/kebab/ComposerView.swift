@@ -274,6 +274,11 @@ struct ComposerView: View {
     var sendLabel = "Send entry"
     let onSent: (String) -> Bool
     var onFocus: (() -> Void)?
+    private struct DraftActivity: Equatable {
+        let focused: Bool
+        let hasContent: Bool
+    }
+    private let draftActivity: ((Bool, Bool) -> Void)?
     private let onInteraction: (() -> Void)?
     var selection: ComposerSelection?
     var onOpenRichText: ((Bool) -> Void)?
@@ -299,7 +304,8 @@ struct ComposerView: View {
          photoDraft: ComposerPhotoDraft? = nil,
          attachedLink: Binding<URL?> = .constant(nil), requestFocus: Binding<Bool> = .constant(false),
          sendLabel: String = "Send entry",
-         onSent: @escaping (String) -> Bool, onFocus: (() -> Void)? = nil,
+         onSent: @escaping (String) -> Bool, draftActivity: ((Bool, Bool) -> Void)? = nil,
+         onFocus: (() -> Void)? = nil,
          onInteraction: (() -> Void)? = nil, fileStager: ComposerFileStager? = nil, selection: ComposerSelection? = nil,
          onOpenRichText: ((Bool) -> Void)? = nil) {
         _text = text
@@ -314,6 +320,7 @@ struct ComposerView: View {
         _requestFocus = requestFocus
         self.sendLabel = sendLabel
         self.onSent = onSent
+        self.draftActivity = draftActivity
         self.onFocus = onFocus
         self.onInteraction = onInteraction
         self.selection = selection
@@ -381,6 +388,11 @@ struct ComposerView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composer-capsule")
+            .onChange(of: DraftActivity(focused: focused,
+                hasContent: !text.isEmpty || attachedLink != nil || !photoDraft.slots.isEmpty || !files.files.isEmpty),
+                initial: true) { _, activity in
+                draftActivity?(activity.focused, activity.hasContent)
+            }
             .padding(.horizontal, Style.Spacing.x4)
             .padding(.bottom, focused ? Style.Spacing.x2 : 0)
             // The contextual sheet and keyboard own the bottom edge while open.

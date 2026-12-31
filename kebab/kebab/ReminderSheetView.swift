@@ -42,6 +42,8 @@ struct ReminderSheetView: View {
     @State private var isSaving = false
     /// Set after a save attempt the OS refused, so the sheet can tell the
     /// truth without lying about an active reminder.
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var refreshedPermission: ReminderAuthorization?
     @State private var permissionRefused = false
     @State private var pastTimeWarning = false
     @FocusState private var isNoteFocused: Bool
@@ -81,7 +83,7 @@ struct ReminderSheetView: View {
     private var isEditingExisting: Bool { existing != nil }
 
     private var remindersUnavailable: Bool {
-        permissionRefused || authorization == .denied
+        permissionRefused || (refreshedPermission ?? authorization) == .denied
     }
 
     var body: some View {
@@ -97,15 +99,31 @@ struct ReminderSheetView: View {
                 noteStep
             }
         }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            let status = await UserNotificationScheduler().authorizationStatus()
+            guard !Task.isCancelled else { return }
+            refreshedPermission = status
+            if status.canDeliver { permissionRefused = false }
+            if step == .note, let target = mode == .random ? randomFireAt : fireAt,
+               ReminderSchedule.isInPast(target) { returnToTiming() }
+        }
     }
 
     // MARK: - Step 1 · Choose when
 
     private var choosingStep: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if pastTimeWarning {
+                Text("That time has passed. Choose a new time to set the reminder.")
+                    .font(Style.Typography.meta())
+                    .foregroundStyle(Style.Color.secondary)
+                    .padding(.horizontal, Style.Layout.entryContentPadding)
+                    .padding(.bottom, 8)
+            }
             // Known-denied permission is worth saying before the user walks
             // the flow, not only at the end of it.
-            if authorization == .denied {
+            if remindersUnavailable {
                 permissionBlock
                     .padding(.bottom, Style.Spacing.x2)
             }
@@ -377,7 +395,7 @@ struct ReminderSheetView: View {
                         }
                     }
 
-                Text("This step is optional")
+                Text("Optional. Only you can see this reminder.")
                     .font(Style.Typography.meta())
                     .foregroundColor(Style.Color.secondary)
                     .padding(.leading, Style.Spacing.base)
@@ -438,11 +456,11 @@ struct ReminderSheetView: View {
 
     private var permissionBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Reminders are off")
+            Text(permissionRefused ? "Reminder wasn’t set. Notifications are off." : "Notifications are off")
                 .font(Style.Typography.face(16, .medium))
                 .foregroundColor(Style.Color.primaryText)
 
-            Text("Turn on notifications so Kebab can bring this back to you.")
+            Text("Allow notifications in Settings, then come back to set your reminder.")
                 .font(Style.Typography.meta())
                 .foregroundColor(Style.Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -454,7 +472,7 @@ struct ReminderSheetView: View {
                     .font(Style.Typography.face(14, .medium))
                     .foregroundColor(Style.Color.primaryText)
                     .padding(.horizontal, Style.Spacing.x4)
-                    .frame(height: 36)
+                    .frame(minHeight: 44)
                     .background(
                         Capsule()
                             .fill(Style.Color.background)
@@ -492,6 +510,11 @@ struct ReminderSheetView: View {
         }
     }
 
+    private func returnToTiming() {
+        pastTimeWarning = true
+        step = mode == .random ? .choosing : .timing
+    }
+
     private func commit() {
         guard !isSaving else { return }
         isNoteFocused = false
@@ -506,15 +529,10 @@ struct ReminderSheetView: View {
             )
         } else {
             target = fireAt
-            guard !ReminderSchedule.isInPast(target) else {
-                // The chosen time lapsed while they were writing the note:
-                // send them back to the step that can fix it.
-                withAnimation(.easeOut(duration: 0.2)) {
-                    pastTimeWarning = true
-                    step = .timing
-                }
-                return
-            }
+        }
+        guard !ReminderSchedule.isInPast(target) else {
+            returnToTiming()
+            return
         }
         isSaving = true
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -526,6 +544,8 @@ struct ReminderSheetView: View {
                 onDismiss()
             case .permissionDenied:
                 withAnimation(.easeOut(duration: 0.2)) { permissionRefused = true }
+            case .timeElapsed:
+                returnToTiming()
             case .notConfigured:
                 onDismiss()
             }

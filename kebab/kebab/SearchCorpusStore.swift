@@ -44,6 +44,10 @@ final class SearchCorpusStore: ObservableObject {
     private let supabase: SupabaseClient
     private let multiplayerEnabled: Bool
     private var userId: UUID?
+    var confirmsEmptyArchive: Bool {
+        hasSnapshot && !isStale && isOnline && !refreshFailed && hasActiveAccount && indexedEntries().isEmpty
+    }
+
     private var isStale = true
     private var refreshGeneration = UUID()
     private var isRefreshing = false

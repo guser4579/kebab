@@ -26,6 +26,7 @@ final class ProfileStore: ObservableObject {
     private var editGeneration = 0
 
     private let repository: ProfileRepository
+    private let supabase: SupabaseClient
     private var userId: UUID?
     private var email: String?
 
@@ -40,6 +41,7 @@ final class ProfileStore: ObservableObject {
     }
 
     init(supabase: SupabaseClient) {
+        self.supabase = supabase
         repository = ProfileRepository(supabase: supabase)
     }
 
@@ -72,12 +74,15 @@ final class ProfileStore: ObservableObject {
 
     /// Pulls current truth from the server; silent on failure (the cached
     /// copy keeps rendering, next open retries).
-    func refresh() async {
-        guard let userId else { return }
+    @discardableResult
+    func refresh() async -> Bool {
+        guard let userId, userId == supabase.auth.currentSession?.user.id else { return false }
+        let session = LocalStore.writeGeneration
         let generation = editGeneration
         do {
             let profile = try await repository.fetchProfile(userId: userId)
-            guard self.userId == userId, generation == editGeneration else { return }
+            guard self.userId == userId, generation == editGeneration, !Task.isCancelled,
+                  session == LocalStore.writeGeneration, userId == supabase.auth.currentSession?.user.id else { return false }
             let fetched = ProfileAvatarSource(path: profile?.avatar_url, revision: profile?.avatar_revision)
             let avatar = avatarRevision == nil ? fetched :
                 ProfileAvatarSource(path: avatarReference, revision: avatarRevision).preferring(fetched)
@@ -86,8 +91,13 @@ final class ProfileStore: ObservableObject {
             avatarRevision = avatar.revision
             hasLoadedIdentity = true
             persistCache()
+            return true
         } catch {
-            if self.userId == userId { hasLoadedIdentity = true }
+            // Existing author rows may still render their known fallback.
+            // Only the return value can establish fresh eligibility.
+            if session == LocalStore.writeGeneration, self.userId == userId,
+               supabase.auth.currentSession?.user.id == userId { hasLoadedIdentity = true }
+            return false
         }
     }
 
@@ -104,7 +114,9 @@ final class ProfileStore: ObservableObject {
     /// only after the server accepts, so a failure leaves the store (and the
     /// caller's staged edits) exactly as they were.
     func applyEdits(displayName rawName: String, avatarEdit: AvatarEdit) async -> Bool {
-        guard let userId else { return false }
+        guard let userId, userId == supabase.auth.currentSession?.user.id else { return false }
+        let session = LocalStore.writeGeneration
+        let generation = editGeneration
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let newName = trimmed.isEmpty ? nil : String(trimmed.prefix(50))
         let previousReference = avatarReference
@@ -122,7 +134,8 @@ final class ProfileStore: ObservableObject {
                 newReference = nil
             }
 
-            guard self.userId == userId else { return false }
+            guard self.userId == userId, session == LocalStore.writeGeneration, generation == editGeneration,
+                  userId == supabase.auth.currentSession?.user.id else { return false }
             let saved = try await repository.upsertProfile(Profile(
                 id: userId,
                 email: email,
@@ -130,7 +143,8 @@ final class ProfileStore: ObservableObject {
                 avatar_url: newReference
             ))
 
-            guard self.userId == userId else { return false }
+            guard self.userId == userId, session == LocalStore.writeGeneration, generation == editGeneration,
+                  userId == supabase.auth.currentSession?.user.id else { return false }
             editGeneration += 1
             displayName = saved.display_name
             avatarReference = saved.avatar_url
@@ -154,6 +168,9 @@ final class ProfileStore: ObservableObject {
     }
 
     private func persistCache() {
+        if let userId, let name = displayName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            FirstExperience(owner: userId).retireIdentity()
+        }
         let cached = CachedProfile(
             displayName: displayName,
             avatarURL: avatarReference,

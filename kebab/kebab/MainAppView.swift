@@ -48,6 +48,10 @@ struct MainAppView: View {
     /// Session-lived registry of per-scope feed stores: every visited scope
     /// stays warm with its own pages, position, and unseen state.
     @StateObject private var scopeCoordinator: FeedScopeCoordinator
+    @State private var composing = false
+    @State private var hasFeedDraft = false
+    @State private var restoredTarget = false
+    private let draftTargetKey: String
     @State private var composerDraft: FeedTextDraft
     private let linkDraftKey: String
     private var composerPhotos: ComposerPhotoDraft { authViewModel.draftPhotos }
@@ -163,6 +167,7 @@ struct MainAppView: View {
         _sharedLink = sharedLink
         let owner = authViewModel.currentUserId?.uuidString ?? "signed-out"
         let textDraftKey = Self.feedDraftKey + "." + owner
+        draftTargetKey = textDraftKey + ".collection"
         linkDraftKey = Self.feedLinkDraftKey + "." + owner
         let defaults = UserDefaults.standard
         // The old application kept a single draft and cleared it on sign-out.
@@ -220,12 +225,9 @@ struct MainAppView: View {
     /// While a collection filter targets the composer, the placeholder is the
     /// active collection/sub-collection name alone — the context is enough.
     private var composerPlaceholder: String {
-        guard let filter = feedViewModel.activeCollectionFilter,
-              let target = collectionsViewModel.collections.first(where: {
-                  $0.id == filter.targetCollectionId
-              })
-        else { return "Make an entry" }
-        return target.name
+        guard let filter = feedViewModel.activeCollectionFilter else { return "Make an entry" }
+        return collectionsViewModel.collections.first { $0.id == filter.targetCollectionId }?.name
+            ?? (collectionsViewModel.hasCompletedInitialLoad ? "Choose a collection" : "Checking collection…")
     }
 
     /// Where the feed currently is — decides what the Collections sheet offers.
@@ -260,7 +262,12 @@ struct MainAppView: View {
     /// Collection name for a scope's empty state; nil for All.
     private func scopeDisplayName(for scope: FeedScope) -> String? {
         guard let id = scope.collectionId else { return nil }
-        return collectionsViewModel.collections.first { $0.id == id }?.name
+        let destinations = collectionsViewModel.collections
+        guard let target = destinations.first(where: { $0.id == id }) else { return nil }
+        if let parent = destinations.first(where: { $0.id == target.parentId }) {
+            return parent.name + "  /  " + target.name
+        }
+        return target.name
     }
 
     private func selectCollection(_ collection: Collection) {
@@ -331,6 +338,13 @@ struct MainAppView: View {
 
     /// One submission path for every composer state (inline and full-screen):
     /// the draft stays editable until the outbox write succeeds.
+    private func rememberDestination() {
+        guard let owner = authViewModel.currentUserId, owner == supabase.auth.currentSession?.user.id else { return }
+        let scope = FeedScope(filter: feedViewModel.activeCollectionFilter)
+        let value = hasFeedDraft ? scope.collectionId.map { (scope.includeSubs ? "p" : "s") + $0.uuidString } : nil
+        UserDefaults.standard.set(value, forKey: draftTargetKey)
+    }
+
     private func sendDraft(_ content: String) -> Bool {
         guard let owner = composerPhotos.owner, owner == supabase.auth.currentSession?.user.id,
               !composerPhotos.blocksSend, !composerFiles.isStaging else { return false }
@@ -341,6 +355,10 @@ struct MainAppView: View {
         // Active collection filter targets the composer: the new
         // entry lands in the filtered collection.
         let targetId = feedViewModel.activeCollectionFilter?.targetCollectionId
+        if let targetId, !collectionsViewModel.collections.contains(where: { $0.id == targetId }) {
+            showTransientNotice("Can’t verify this collection. Choose All or another collection to save.")
+            return false
+        }
         guard let queuedId = feedViewModel.queueEntry(
             content: content,
             files: composerFiles.readyFiles,
@@ -352,6 +370,8 @@ struct MainAppView: View {
             showTransientNotice("Couldn’t save this entry. Your draft is here to try again.")
             return false
         }
+        FirstExperience(owner: owner).keptEntry()
+        UserDefaults.standard.removeObject(forKey: draftTargetKey)
         composerFiles.didEnqueue()
         composerPhotos.didEnqueue()
         composerLink = nil
@@ -466,11 +486,13 @@ struct MainAppView: View {
 
     private func showInvitation(_ invitation: PendingInvitation) {
         guard let user = authViewModel.currentUserId, let repository = feedViewModel.multiplayer else { return }
+        guard invitation.belongs(to: user) else { return }
         var request = invitation
         if let saved = InvitationVault.pending, let proof = request.proof, saved.proof == proof,
-           saved.acceptingUser == nil || saved.acceptingUser == user {
+           saved.belongs(to: user) {
             request = saved
         }
+        request.viewer = user
         request.deferred = false
         if request.proof != nil { InvitationVault.save(request) }
         let id = request.id
@@ -483,6 +505,7 @@ struct MainAppView: View {
         }) { sheet in
             EntryInvitationView(
                 invitation: presented, userID: user, repository: repository,
+                isCurrent: { partialSheets.isDisplaying(id) && authViewModel.currentUserId == user },
                 authorizeArrival: { await arriveAtInvitation($0, invitationID: id) },
                 onDismiss: { sheet.dismiss() }
             )
@@ -492,7 +515,7 @@ struct MainAppView: View {
     private func restoreInvitation() {
         guard let user = authViewModel.currentUserId, onboarding == nil, !partialSheets.isPresented,
               let saved = InvitationVault.pending, !saved.deferred,
-              saved.acceptingUser == nil || saved.acceptingUser == user else { return }
+              saved.belongs(to: user) else { return }
         showInvitation(saved)
     }
 
@@ -500,8 +523,15 @@ struct MainAppView: View {
         guard partialSheets.isDisplaying(invitationID), let user = authViewModel.currentUserId,
               let entry = await feedViewModel.fetchEntry(id: id), !Task.isCancelled,
               partialSheets.isDisplaying(invitationID), authViewModel.currentUserId == user else { return false }
+        let session = LocalStore.writeGeneration
+        // An authorized arrival is real archive history before All catches up.
+        // Retire the first-use scene before the sheet releases its backdrop.
+        FirstExperience(owner: user).keptEntry()
         scopeCoordinator.noteAccessReconciliation(id: entry.root_id ?? entry.id)
         partialSheets.dismiss(invitationID) {
+            guard session == LocalStore.writeGeneration, user == authViewModel.currentUserId,
+                  !reconciledRevocations.contains(entry.root_id ?? entry.id),
+                  !feedViewModel.isEntryDeleted(entry.id) else { return }
             if activityPath.last == .center { pushActivityEntry(entry) }
             else { multiplayerTarget = entry }
             scopeCoordinator.revalidateAllWarm()
@@ -874,6 +904,10 @@ struct MainAppView: View {
                             ScopeFeedView(
                                 store: scopeCoordinator.store(for: scope),
                                 scopeName: scopeDisplayName(for: scope),
+                                suppressEmpty: composing || isComposerEditorOpen || partialSheets.isPresented ||
+                                    onboarding != nil || sharedLink != nil || isSettingsOpen || isSearchActive || !activityPath.isEmpty ||
+                                    multiplayerTarget != nil || isReminderDeepLinkActive,
+                                firstOwner: authViewModel.firstConfirmation ? authViewModel.currentUserId : nil,
                                 feedViewModel: feedViewModel,
                                 containerHeight: geometry.size.height,
                                 bottomClearance: feedEndClearance(in: scope, bottomSafeArea: geometry.safeAreaInsets.bottom),
@@ -1100,8 +1134,15 @@ struct MainAppView: View {
                         if let userId = authViewModel.currentUserId {
                             feedViewModel.configure(userId: userId)
                         }
-                        // SWR: cached page already rendered; revalidate quietly.
-                        scopeCoordinator.activate(.all)
+                        // Restore only a persisted draft destination. Missing destinations
+                        // stay explicit until the author chooses where to save.
+                        if !restoredTarget, feedViewModel.activeCollectionFilter == nil,
+                           let saved = UserDefaults.standard.string(forKey: draftTargetKey),
+                           let id = UUID(uuidString: String(saved.dropFirst())) {
+                            feedViewModel.activeCollectionFilter = saved.first == "p" ? .all(parentId: id) : .single(id: id)
+                        }
+                        restoredTarget = true
+                        scopeCoordinator.activate(FeedScope(filter: feedViewModel.activeCollectionFilter))
                         await collectionsViewModel.loadCollections()
                         // All is stable: warm the newest page of visible parents.
                         scopeCoordinator.prefetch(
@@ -1152,6 +1193,11 @@ struct MainAppView: View {
                         attachedLink: $composerLink,
                         requestFocus: $composerFocusRequest,
                         onSent: { sendDraft($0) },
+                        draftActivity: { focused, work in
+                            composing = focused || work
+                            hasFeedDraft = work
+                            if restoredTarget { rememberDestination() }
+                        },
                         fileStager: composerFiles,
                         selection: composerSelection,
                         onOpenRichText: { openComposer(focused: $0) }
@@ -1398,6 +1444,9 @@ struct MainAppView: View {
                     searchWorkspace = nil
                 }
             }
+            .onChange(of: feedViewModel.activeCollectionFilter?.targetCollectionId) { _, _ in
+                if restoredTarget { rememberDestination() }
+            }
             .onChange(of: collectionsViewModel.collections) { _, _ in searchCorpusStore.rebuildIndex() }
             // Comment quick action: straight into the new entry's thread with
             // the comment composer focused — jot → think with zero extra taps.
@@ -1525,8 +1574,21 @@ struct MainAppView: View {
         }
         .environment(\.showEntryShare) { entry in
             guard !partialSheets.isPresented else { return }
-            partialSheets.present { sheet in
-                MultiplayerShareView(entry: entry, feedViewModel: feedViewModel, onDismiss: { sheet.dismiss() }) { export in
+            guard let owner = authViewModel.currentUserId, owner == entry.user_id, entry.parent_id == nil else { return }
+            let id = UUID()
+            let session = LocalStore.writeGeneration
+            let visit = InvitationVisit()
+            partialSheets.present(id: id, onDismiss: {
+                if visit.offered, session == LocalStore.writeGeneration, authViewModel.currentUserId == owner {
+                    FirstExperience(owner: owner).retireIdentity()
+                }
+            }) { sheet in
+                MultiplayerShareView(entry: entry, feedViewModel: feedViewModel,
+                    profile: profileStore, visit: visit, isCurrent: {
+                        session == LocalStore.writeGeneration && partialSheets.isDisplaying(id) &&
+                        authViewModel.currentUserId == owner && !reconciledRevocations.contains(entry.id) &&
+                        !feedViewModel.isEntryDeleted(entry.id)
+                    }, onDismiss: { sheet.dismiss() }) { export in
                     sheet.dismiss {
                         guard authViewModel.currentUserId == export.viewerID,
                               !reconciledRevocations.contains(export.entryID),

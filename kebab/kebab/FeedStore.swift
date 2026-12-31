@@ -58,7 +58,7 @@ final class FeedStore: ObservableObject {
     /// Written by the scroll container; read by send/arrival logic.
     @Published var isAtLiveEdge: Bool = true
     @Published private(set) var hasLoadedOnce: Bool = false
-    private(set) var hasAuthoritativePage = false
+    @Published private(set) var hasAuthoritativePage = false
     @Published private(set) var isLoadingOlder: Bool = false
 
     private(set) var hasMoreHistory: Bool = true
@@ -264,7 +264,15 @@ final class FeedStore: ObservableObject {
             if scope == .all { LatencyDiagnostics.mark(.feedHydrationStarted, since: LatencyDiagnostics.launchStart) }
             let rows = try await fetchPage(limit: limit, before: nil)
             if scope == .all { LatencyDiagnostics.mark(.feedResponse, since: started, count: rows.count) }
-            hasAuthoritativePage = true
+            guard belongsToSession, !Task.isCancelled else { return }
+            if !hasAuthoritativePage { hasAuthoritativePage = true }
+            if scope == .all, !rows.isEmpty, let owner {
+                let experience = FirstExperience(owner: owner)
+                experience.keptEntry()
+                if rows.contains(where: { $0.entry.user_id == owner && $0.entry.share_context_id != nil }) {
+                    experience.retireIdentity()
+                }
+            }
             if usesActivityOrder {
                 let firstPage = oldestCursor == nil
                 let returned = Set(rows.map(\.entry.id))
@@ -294,7 +302,7 @@ final class FeedStore: ObservableObject {
             saveCache()
             if scope == .all { LatencyDiagnostics.mark(.feedReconciled, since: started, count: rows.count) }
         } catch {
-            if !Task.isCancelled, !hasLoadedOnce && belongsToSession { initialLoadFailed = true }
+            if !Task.isCancelled, (!hasLoadedOnce || entries.isEmpty) && belongsToSession { initialLoadFailed = true }
         }
     }
 

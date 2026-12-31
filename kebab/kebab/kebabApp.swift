@@ -135,10 +135,12 @@ struct RootView: View {
         if let link = SharedEntryLink(url: url) {
             sharedLink = link
         } else if var request = PendingInvitation(url: url) {
-            if let saved = InvitationVault.pending, saved.proof == request.proof {
+            if let saved = InvitationVault.pending, saved.proof == request.proof,
+               let viewer = authViewModel.currentUserId, saved.belongs(to: viewer) {
                 request = saved
                 request.deferred = false
             }
+            request.viewer = authViewModel.currentUserId
             if request.proof != nil { InvitationVault.save(request) }
             onboarding = request
         }

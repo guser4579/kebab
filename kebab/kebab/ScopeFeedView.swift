@@ -58,6 +58,8 @@ struct ScopeFeedView: View {
     @ObservedObject var store: FeedStore
     /// Scoped collection name for the empty state; nil for All.
     let scopeName: String?
+    let suppressEmpty: Bool
+    let firstOwner: UUID?
     @ObservedObject var feedViewModel: FeedViewModel
     let containerHeight: CGFloat
     let bottomClearance: CGFloat
@@ -108,11 +110,20 @@ struct ScopeFeedView: View {
                         Button("Retry") { Task { await store.revalidateNewest() } }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if store.hasLoadedOnce, let scopeName {
-                    // An empty collection is a valid destination, not an error.
-                    collectionEmptyState(name: scopeName)
-                } else if store.hasLoadedOnce {
-                    AllFeedEmptyStateView()
+                } else if store.hasAuthoritativePage {
+                    if !suppressEmpty {
+                        if store.scope != .all {
+                            collectionEmptyState(name: scopeName)
+                        } else if let firstOwner, !FirstExperience(owner: firstOwner).hasKeptEntry {
+                            AllFeedEmptyStateView()
+                        } else {
+                            Text("No entries here").font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else {
+                        Color.clear
+                    }
                 } else {
                     feedSkeleton
                 }
@@ -233,33 +244,23 @@ struct ScopeFeedView: View {
     /// from the 24-character display rule: the full stored name shows here,
     /// wrapping naturally within a capped width. Chips and other compact
     /// labels keep the truncated form.
-    private func collectionEmptyState(name: String) -> some View {
-        Text("Add entries to \(name)")
-            .font(Style.Typography.meta())
-            .lineSpacing(Style.Typography.metaLineHeight - 14)
-            .multilineTextAlignment(.center)
-            .foregroundColor(Style.Color.secondary)
-            .overlay(alignment: .topLeading) {
-                Text("·")
-                    .font(Style.Typography.mono(size: 12))
-                    .foregroundColor(Style.Color.secondary)
-                    .opacity(0.35)
-                    .offset(x: -18, y: -16)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                Text("+")
-                    .font(Style.Typography.mono(size: 11))
-                    .foregroundColor(Style.Color.secondary)
-                    .opacity(0.3)
-                    .offset(x: 16, y: 14)
-            }
-            // Cap the wrap width so long names break into centered lines
-            // instead of running edge-to-edge.
-            .frame(maxWidth: 280)
-            .padding(.horizontal, Style.Spacing.emptyStateMargin)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Add entries to \(name)")
+    private func collectionEmptyState(name: String?) -> some View {
+        VStack(spacing: 10) {
+            Text(name ?? "Collection unavailable")
+                .font(Style.Typography.body())
+                .foregroundStyle(Style.Color.primaryText)
+            Text(name == nil ? "Choose All or another collection." :
+                    "Write here, or choose Add to collection from an entry’s menu.")
+                .font(Style.Typography.meta())
+                .foregroundStyle(Style.Color.secondary)
+                .lineSpacing(4)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 300)
+        .padding(.horizontal, Style.Spacing.emptyStateMargin)
+        .padding(.bottom, 60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Three-state FAB (All only)

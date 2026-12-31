@@ -91,7 +91,13 @@ struct EntryActionSheetView: View {
                 }
 
                 if canEdit && !entry.isTombstone {
-                    deleteSection.padding(.top, Style.Spacing.x4 + Style.Spacing.x2)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        deleteSection
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .padding(.top, 20)
                 }
             }
             .padding(.top, 12)
@@ -140,9 +146,11 @@ struct EntryActionSheetView: View {
                 .padding(.horizontal, Style.Spacing.x4 + Style.Spacing.x2)
                 .frame(height: 36)
                 .background(Capsule().fill(Style.Color.destructive.opacity(0.12)))
-                .contentShape(Capsule())
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isComment ? "Delete comment" : "Delete entry")
     }
 }

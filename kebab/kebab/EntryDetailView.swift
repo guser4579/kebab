@@ -238,7 +238,8 @@ struct EntryDetailView: View {
                 ComposerView(
                     text: replyText,
                     maxHeight: geometry.size.height * Style.Layout.composerMaxHeightFraction,
-                    placeholder: "Add comment", stagesPastedLinks: true, photoDraft: replyEditor.photos,
+                    placeholder: displayedRootEntry.share_context_id != nil ? "Reply to everyone" : "Add comment",
+                    stagesPastedLinks: true, photoDraft: replyEditor.photos,
                     attachedLink: $replyEditor.link, requestFocus: $composerFocusRequest, sendLabel: "Send comment", onSent: sendReply,
                     fileStager: replyEditor.files, selection: replyEditor.selection,
                     onOpenRichText: { openReplyEditor(focused: $0) }

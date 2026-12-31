@@ -1,101 +1,311 @@
+import PhotosUI
 import SwiftUI
 import Supabase
 import UniformTypeIdentifiers
 
+/// Scoped to the presenter request. Dismissing the picker never ends this visit.
+final class InvitationVisit {
+    var offered = false
+}
+
 struct MultiplayerShareView: View {
     let entry: Entry
     let feedViewModel: FeedViewModel
+    @ObservedObject var profile: ProfileStore
+    let visit: InvitationVisit
+    let isCurrent: () -> Bool
     let onDismiss: () -> Void
     let onSendToAI: (EntryMarkdownExport) -> Void
-    @State private var preparingMarkdown = false
-    @State private var enteringEmail = false
-    @State private var email = ""
+
+    @State private var flow = InvitationContinuation()
+    @State private var name = ""
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var photo: UIImage?
+    @State private var loadingPhoto = false
     @State private var busy = false
+    @State private var failure: String?
+    @State private var expiry: Date?
+    @State private var height: CGFloat = 0
+    @State private var task: Task<Void, Never>?
+    @FocusState private var field: Field?
+    @AccessibilityFocusState private var errorFocused: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var notices: TransientNoticeCenter
+    private enum Field { case name, email }
+
+    private var owner: UUID { entry.user_id }
+    private var key: String { "\(owner).\(entry.id).reusable-invitation" }
+    private var guidance: FirstExperience { FirstExperience(owner: owner) }
+    private var active: Bool {
+        !Task.isCancelled && isCurrent() && scenePhase == .active &&
+        feedViewModel.currentUserId == owner && feedViewModel.multiplayer?.supabase.auth.currentSession?.user.id == owner
+    }
+    private var title: String? {
+        switch flow.step {
+        case .menu: nil
+        case .email: "Share by email"
+        case .confirmCopy: "Copy Link"
+        case .identity: "Help them recognize you"
+        }
+    }
 
     var body: some View {
-        EntryPartialSheet(title: enteringEmail ? "Share by email" : nil, onDismiss: onDismiss) {
-            VStack(spacing: 0) {
-                if enteringEmail {
-                    TextField("Recipient’s email", text: $email,
-                              prompt: Text("Recipient’s email").foregroundStyle(Style.Color.tertiary))
-                        .font(Style.Typography.body())
-                        .foregroundStyle(Style.Color.primaryText)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.emailAddress)
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-                        .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                        .disabled(busy)
-                    EntryPartialSheetPrimary(
-                        title: busy ? "Sharing…" : "Share",
-                        disabled: busy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ) { Task { await share() } }
-                    .padding(.top, Style.Spacing.x4)
-                    EntryPartialSheetBack { enteringEmail = false }
-                        .disabled(busy)
-                        .padding(.top, Style.Spacing.base)
-                } else {
-                    EntryPartialSheetRow(title: "Share by email", action: {
-                        enteringEmail = true
-                    }) { Icon("email") } trailing: { EmptyView() }
-                    .disabled(busy)
-                    EntryPartialSheetRow(title: "Copy Link", action: {
-                        Task { await copyLink() }
-                    }) { Icon("link-02") } trailing: { EmptyView() }
-                    .disabled(busy)
-                    if !entry.isContentHidden {
-                        EntryPartialSheetRow(title: preparingMarkdown ? "Preparing Markdown…" : "Send to AI", action: {
-                            preparingMarkdown = true
-                        }) { Icon("ai-brain-03") } trailing: { EmptyView() }
-                        .disabled(busy || preparingMarkdown)
-                        .accessibilityIdentifier("share-send-to-ai")
+        EntryPartialSheet(title: title, contentHandlesScrolling: true, onDismiss: onDismiss) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let failure {
+                        explanation(failure)
+                            .accessibilityFocused($errorFocused)
+                            .padding(.bottom, 12)
+                    }
+                    switch flow.step {
+                    case .menu: menu
+                    case .identity: identity
+                    case .email: emailForm
+                    case .confirmCopy:
+                        invitationTerms
+                        EntryPartialSheetPrimary(title: busy ? "Copying…" : "Copy Link") {
+                            perform { await finish(email: nil) }
+                        }
+                        back
                     }
                 }
+                .disabled(busy)
+                .padding(.top, 12)
+                .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .disabled(preparingMarkdown)
-            .padding(.top, 12)
-            .padding(.bottom, EntryPartialSheetMetrics.bottomInset)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .frame(maxHeight: height > 0 ? height : nil)
+            .id(flow.step)
         }
-        .task(id: preparingMarkdown) {
-            if preparingMarkdown { await prepareMarkdown() }
+        .onAppear { expiry = InvitationVault.read(ReusableInvitationDraft.self, key: key)?.expiresAt }
+        .onDisappear { task?.cancel() }
+        .onChange(of: failure) { _, error in errorFocused = error != nil }
+        .task(id: pickerItem) {
+            guard let item = pickerItem else { return }
+            loadingPhoto = true
+            failure = nil
+            let bytes = try? await item.loadTransferable(type: Data.self)
+            guard !Task.isCancelled, pickerItem == item else { return }
+            loadingPhoto = false
+            pickerItem = nil
+            guard isCurrent(), case .identity = flow.step else { return }
+            if let bytes, let image = ImageDecode.downsampled(bytes, maxPixel: 1200) {
+                photo = image
+            } else {
+                failure = "Couldn’t read the photo. Choose another or continue without it."
+            }
         }
+    }
+
+    private func explanation(_ text: String) -> some View {
+        Text(text)
+            .font(Style.Typography.meta())
+            .foregroundStyle(Style.Color.secondary)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+    }
+
+    private var invitationTerms: some View {
+        let validity: String
+        if let expiry, expiry > .now {
+            validity = "This link expires \(expiry.formatted(date: .abbreviated, time: .shortened))."
+        } else {
+            validity = "New links expire seven days after creation."
+        }
+        return explanation("Anyone with the link can preview the entry and choose to join. " + validity)
+            .padding(.bottom, 14)
+    }
+
+    @ViewBuilder private var menu: some View {
+        invitationTerms
+        EntryPartialSheetRow(title: "Share by email", action: { choose(.email) }) {
+            Icon("email")
+        } trailing: { EmptyView() }
+        EntryPartialSheetRow(title: "Copy Link", action: { choose(.link) }) {
+            Icon("link-02")
+        } trailing: { EmptyView() }
+        if !entry.isContentHidden {
+            Divider().padding(.horizontal, Style.Layout.entryContentPadding).padding(.vertical, 8)
+            EntryPartialSheetRow(title: "Send to AI", action: {
+                perform { await prepareMarkdown() }
+            }) { Icon("ai-brain-03") } trailing: { EmptyView() }
+            .accessibilityIdentifier("share-send-to-ai")
+            explanation("Choose where to share a Markdown copy. It can include names, comments, replies, collection names and attachment descriptions.")
+        }
+        if busy { ProgressView().padding(.top, 8) }
+    }
+
+    private var back: some View {
+        EntryPartialSheetBack {
+            failure = nil
+            field = nil
+            flow.step = .menu
+        }.padding(.top, 4)
+    }
+
+    private func input(_ label: String, text: Binding<String>, target: Field) -> some View {
+        TextField(label, text: text, prompt: Text(label).foregroundStyle(Style.Color.secondary))
+            .font(Style.Typography.body())
+            .foregroundStyle(Style.Color.primaryText)
+            .keyboardType(target == .email ? .emailAddress : .default)
+            .textInputAutocapitalization(target == .email ? .never : .words)
+            .autocorrectionDisabled()
+            .textContentType(target == .email ? .emailAddress : nil)
+            .focused($field, equals: target)
+            .submitLabel(.done)
+            .onSubmit { field = nil }
+            .padding(.vertical, 12).padding(.horizontal, 16)
+            .frame(minHeight: 48)
+            .background(Style.Color.composerBackground, in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, Style.Layout.entryContentPadding)
+    }
+
+    @ViewBuilder private var emailForm: some View {
+        invitationTerms
+        input("Recipient’s email", text: $flow.email, target: .email)
+        let address = flow.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        EntryPartialSheetPrimary(title: busy ? "Sharing…" : "Share", disabled: busy || address.isEmpty) {
+            perform { await finish(email: address) }
+        }
+        .padding(.top, Style.Spacing.x4)
+        back
+    }
+
+    @ViewBuilder private var identity: some View {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let photoTitle = profile.avatarReference == nil ? "Add photo (optional)" : "Change photo"
+        explanation("Your name and photo appear on invitations and in other shared entries. Saving updates your Kebab profile.")
+        HStack(spacing: 14) {
+            Group {
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                } else if let reference = profile.avatarReference {
+                    JournalThumbnail(reference: reference)
+                } else {
+                    Circle().fill(Style.Color.composerBackground)
+                        .overlay {
+                            if trimmed.isEmpty {
+                                Image(systemName: "person").foregroundStyle(Style.Color.secondary)
+                            } else {
+                                Text(trimmed.prefix(1).uppercased()).font(Style.Typography.body())
+                            }
+                        }
+                }
+            }
+            .frame(width: 44, height: 44).clipShape(Circle()).accessibilityHidden(true)
+            if photo != nil {
+                Button("Remove selected photo") { photo = nil; failure = nil }
+            } else {
+                PhotosPicker(selection: $pickerItem, matching: .images) {
+                    Text(loadingPhoto ? "Loading photo…" : photoTitle)
+                        .frame(minHeight: 44)
+                }
+                .disabled(loadingPhoto)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(Style.Typography.body())
+        .foregroundStyle(Style.Color.linkAccent)
+        .padding(.horizontal, Style.Layout.entryContentPadding)
+        .padding(.vertical, 12)
+        input("Name or nickname", text: $name, target: .name)
+            .onChange(of: name) { _, value in
+                if value.count > 50 { name = String(value.prefix(50)) }
+            }
+        EntryPartialSheetPrimary(title: busy ? "Saving…" : "Save and continue",
+                                 disabled: busy || loadingPhoto || trimmed.isEmpty) {
+            perform {
+                guard await authorize() else { return }
+                let saved = await profile.applyEdits(displayName: trimmed, avatarEdit: photo.map(ProfileStore.AvatarEdit.replace) ?? .keep)
+                guard active else { return }
+                if saved { resume() }
+                else { failure = "Couldn’t save your profile. Try again or continue without the change." }
+            }
+        }
+        .padding(.top, 16)
+        Button("Continue without a name", action: resume)
+            .font(Style.Typography.body())
+            .foregroundStyle(Style.Color.primaryText)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .padding(.top, 4)
+    }
+
+    private func perform(_ work: @escaping @MainActor () async -> Void) {
+        guard active, !busy else { return }
+        failure = nil
+        busy = true
+        task = Task { @MainActor in
+            defer { busy = false }
+            if active { await work() }
+        }
+    }
+
+    private func authorize() async -> Bool {
+        guard active else { return false }
+        do {
+            let root = try await feedViewModel.authorizedEntry(id: entry.id)
+            guard active else { return false }
+            guard let root, root.id == entry.id, root.user_id == owner, root.parent_id == nil,
+                  !root.isTombstone, !root.isContentHidden else {
+                failure = "This entry is no longer available to share."
+                return false
+            }
+            if root.share_context_id != nil { guidance.retireIdentity() }
+            return true
+        } catch {
+            if active { failure = "Couldn’t check this entry. Connect and try again." }
+            return false
+        }
+    }
+
+    private func choose(_ method: InvitationMethod) {
+        perform {
+            guard await authorize() else { return }
+            let known = InvitationVault.read(ReusableInvitationDraft.self, key: key)?.expiresAt != nil
+            if known { guidance.retireIdentity() }
+            let confirmed = guidance.identityRetired ? false : await profile.refresh()
+            guard active else { return }
+            let offer = guidance.canOfferName(confirmed: confirmed, name: profile.displayName, hasShared: known)
+            flow.choose(method, offer: offer)
+            if offer { visit.offered = true }
+            else if method == .link { await send(email: nil) }
+        }
+    }
+
+    private func resume() {
+        guard active, case .identity = flow.step else { return }
+        guidance.retireIdentity()
+        failure = nil
+        photo = nil
+        pickerItem = nil
+        loadingPhoto = false
+        field = nil
+        flow.resume()
     }
 
     private func prepareMarkdown() async {
-        defer { preparingMarkdown = false }
         do {
-            guard let export = try await feedViewModel.markdownExport(entryID: entry.id) else {
-                if !Task.isCancelled { notices.show("This entry isn’t available to export.", tone: .error) }
-                return
-            }
-            if !Task.isCancelled { onSendToAI(export) }
+            let export = try await feedViewModel.markdownExport(entryID: entry.id)
+            guard active else { return }
+            if let export { onSendToAI(export) }
+            else { failure = "This entry isn’t available to export." }
         } catch {
-            if !Task.isCancelled {
-                notices.show("Couldn’t prepare Markdown. Connect and try again.", tone: .error)
-            }
+            if active { failure = "Couldn’t prepare Markdown. Connect and try again." }
         }
     }
 
-    private func share() async {
-        await send(email: email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-    }
-
-    private func copyLink() async {
-        await send(email: nil)
+    private func finish(email: String?) async {
+        guard await authorize() else { return }
+        await send(email: email)
     }
 
     private func send(email address: String?) async {
-        guard !busy, let repository = feedViewModel.multiplayer,
-              let owner = feedViewModel.currentUserId,
-              repository.supabase.auth.currentSession?.user.id == owner else { return }
-        busy = true
-        defer { busy = false }
-
-        let key = "\(owner).\(entry.id).reusable-invitation"
+        guard active, let repository = feedViewModel.multiplayer else { return }
         var draft = InvitationVault.read(ReusableInvitationDraft.self, key: key) ?? ReusableInvitationDraft()
         if !draft.isCurrent { draft = ReusableInvitationDraft() }
         guard InvitationVault.write(draft, key: key) else {
@@ -105,9 +315,14 @@ struct MultiplayerShareView: View {
         do {
             if draft.expiresAt == nil {
                 draft.expiresAt = try await repository.createInvitation(entryID: entry.id, operation: draft.operation)
-                InvitationVault.write(draft, key: key)
+                guard active else { return }
+                guard InvitationVault.write(draft, key: key) else {
+                    failure = "Couldn’t keep the link. Try again."
+                    return
+                }
+                expiry = draft.expiresAt
             }
-            guard repository.supabase.auth.currentSession?.user.id == owner else { return }
+            guard active else { return }
             if let address {
                 let deliveryKey = "\(key).delivery"
                 let saved = InvitationVault.read(InvitationOperation.self, key: deliveryKey)
@@ -123,20 +338,24 @@ struct MultiplayerShareView: View {
                     return
                 }
                 try await repository.sendInvitation(entryID: entry.id, operation: delivery)
-                guard repository.supabase.auth.currentSession?.user.id == owner else { return }
+                guard active else { return }
                 InvitationVault.clear(deliveryKey)
-                enteringEmail = false
-                email = ""
+                flow = InvitationContinuation()
                 notices.show("Invitation sent", tone: .success)
             } else {
+                guard draft.isCurrent else {
+                    failure = "This link expired. Choose Copy Link to make a new one."
+                    return
+                }
                 let url = draft.operation.link.url
                 UIPasteboard.general.setItems([[UTType.url.identifier: url]], options: [.localOnly: true])
+                flow.step = .menu
                 notices.show("Link copied", tone: .success)
             }
+            guidance.retireIdentity()
             await feedViewModel.refreshSharedEntry(entry.id)
         } catch {
-            guard !Task.isCancelled,
-                  repository.supabase.auth.currentSession?.user.id == owner else { return }
+            guard active else { return }
             let message: String
             switch (error as? PostgrestError)?.code {
             case "K1181": message = "Reattach the older file or photo, then try sharing again."
@@ -150,7 +369,7 @@ struct MultiplayerShareView: View {
                     message = address == nil ? "Couldn’t create a link. Try again." : "Couldn’t send the invitation. Try again."
                 }
             }
-            notices.show(message, tone: .error)
+            failure = message
         }
     }
 }
@@ -552,7 +771,13 @@ struct MultiplayerActivityView: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Loading activity")
                 } else if empty {
-                    Text("No activity yet")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No activity yet")
+                            .font(Style.Typography.body())
+                            .foregroundStyle(Style.Color.primaryText)
+                        Text("Replies, reactions and reminders will appear here.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .font(Style.Typography.meta())
@@ -565,7 +790,7 @@ struct MultiplayerActivityView: View {
     private func refresh(followingSignal: Bool = false, retrying: Bool = false) async {
         let viewer = repository.supabase.auth.currentSession?.user.id
         let local = InvitationVault.pending
-        savedInvitation = local?.acceptingUser == nil || local?.acceptingUser == viewer ? local : nil
+        savedInvitation = viewer.flatMap { local?.belongs(to: $0) == true ? local : nil }
         async let page: Void = activity.refresh(followingSignal: followingSignal, retrying: retrying)
         await activity.refreshDecisions()
         await page

@@ -407,6 +407,17 @@ nonisolated final class OutboxStore: @unchecked Sendable {
     }
 
     /// Retire only records attributed to the account whose session ended.
+    /// Mirror purge's scope, including media-only drafts and mutations.
+    func hasPendingWork(owner: UUID) -> Bool {
+        if loadAll().contains(where: { $0.authorUserId == owner }) ||
+            !loadReplies(owner: owner).isEmpty || !loadChecklistChanges(owner: owner).isEmpty ||
+            !loadResurfaces(owner: owner).isEmpty { return true }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return true }
+        return names.contains {
+            $0.hasPrefix(owner.uuidString) && ($0.hasSuffix(".draft") || $0.hasSuffix(".draftfiles"))
+        }
+    }
+
     func purge(owner: UUID) {
         for entry in loadAll() where entry.authorUserId == owner { remove(entry) }
         for url in draftRecords(withExtension: "draft") where url.lastPathComponent.hasPrefix(owner.uuidString) {

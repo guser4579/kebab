@@ -1375,7 +1375,9 @@ final class FeedViewModel: ObservableObject {
         let (comments, people) = try await (replies, participantList)
         let confirmed = try await repository.fetchEntry(id: entryID)
         guard !Task.isCancelled, currentUserId == viewer, supabase.auth.currentSession?.user.id == viewer,
-              let confirmed, confirmed.share_context_id == root.share_context_id else { return nil }
+              let confirmed, confirmed.id == entryID, confirmed.user_id == viewer, confirmed.parent_id == nil,
+              !confirmed.isContentHidden, !confirmed.isTombstone, !isEntryDeleted(entryID),
+              confirmed.share_context_id == root.share_context_id else { return nil }
 
         return EntryMarkdownExport.make(root: confirmed, replies: comments, viewer: viewer,
                                         collection: context, participants: people)

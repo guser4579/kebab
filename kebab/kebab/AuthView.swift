@@ -18,13 +18,7 @@ struct AuthView: View {
     @State private var isKeyboardVisible = false
     @FocusState private var isCodeFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Measured height of the welcome copy + CTA + legal block, so the demo
-    /// stack overlay can bottom out above it without ever pushing it around.
-    @State private var welcomeCopyHeight: CGFloat = 0
-    /// Measured height of the wordmark, so the demo stack overlay knows where
-    /// the open field below it begins.
-    @State private var wordmarkHeight: CGFloat = 0
-
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var bottomButtonPadding: CGFloat {
         isKeyboardVisible ? 12 : 40
     }
@@ -32,13 +26,6 @@ struct AuthView: View {
     var body: some View {
         ZStack {
             Style.Color.background
-                .ignoresSafeArea()
-
-            // One shared living field for the whole auth journey — mounted
-            // once at the flow root, so moving between welcome, email, and
-            // code never respawns the composition. Purely decorative: no
-            // layout participation, no touches.
-            MetaballBackground()
                 .ignoresSafeArea()
 
             Group {
@@ -66,118 +53,69 @@ struct AuthView: View {
     // MARK: - Welcome
 
     private var welcomeScreen: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                Text("kebab")
-                    .font(Style.Typography.authWordmark())
-                    .foregroundColor(Style.Color.primaryText)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                        wordmarkHeight = $0
-                    }
-                    .padding(.top, Style.Spacing.x4)
-
-                // Open space lives here, between the wordmark and the
-                // bottom-anchored copy + CTA group, so headline → sub-copy
-                // → button read as one intentional composition.
-                Spacer(minLength: Style.Spacing.x4)
-
-                // Everything below the spacer is measured as one block so the
-                // demo stack knows exactly where the locked copy begins.
+        GeometryReader { geometry in
+            ScrollView {
                 VStack(spacing: 0) {
-                Group {
+                    Text("kebab")
+                        .font(Style.Typography.authWordmark())
+                        .padding(.top, 16)
+                    Spacer(minLength: 20)
+                    if !typeSize.isAccessibilitySize && geometry.size.height >= 530 {
+                        WelcomeDemoStackView()
+                            .frame(maxHeight: geometry.size.height < 680 ? 194 : 286)
+                            .padding(.horizontal, 16)
+                        Spacer(minLength: 24)
+                    }
                     Text("Keep what you notice")
                         .font(Style.Typography.authTitle())
-                        .foregroundColor(Style.Color.primaryText)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-
-                    Text("Like texting yourself, but better. A private place for thoughts, links, questions, and the little things you want to come back to.")
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Save a thought, a link, a question. Come back to it when there’s more.")
                         .font(Style.Typography.body())
-                        .foregroundColor(Style.Color.primaryText)
-                        .lineSpacing(Style.Typography.bodyLineHeight - 16)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, Style.Spacing.x3)
-                        .padding(.horizontal, Style.Layout.entryContentPadding + Style.Spacing.x2)
-                }
-                .frame(maxWidth: .infinity)
-
-                Button {
-                    flow = .email
-                } label: {
-                    ZStack {
-                        Text("Continue with email")
-                            .font(Style.Typography.authButton())
-                            .foregroundColor(Style.Color.primaryText)
-
-                        HStack(spacing: 0) {
-                            Icon("email")
-                                .foregroundColor(Style.Color.primaryText)
-                                .padding(.leading, Style.Spacing.composerPaddingLeft)
-                            Spacer(minLength: 0)
+                        .lineSpacing(4)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                    Button { flow = .email } label: {
+                        HStack(spacing: 12) {
+                            Icon("email").accessibilityHidden(true)
+                            Text("Continue with email").font(Style.Typography.authButton())
                         }
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: Style.Layout.composerSingleLineHeight)
+                        .background(Style.Color.composerBackground, in: Capsule())
                     }
-                    .frame(height: Style.Layout.composerSingleLineHeight)
-                    .frame(maxWidth: .infinity)
-                    .background(Style.Color.composerBackground, in: Capsule())
-                }
-                .disabled(viewModel.isLoading)
-                .padding(.top, 24)
-                .padding(.horizontal, Style.Layout.entryContentPadding)
-
-                legalText
-                    .font(Style.Typography.meta())
-                    .multilineTextAlignment(.center)
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isLoading)
                     .padding(.top, 24)
-                    // Measured from the physical bottom edge — the screen
-                    // ignores the bottom container inset below — so the
-                    // legal line sits low in the home-indicator band while
-                    // staying clear of the indicator itself.
-                    .padding(.bottom, 24)
-                    .padding(.horizontal, Style.Layout.entryContentPadding)
+                    legalText.font(Style.Typography.meta()).padding(.top, 16)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                    welcomeCopyHeight = $0
-                }
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Style.Color.primaryText)
+                .padding(.horizontal, Style.Layout.entryContentPadding)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .overlay(alignment: .topLeading) {
-                welcomeDemoStack(geo: geo)
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        // The copy block anchors to the physical bottom (its own 24pt
-        // padding is the entire clearance) instead of stacking padding on
-        // top of the 34pt home-indicator inset, which read as a dead band
-        // under the legal text. `.container` only — never the keyboard.
-        .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    /// Positions the ambient demo-entry deck in the open region between the
-    /// wordmark and the locked copy block. An overlay (not a layout
-    /// participant), so the cycling cards can never move the headline or CTA.
-    /// The deck occupies one stable location: every front card starts at the
-    /// same fixed top edge and shorter cards simply end higher. The deck
-    /// bottoms out against the copy block, so spare room reads as breathing
-    /// space under the wordmark. It renders full-width, scaling down only
-    /// when the tallest example genuinely cannot fit (short screens).
-    private func welcomeDemoStack(geo: GeometryProxy) -> some View {
-        let copyHeight = welcomeCopyHeight > 0 ? welcomeCopyHeight : 260
-        let markHeight = wordmarkHeight > 0 ? wordmarkHeight : 32
-        let regionTop = Style.Spacing.x4 + markHeight + Style.Spacing.x4
-        let stackBottom = geo.size.height - copyHeight - Style.Spacing.x3
-        let scale = min(1, max(0.75, (stackBottom - regionTop) / WelcomeDemoStackView.designHeight))
-        let top = max(regionTop, stackBottom - WelcomeDemoStackView.designHeight * scale)
-
-        return WelcomeDemoStackView()
-            .frame(width: geo.size.width)
-            .scaleEffect(scale, anchor: .top)
-            .offset(y: top)
-            .allowsHitTesting(false)
+    // Keep the input and recovery controls reachable with the keyboard up,
+    // including the smallest screen at accessibility sizes.
+    private func form<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0, content: content)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 
     // MARK: - Email
 
     private var emailScreen: some View {
-        VStack(spacing: 0) {
+        form {
             authHeader {
                 viewModel.email = ""
                 viewModel.resetFlow()
@@ -204,7 +142,7 @@ struct AuthView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 40)
+            .padding(.top, isKeyboardVisible ? 16 : 40)
 
             Spacer(minLength: 0)
 
@@ -240,6 +178,7 @@ struct AuthView: View {
             }
 
             TextField("", text: $viewModel.email)
+                .accessibilityLabel("Email address")
                 .font(Style.Typography.composerText())
                 .foregroundColor(Style.Color.primaryText)
                 .textContentType(.emailAddress)
@@ -253,7 +192,7 @@ struct AuthView: View {
     // MARK: - Code (OTP)
 
     private var codeScreen: some View {
-        VStack(spacing: 0) {
+        form {
             authHeader {
                 viewModel.email = ""
                 viewModel.resetFlow()
@@ -288,7 +227,7 @@ struct AuthView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 40)
+            .padding(.top, isKeyboardVisible ? 16 : 40)
 
             Spacer(minLength: 0)
 
@@ -309,7 +248,8 @@ struct AuthView: View {
                 }
                 .font(Style.Typography.authButton())
                 .foregroundColor(Style.Color.primaryText)
-                .padding(.top, 28)
+                .frame(minHeight: 44)
+                .padding(.top, isKeyboardVisible ? 6 : 18)
             }
             .padding(.bottom, bottomButtonPadding)
         }
@@ -325,6 +265,7 @@ struct AuthView: View {
     private var codeField: some View {
         ZStack {
             TextField("", text: $viewModel.code)
+                .accessibilityLabel("Six-digit code")
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .foregroundColor(.clear)
@@ -340,6 +281,7 @@ struct AuthView: View {
                 }
             }
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .task {
             // Wait for the preceding field to leave before handing UIKit the
@@ -368,7 +310,9 @@ struct AuthView: View {
         return Text(index < digits.count ? String(digits[index]) : "")
             .font(Style.Typography.face(24, .medium))
             .foregroundColor(Style.Color.primaryText)
-            .frame(width: 48, height: 56)
+            .lineLimit(1)
+            .minimumScaleFactor(0.55)
+            .frame(maxWidth: 48, minHeight: 56)
             .background(
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Style.Color.composerBackground)
@@ -437,8 +381,10 @@ struct AuthView: View {
                 .font(Style.Typography.authButton())
                 .foregroundColor(Style.Color.primaryText)
                 .opacity(viewModel.isLoading ? 0.4 : 1)
-                .frame(height: Style.Layout.composerSingleLineHeight)
-                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: Style.Layout.composerSingleLineHeight)
                 .background(Style.Color.composerBackground, in: Capsule())
                 .contentShape(Capsule())
         }

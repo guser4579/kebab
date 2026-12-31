@@ -143,9 +143,12 @@ struct CollectionsSheetView: View {
                     .padding(.horizontal, Style.Spacing.x4 + Style.Spacing.x2)
                     .frame(height: 36)
                     .background(Capsule().fill(Style.Color.destructive.opacity(0.12)))
-                    .contentShape(Capsule())
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(deleteLabel)
 
             Text(deleteCaption)
                 .font(Style.Typography.meta())

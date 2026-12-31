@@ -49,6 +49,7 @@ final class FakeReminderScheduler: ReminderScheduling, @unchecked Sendable {
     var status: ReminderAuthorization = .authorized
     /// What a contextual permission prompt would answer.
     var requestOutcome: ReminderAuthorization = .authorized
+    var whenPrompted: (() -> Void)?
     private(set) var requestCount = 0
     private(set) var scheduled: [UUID: ReminderNotificationRequest] = [:]
     private(set) var cancelledIds: [UUID] = []
@@ -57,6 +58,7 @@ final class FakeReminderScheduler: ReminderScheduling, @unchecked Sendable {
 
     func requestAuthorization() async -> ReminderAuthorization {
         requestCount += 1
+        whenPrompted?()
         status = requestOutcome
         return requestOutcome
     }
@@ -951,6 +953,21 @@ struct ReminderTests {
         #expect(harness.scheduler.scheduled.isEmpty)
         #expect(harness.repository.rows.isEmpty)
         #expect(harness.store.authorization == .denied)
+    }
+
+    @Test
+    func timePassingDuringPermissionDoesNotSetAReminder() async {
+        let scheduler = FakeReminderScheduler()
+        scheduler.status = .notDetermined
+        let harness = Self.makeHarness(scheduler: scheduler)
+        let clock = harness.clock
+        let entry = Self.entry()
+        let target = clock.now.addingTimeInterval(5)
+        scheduler.whenPrompted = { clock.now = target.addingTimeInterval(1) }
+        let result = await harness.store.save(entry: entry, mode: .scheduled, fireAt: target, note: "Later")
+        #expect(result == .timeElapsed)
+        #expect(harness.store.reminder(for: entry.id) == nil)
+        #expect(scheduler.scheduled.isEmpty)
     }
 
     @Test

@@ -38,6 +38,7 @@ struct SettingsView: View {
     @State private var detailDragOffset: CGFloat = 0
 
     @State private var legalPolicy: LegalPolicy?
+    @State private var showPendingExit = false
     @State private var isDeleteConfirmPresented = false
     @State private var isDeleting = false
     @State private var deleteErrorMessage: String?
@@ -124,13 +125,21 @@ struct SettingsView: View {
         }
         .accessibilityHidden(!isOpen || legalPolicy != nil)
         .sheet(item: $legalPolicy) { LegalPolicyView(policy: $0) }
+        .alert("Sign out and discard local work?", isPresented: $showPendingExit) {
+            Button("Stay signed in", role: .cancel) {}
+            Button("Discard and sign out", role: .destructive) {
+                Task { await authViewModel.signOut() }
+            }
+        } message: {
+            Text("Signing out removes drafts and changes that haven’t synced from this device. Stay signed in to finish or retry them.")
+        }
         .alert("Delete your account?", isPresented: $isDeleteConfirmPresented) {
             Button("Delete account", role: .destructive) {
                 Task { await handleDeleteAccount() }
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("This permanently deletes your kebab account and everything in it \u{2014} entries, comments, collections, and your profile. This can\u{2019}t be undone.")
+            Text("This permanently removes your profile, collections, entries and comments. Other people’s replies can remain in shared conversations. You can’t undo this.")
         }
         .alert(
             "Couldn\u{2019}t delete account",
@@ -522,8 +531,12 @@ struct SettingsView: View {
     private var accountGroup: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                Task {
-                    await authViewModel.signOut()
+                guard let owner = authViewModel.currentUserId else { return }
+                if FirstExperience(owner: owner).hasEditableWork() ||
+                    !authViewModel.draftPhotos.slots.isEmpty || OutboxStore().hasPendingWork(owner: owner) {
+                    showPendingExit = true
+                } else {
+                    Task { await authViewModel.signOut() }
                 }
             } label: {
                 HStack {

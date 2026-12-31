@@ -175,6 +175,9 @@ private struct SearchContentView: View {
                     route = .collections
                 }
                 .accessibilityIdentifier("search-collections")
+                if corpus.confirmsEmptyArchive {
+                    message("Entries you save will appear here.")
+                }
                 if !history.items.isEmpty {
                     HStack {
                         Text("Recent searches")
@@ -397,17 +400,31 @@ private struct SearchContentView: View {
     private var emptyResults: some View {
         VStack(alignment: .leading, spacing: Style.Spacing.x2) {
             if corpus.refreshFailed && !corpus.hasSnapshot { message("Couldn’t load search") }
-            else {
+            else if corpus.confirmsEmptyArchive, results.filters.collectionID == nil, !results.filters.hasContentFilters {
+                message("No entries to search yet.")
+            } else {
                 message(corpus.refreshFailed ? "No matches in saved entries" : "No matches")
-                Text("Try a shorter clue or change your filters.")
+                Text(results.filters.hasContentFilters ? "Try removing a filter." : "Try a shorter clue.")
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.secondary)
                     .padding(.horizontal, Style.Layout.entryContentPadding)
-                Button("Random", action: startRandom)
+                if results.filters.collectionID != nil {
+                    Button("Search all collections") {
+                        var filters = results.filters
+                        filters.collectionID = nil
+                        workspace.apply(filters)
+                    }
                     .font(Style.Typography.body())
                     .foregroundStyle(Style.Color.linkAccent)
                     .frame(minHeight: 44)
                     .padding(.horizontal, Style.Layout.entryContentPadding)
+                } else if !corpus.confirmsEmptyArchive && !corpus.refreshFailed {
+                    Button("Random", action: startRandom)
+                        .font(Style.Typography.body())
+                        .foregroundStyle(Style.Color.linkAccent)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, Style.Layout.entryContentPadding)
+                }
             }
         }
         .padding(.top, Style.Spacing.x4)

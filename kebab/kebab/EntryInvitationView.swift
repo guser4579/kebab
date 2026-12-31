@@ -6,6 +6,7 @@ struct EntryInvitationView: View {
     let invitation: PendingInvitation
     let userID: UUID
     let repository: MultiplayerRepository
+    let isCurrent: () -> Bool
     let authorizeArrival: (UUID) async -> Bool
     let onDismiss: () -> Void
 
@@ -42,6 +43,12 @@ struct EntryInvitationView: View {
                 if preview.teaser?.isEmpty == false || preview.has_attachments == true {
                     teaser(preview)
                 }
+                Text("Accept to join this entry. Everyone in the conversation can see your replies and reactions.")
+                    .font(Style.Typography.meta())
+                    .foregroundStyle(Style.Color.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 24)
                 EntryPartialSheetPrimary(title: accepting ? "Accepting…" : "Accept", disabled: accepting) {
                     Task { await accept() }
                 }
@@ -137,29 +144,38 @@ struct EntryInvitationView: View {
         .padding(.horizontal, Style.Layout.entryContentPadding)
     }
 
+    private var relevant: Bool {
+        !Task.isCancelled && isCurrent() && invitation.belongs(to: userID) &&
+            repository.supabase.auth.currentSession?.user.id == userID &&
+            (invitation.proof == nil || InvitationVault.pending?.id == invitation.id)
+    }
+
     private func load() async {
+        guard relevant else { return }
         failed = false
+        avatar = nil
+        preview = nil
         guard let proof = invitation.proof else {
             preview = InvitationPreview(state: .unavailable, inviter: nil, has_avatar: nil, entry_id: nil)
             return
         }
         do {
             let result = try await repository.previewInvitation(proof)
-            guard !Task.isCancelled else { return }
+            guard relevant, !accepting else { return }
             preview = result
             if result.state == .accepted { await arrive(using: proof) }
             if result.has_avatar == true,
                let bytes = try? await repository.invitationAvatar(proof, reusable: result.reusable == true),
-               !Task.isCancelled {
+               relevant, preview?.state == .pending {
                 avatar = ImageDecode.downsampled(bytes, maxPixel: 160)
             }
         } catch {
-            if !Task.isCancelled { failed = true; statusFocused = true }
+            if relevant { failed = true; statusFocused = true }
         }
     }
 
     private func accept() async {
-        guard !accepting, let proof = invitation.proof,
+        guard relevant, !accepting, let proof = invitation.proof,
               repository.supabase.auth.currentSession?.user.id == userID else { return }
         var request = invitation
         request.acceptingUser = userID
@@ -169,13 +185,13 @@ struct EntryInvitationView: View {
     }
 
     private func arrive(using proof: InvitationProof) async {
-        guard !accepting, repository.supabase.auth.currentSession?.user.id == userID else { return }
+        guard relevant, !accepting else { return }
         accepting = true
         failed = false
         defer { accepting = false }
         do {
             let result = try await repository.acceptInvitation(invitation, proof: proof)
-            guard !Task.isCancelled, repository.supabase.auth.currentSession?.user.id == userID else { return }
+            guard relevant else { return }
             if result.state == .accepted, let entryID = result.entry_id {
                 guard await authorizeArrival(entryID) else { failed = true; return }
                 clearPending()
@@ -187,7 +203,7 @@ struct EntryInvitationView: View {
                 statusFocused = true
             }
         } catch {
-            if !Task.isCancelled { failed = true; statusFocused = true }
+            if relevant { failed = true; statusFocused = true }
         }
     }
 

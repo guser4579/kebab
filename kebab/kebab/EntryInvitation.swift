@@ -22,6 +22,11 @@ nonisolated struct PendingInvitation: Codable, Equatable, Identifiable, Sendable
     let proof: InvitationProof?
     let receivedAt: Date
     var acceptingUser: UUID?
+    var viewer: UUID?
+
+    func belongs(to account: UUID) -> Bool {
+        (viewer == nil || viewer == account) && (acceptingUser == nil || acceptingUser == account)
+    }
     var deferred = false
 
     init(proof: InvitationProof?) {

@@ -112,7 +112,13 @@ struct AccountPageView: View {
                     Color.clear
                         .frame(height: 28)
 
-                    sectionLabel("email")
+                    Text("Your name and photo appear on invitations and in shared entries.")
+                        .font(Style.Typography.meta())
+                        .foregroundStyle(Style.Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 24)
+
+                    sectionLabel("account email")
 
                     Color.clear
                         .frame(height: Style.Spacing.x2)

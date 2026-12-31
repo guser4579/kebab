@@ -73,6 +73,7 @@ nonisolated enum ReminderSaveOutcome: Equatable {
     /// The OS will not deliver — the reminder is deliberately NOT persisted,
     /// because Kebab never claims a reminder it cannot deliver.
     case permissionDenied
+    case timeElapsed
     case notConfigured
 }
 
@@ -257,8 +258,11 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         note: String?
     ) async -> ReminderSaveOutcome {
         guard let userId else { return .notConfigured }
+        let wasFuture = fireAt > now()
         let status = await ensureAuthorization()
+        guard self.userId == userId, !Task.isCancelled else { return .notConfigured }
         guard status.canDeliver else { return .permissionDenied }
+        if wasFuture && fireAt <= now() { return .timeElapsed }
 
         let existing = reminders[entry.id]
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -53,6 +53,7 @@ final class AuthViewModel: ObservableObject {
     @Published var code: String = ""
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
+    private(set) var firstConfirmation = false
     @Published var isAuthenticated: Bool = false
     /// `true` after the first `checkSession()` finishes (success or failure).
     @Published private(set) var hasResolvedInitialSession: Bool = false
@@ -148,6 +149,10 @@ final class AuthViewModel: ObservableObject {
     /// (recentActivity_/searchHistory_/searchCorpus_) go too — they are
     /// rebuilt from the server on the account's return.
     private func handleSessionEnded() {
+        firstConfirmation = false
+        if let owner = currentUserId, let saved = InvitationVault.pending, saved.belongs(to: owner) {
+            InvitationVault.clearPending()
+        }
         LocalStore.removeAll()
         if let owner = currentUserId { OutboxStore().purge(owner: owner) }
         // Scheduled reminder deliveries belong to the account that set them:
@@ -157,6 +162,7 @@ final class AuthViewModel: ObservableObject {
         ReminderStore.cancelAllDeliveryForSessionEnd()
         ActivityPushDelivery.shared.clearSession()
         if let owner = currentUserId?.uuidString {
+            UserDefaults.standard.removeObject(forKey: "profile_" + owner)
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner)
             UserDefaults.standard.removeObject(forKey: "composer.draft.feed." + owner + ".collection")
             ComposerReplyDraft.clear(owner: owner)
@@ -215,6 +221,9 @@ final class AuthViewModel: ObservableObject {
                 type: .email
             )
             let session = try await supabase.auth.session
+            guard supabase.auth.currentSession?.user.id == session.user.id else { return }
+            firstConfirmation = FirstExperience(owner: session.user.id).isFirstConfirmation(
+                confirmed: session.user.emailConfirmedAt, signedIn: session.user.lastSignInAt)
             currentUserId = session.user.id
             codeSent = false
             code = ""
@@ -341,6 +350,7 @@ final class AuthViewModel: ObservableObject {
             try await supabase.rpc("delete_account").execute()
         }
 
+        FirstExperience(owner: uid).remove()
         UserDefaults.standard.removeObject(forKey: "profile_" + uid.uuidString)
         guard currentUserId == uid, supabase.auth.currentSession?.user.id == uid else { return }
         try? await supabase.auth.signOut()

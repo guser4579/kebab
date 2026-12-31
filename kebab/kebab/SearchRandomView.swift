@@ -72,10 +72,10 @@ struct SearchRandomView: View {
             } else {
                 VStack(spacing: 0) {
                     DetailHeaderBar(title: "Random", onBack: { dismiss() }, randomControl: control)
-                    if isPreparing || !corpus.hasSnapshot && !corpus.refreshFailed {
+                    if isPreparing || (!corpus.hasCurrentSnapshot && !corpus.refreshFailed && message == nil) {
                         SearchLoadingRows()
                     } else {
-                        Text(message ?? "No entries available")
+                        Text(message ?? (corpus.refreshFailed ? "Can’t check for entries. Try again when connected." : "No entries to revisit yet."))
                             .font(Style.Typography.body())
                             .foregroundStyle(Style.Color.secondary)
                             .padding(Style.Spacing.x4)
