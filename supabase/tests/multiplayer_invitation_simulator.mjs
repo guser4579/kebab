@@ -199,6 +199,54 @@ if (finalPolish) {
 let editDelay = false;
 let profileResponse = "normal";
 const firstExperience = process.argv.includes("--first-experience");
+// The photo gateway accepts entry attachments only. Keep profile images
+// in memory for the duration of a local, authenticated synthetic run.
+const avatars = new Map();
+const avatarTickets = new Map();
+const avatarStats = { uploads: 0, removals: 0 };
+const avatarKey = /^[0-9a-f-]{36}\/avatar-[0-9a-f-]{36}\.jpg$/;
+async function handleFixtureAvatar(req, res, pathname) {
+  const ticket = /^\/storage\/v1\/object\/sign\/fixture-avatar\/([0-9a-f-]{36})$/.exec(pathname);
+  if (ticket) {
+    const bytes = avatars.get(avatarTickets.get(ticket[1]));
+    avatarTickets.delete(ticket[1]);
+    if (!bytes || profileResponse === "image-down") return res.writeHead(404).end();
+    return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(bytes);
+  }
+  const path = /^\/storage\/v1\/object\/(sign\/)?entry-images\/(.+)$/.exec(pathname);
+  const remove = req.method === "DELETE" && pathname === "/storage/v1/object/entry-images";
+  if (!remove && (!path || !avatarKey.test(path[2]) || req.method !== "POST")) return false;
+  const viewer = await call("/auth/v1/user", { jwt: req.headers.authorization?.slice(7) });
+  const owns = key => avatarKey.test(key) && key.startsWith(viewer.id + "/");
+  if (!/^arrival-fe-[a-f0-9-]+@kebab\.example$/.test(viewer.email)) return res.writeHead(403).end();
+  res.setHeader("Content-Type", "application/json");
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const body = Buffer.concat(chunks);
+  if (remove) {
+    const { prefixes } = JSON.parse(body);
+    if (!prefixes?.every(owns)) return res.writeHead(403).end();
+    const removed = prefixes.filter(key => avatars.delete(key));
+    avatarStats.removals += removed.length;
+    return res.end(JSON.stringify(removed.map(name => ({ name, id: randomUUID() }))));
+  }
+  const key = path[2];
+  if (!owns(key)) return res.writeHead(403).end();
+  if (path[1]) {
+    if (!avatars.has(key)) return res.writeHead(404).end();
+    const id = randomUUID();
+    avatarTickets.set(id, key);
+    return res.end(JSON.stringify({ signedURL: "/object/sign/fixture-avatar/" + id }));
+  }
+  const contentType = req.headers["content-type"] ?? "";
+  const bytes = contentType.startsWith("multipart/form-data")
+    ? Buffer.from(await (await new Response(body, { headers: { "Content-Type": contentType } }).formData()).get("").arrayBuffer())
+    : body;
+  if (bytes[0] !== 255 || bytes[1] !== 216 || avatars.has(key)) return res.writeHead(400).end();
+  avatarStats.uploads++;
+  avatars.set(key, bytes);
+  return res.end(JSON.stringify({ Key: "entry-images/" + key, Id: randomUUID() }));
+}
 const attempts = { create: 0, deliver: 0 };
 const firstCollections = new Map();
 let activity128Response = "normal";
@@ -275,6 +323,8 @@ const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url, backend).pathname;
     if (firstExperience) {
+      if (pathname === "/__test/avatars") return res.end(JSON.stringify({ ...avatarStats, active: avatars.size }));
+      if (pathname.startsWith("/storage/") && await handleFixtureAvatar(req, res, pathname)) return;
       // The loopback schema lacks the three collection mutation RPCs.
       // Emulate only the QA user's two synthetic destinations, never a hosted call.
       const mutation = pathname.match(/^\/rest\/v1\/rpc\/(create_collection|create_subcollection|add_entry_to_collection)$/);

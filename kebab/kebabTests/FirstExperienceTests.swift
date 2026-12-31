@@ -81,6 +81,10 @@ struct FirstExperienceTests {
         }
     }
 
+    @Test func unreadablePhotoDoesNotProduceAStagedAvatar() {
+        #expect(ImageDecode.downsampled(Data([0, 1, 2]), maxPixel: 1200) == nil)
+    }
+
     @Test func previewBindingAndQueuedAcceptanceNeverCrossAccounts() throws {
         var pending = PendingInvitation(proof: InvitationProof(link: .make()))
         let owner = UUID(), stranger = UUID()

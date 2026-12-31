@@ -261,6 +261,150 @@ final class NativeProbeTests: XCTestCase {
         capture("fe-picker-resumed")
     }
 
+    private func pickProfileImage() throws {
+        let add = app.buttons["Add photo"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        tap(add)
+        let grid = app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout: 10))
+        let pickerImages = grid.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH[c] 'Photo,' OR label BEGINSWITH[c] 'Image,'"))
+        XCTAssertTrue(pickerImages.firstMatch.waitForExistence(timeout: 6))
+        let photo = try XCTUnwrap(pickerImages.allElementsBoundByIndex.first { $0.isHittable })
+        photo.tap()
+        if grid.exists, app.buttons["Choose"].firstMatch.waitForExistence(timeout: 1) {
+            tap(app.buttons["Choose"].firstMatch)
+        }
+        XCTAssertTrue(app.buttons["Remove selected photo"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Save and continue"].isEnabled)
+    }
+
+    private func avatarStats() throws -> [String: Int] {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:55566/__test/avatars"))
+        return try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: url))
+    }
+
+    private func newMethod(_ method: String) {
+        tap(app.buttons["Back"].firstMatch)
+        let row = app.buttons[method]
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        tap(row)
+    }
+
+    func testRefinementPhotoOnlyAndRemoval() throws {
+        let before = try invitationAttempts()
+        let stats = try avatarStats()
+        try startFirstShare("Share by email")
+        let save = app.buttons["Save and continue"]
+        let skip = app.buttons["Skip"]
+        let recipient = app.textFields["Recipient’s email"]
+        XCTAssertFalse(save.isEnabled)
+        capture("ref-neither-dark")
+        try pickProfileImage()
+        capture("ref-photo-only")
+        tap(save)
+        XCTAssertTrue(recipient.waitForExistence(timeout: 12))
+        XCTAssertEqual(try avatarStats()["uploads"], (stats["uploads"] ?? 0) + 1)
+        XCTAssertEqual(try invitationAttempts(), before)
+        newMethod("Copy Link")
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Change photo"].exists)
+        XCTAssertFalse(save.isEnabled)
+        capture("ref-missing-name")
+        let name = app.textFields["Name or nickname"]
+        tap(name)
+        name.typeText("Taylor")
+        tap(save)
+        let copy = app.buttons["Copy Link"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        XCTAssertFalse(skip.exists)
+        XCTAssertEqual(try invitationAttempts(), before)
+        XCTAssertEqual(try avatarStats()["uploads"], (stats["uploads"] ?? 0) + 1)
+        capture("ref-both-confirm")
+        newMethod("Share by email")
+        XCTAssertTrue(recipient.waitForExistence(timeout: 8))
+        XCTAssertFalse(skip.exists)
+        capture("ref-complete-bypass")
+        newMethod("Copy Link")
+        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 10))
+        XCTAssertFalse(skip.exists)
+        capture("ref-direct-copy")
+        let after = try invitationAttempts()
+        XCTAssertEqual(after["create"], (before["create"] ?? 0) + 1)
+        XCTAssertEqual(after["deliver"], before["deliver"])
+        dragSheet(distance: 310)
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 6))
+        tap(app.buttons["Settings"])
+        let edit = app.buttons["Edit profile"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        tap(edit)
+        let change = app.buttons["Edit photo"]
+        XCTAssertTrue(change.waitForExistence(timeout: 6))
+        tap(change)
+        let remove = app.buttons["Remove photo"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 6))
+        tap(remove)
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 6))
+        tap(app.buttons["Save"])
+        XCTAssertTrue(app.staticTexts["Account updated"].waitForExistence(timeout: 8))
+        capture("ref-photo-removed")
+        let back = try XCTUnwrap(app.buttons.matching(identifier: "Back").allElementsBoundByIndex.first { $0.isHittable })
+        back.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 6))
+        tap(app.buttons["Close settings"])
+        let share = app.buttons["Share entry"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 6))
+        tap(share)
+        XCTAssertTrue(copy.waitForExistence(timeout: 6))
+        tap(copy)
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, "Taylor")
+        XCTAssertTrue(app.buttons["Add photo"].exists)
+        XCTAssertEqual(try invitationAttempts(), after)
+        capture("ref-reoffer-after-removal")
+        try pickProfileImage()
+        tap(save)
+        XCTAssertTrue(copy.waitForExistence(timeout: 12))
+        newMethod("Share by email")
+        XCTAssertTrue(recipient.waitForExistence(timeout: 10))
+        XCTAssertFalse(skip.exists)
+        XCTAssertEqual(try invitationAttempts(), after)
+        capture("ref-preserved-name")
+    }
+
+    func testRefinementCombinedSaveRetry() throws {
+        let before = try invitationAttempts()
+        let stats = try avatarStats()
+        try startFirstShare("Share by email")
+        defer { try? setVisual103("profile/normal", port: 55566) }
+        let name = app.textFields["Name or nickname"]
+        tap(name)
+        name.typeText("Rae")
+        try pickProfileImage()
+        let save = app.buttons["Save and continue"]
+        try setVisual103("profile/reject", port: 55566)
+        tap(save)
+        let error = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Couldn’t save your profile'")).firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 15))
+        XCTAssertEqual(name.value as? String, "Rae")
+        XCTAssertTrue(app.buttons["Remove selected photo"].exists)
+        XCTAssertTrue(app.buttons["Skip"].isEnabled)
+        XCTAssertEqual(try avatarStats()["active"], stats["active"])
+        XCTAssertEqual(try invitationAttempts(), before)
+        capture("ref-combined-retry")
+        try setVisual103("profile/normal", port: 55566)
+        tap(save)
+        let recipient = app.textFields["Recipient’s email"]
+        XCTAssertTrue(recipient.waitForExistence(timeout: 12))
+        XCTAssertEqual(try invitationAttempts(), before)
+        XCTAssertEqual(try avatarStats()["active"], (stats["active"] ?? 0) + 1)
+        capture("ref-combined-saved")
+        newMethod("Share by email")
+        XCTAssertTrue(recipient.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Skip"].exists)
+        XCTAssertEqual(try invitationAttempts(), before)
+    }
+
     func testFirstExperienceSaveEmail() throws {
         let before = try invitationAttempts()
         try startFirstShare("Share by email")
