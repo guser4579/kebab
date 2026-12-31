@@ -113,6 +113,11 @@ The candidate logs stage, elapsed milliseconds and counts with no content, previ
 tokens, entry identifiers or account identifiers. The exported native evidence uses
 synthetic fixtures. Native timings cover the thread, Activity and offline startup paths above.
 Physical iPhone timing, spoken VoiceOver and physical push feedback remain unverified.
+The supplemental collection-edit probe on iPhone SE remains inconclusive. The scripted editor
+sometimes recorded a different marker from the one it entered, and an older binary comparison
+stopped at the loopback sign-in step. The independent collection-navigation probe passed.
+[Supplemental edit probe](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Final-Fresh-Collection-Edit/Tests.xcresult)
+· [Baseline sign-in attempt](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Baseline-Collection-Edit/Tests.xcresult).
 
 ## Signed artifact
 

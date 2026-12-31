@@ -31,6 +31,9 @@ and the exact build **Testing** in both `kebab-beta` and `kebab-beta-ext`.
   media, offline recovery and account isolation. Hosted tests verified
   scoped Realtime, exact replies, reaction updates and access withdrawal.
   Hosted migrations and deploys for this release total zero.
+- Collection navigation passed. The supplemental iPhone SE collection-edit
+  probe remains inconclusive. Physical-device timing and spoken VoiceOver
+  remain unverified.
 
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Delivery/Kebab-1.0-140.xcarchive)
 · [Apple upload log](/Users/seanforquer/Documents/Codex/Kebab-Smoothness-140-Evidence/Delivery/upload.log)
