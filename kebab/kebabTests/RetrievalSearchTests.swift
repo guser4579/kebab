@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+@testable import kebab
+
+@Suite("Retrieval and Search 141")
+struct RetrievalSearchTests {
+    @Test func exactBeforeExpandedWithNoEngagementBoost() async {
+        let exact = entry("Foxen process, making work more autonomous")
+        let related = entry("Foxen workflow for delegating tasks so the team can work independently",
+                            resurfaced: 1_000)
+        let irrelevant = entry("Baltimore harbor photographs", resurfaced: 9_999)
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [related, irrelevant, exact], membership: [:], collectionNames: [:]))
+        let ranked = await engine.search(rawQuery: "Foxen process")
+        #expect(ranked.results.map(\.id) == [exact.id, related.id])
+        let paraphrase = await engine.search(rawQuery: "Foxen procedure independent tasks")
+        #expect(paraphrase.results.map(\.id) == [related.id])
+        #expect(!paraphrase.results.contains { $0.id == irrelevant.id })
+    }
+
+    @Test func typoAndRememberedFragmentProduceRecognizableSnippets() async {
+        let saved = entry("Opening line\nThe Baltimore waterfront walk ended with crabcakes.\nPack a coat.")
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [saved], membership: [:], collectionNames: [:]))
+        let query = await engine.search(rawQuery: "Baltimroe")
+        #expect(query.results.first?.id == saved.id)
+        #expect(query.clarification == "baltimore")
+        let fragment = await engine.search(rawQuery: "waterfront coat")
+        #expect(fragment.results.first?.snippet.highlights.count == 2)
+        #expect(fragment.results.first?.snippet.text.contains("crabcakes") == true)
+    }
+
+    @Test func exactNestedMatchesGroupAndDoNotOutliveTheirRoot() async {
+        let root = entry("A saved travel itinerary")
+        let first = entry("Harbor ferry checklist", parent: root)
+        let nested = entry("Harbor timetable was updated", parent: first)
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [root, first, nested], membership: [:], collectionNames: [:]))
+        let result = await engine.search(rawQuery: "harbor")
+        let groups = SearchResultGroup.grouping(result.results)
+        #expect(groups.map(\.id) == [root.id])
+        #expect(Set(groups.flatMap(\.matches).map(\.id)) == Set([first.id, nested.id]))
+        #expect(groups[0].matches.allSatisfy { $0.root?.id == root.id })
+        await engine.update(snapshot: .init(entries: [first, nested], membership: [:], collectionNames: [:]))
+        #expect(await engine.search(rawQuery: "harbor").isEmpty)
+    }
+
+    @Test func facetUsesParentScopeExactAuthorAttachmentAndEditDate() async {
+        let collection = UUID(), child = UUID(), different = UUID()
+        let owner = UUID(), collaborator = UUID(), context = UUID()
+        let creation = Date(timeIntervalSince1970: 1_700_000_000)
+        let edited = creation.addingTimeInterval(86400)
+        let root = entry("Workshop ideas", owner: owner, context: context, created: creation)
+        let reply = entry("Workshop discussion", owner: collaborator, parent: root, context: context,
+                          created: creation, edited: edited,
+                          attachments: [.init(type: "link", url: "https://example.com/a", title: "Reading",
+                                              favicon_url: nil, image_url: nil)])
+        let other = entry("Workshop alternate", owner: collaborator)
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [root, reply, other],
+                                           membership: [root.id: child, other.id: different],
+                                           collectionNames: [collection: "Research", child: "Workshops", different: "Misc"],
+                                           collectionParents: [child: collection]))
+        let options = SearchFilters(collectionID: collection, object: .comments, audience: .shared, personID: collaborator,
+                                    personRole: .author, content: .link, dateField: .edited,
+                                    from: creation, until: edited.addingTimeInterval(1))
+        let response = await engine.search(rawQuery: "Workshop", filters: options)
+        #expect(response.results.map(\.id) == [reply.id])
+        #expect(response.results.first?.collectionName == "Research / Workshops")
+        let label = await engine.search(rawQuery: "Research Workshops")
+        #expect(label.collections.map(\.id) == [child])
+    }
+
+    @Test func silentParticipantsAreResolvedFromScopedRoster() async {
+        let author = UUID(), member = UUID(), context = UUID()
+        let root = entry("A letter about paints", owner: author, context: context)
+        let unrelated = entry("A different letter about paints", owner: author)
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [root, unrelated], membership: [:], collectionNames: [:],
+            participants: [root.id: [.init(name: "Maya Flores", person_id: member)]]))
+        let answer = await engine.search(rawQuery: "Maya Flores")
+        #expect(answer.results.map(\.id) == [root.id])
+        let byParticipant = await engine.search(rawQuery: "paints", filters: .init(personID: member, personRole: .participant))
+        #expect(byParticipant.results.map(\.id) == [root.id])
+        let byAuthor = await engine.search(rawQuery: "paints", filters: .init(personID: member))
+        #expect(byAuthor.isEmpty)
+    }
+
+    @Test func backgroundRevalidationKeepsSurvivingResultOrder() async {
+        let first = entry("Transit ferry"), second = entry("Transit schedule"), third = entry("Transit notes")
+        let engine = SearchEngine()
+        await engine.update(snapshot: .init(entries: [first, second], membership: [:], collectionNames: [:]))
+        let original = await engine.search(rawQuery: "Transit")
+        await engine.update(snapshot: .init(entries: [third, first, second], membership: [:], collectionNames: [:]))
+        let refresh = await engine.search(rawQuery: "Transit")
+        #expect(refresh.preservingOrder(from: original).results.map(\.id) == original.results.map(\.id) + [third.id])
+    }
+
+    @Test func randomUsesAnArchivePassAndAvoidsImmediateRepeatsAcrossPasses() {
+        var random = ArchiveRandom()
+        let entries = (0..<8).map { entry("Archive entry \($0)", context: $0.isMultiple(of: 2) ? UUID() : nil) }
+        var generator = SystemRandomNumberGenerator()
+        var picks: [UUID] = []
+        for _ in 0..<16 {
+            guard let next = random.pick(from: entries, current: picks.last, membership: [:], using: &generator) else {
+                Issue.record("A new Random pick was available")
+                return
+            }
+            random.record(next.id)
+            picks.append(next.id)
+        }
+        #expect(Set(picks.prefix(8)).count == 8)
+        #expect(Set(picks.suffix(8)).count == 8)
+        #expect(zip(picks, picks.dropFirst()).allSatisfy { $0 != $1 })
+        #expect(random.pick(from: [entries[0]], current: entries[0].id, membership: [:], using: &generator) == nil)
+    }
+
+    private func entry(_ text: String, owner: UUID = UUID(), parent: Entry? = nil, context: UUID? = nil,
+                       created: Date = .now, edited: Date? = nil, resurfaced: Int = 0,
+                       attachments: [EntryAttachment]? = nil) -> Entry {
+        Entry(id: UUID(), user_id: owner, parent_id: parent?.id, root_id: parent.map { $0.root_id ?? $0.id },
+              depth: parent.map { $0.depth + 1 } ?? 0, content: text, created_at: created,
+              pinned_at: nil, isContentHidden: false, comment_count: nil, resurface_count: resurfaced,
+              fire_count: 0, attachments: attachments, collection_id: nil, collection_name: nil,
+              collection_parent_id: nil, collection_parent_name: nil, share_context_id: context, updated_at: edited)
+    }
+}

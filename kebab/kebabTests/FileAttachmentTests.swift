@@ -644,7 +644,7 @@ struct FileAttachmentTests {
     private func results(for subject: Entry, query: String) async -> [UUID] {
         let engine = SearchEngine()
         await engine.update(snapshot: SearchCorpusSnapshot(entries: [subject], membership: [:], collectionNames: [:]))
-        return await engine.search(rawQuery: query, recentActivityRoots: []).results.map(\.entry.id)
+        return await engine.search(rawQuery: query).results.map(\.entry.id)
     }
 
     @Test("Searching a word from a filename finds the thought")

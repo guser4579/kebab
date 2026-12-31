@@ -84,6 +84,13 @@ final class RecentSearchesStore: ObservableObject {
         save()
     }
 
+    func clear() {
+        items = []
+        committedQuery = nil
+        pendingSubmittedQuery = nil
+        save()
+    }
+
     private func commit(_ query: String) {
         let dedupeKey = query.lowercased()
         items.removeAll {

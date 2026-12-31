@@ -5,6 +5,28 @@
 
 import SwiftUI
 
+struct ArchiveRandomControl: View {
+    let isPreparing: Bool
+    let canAdvance: Bool
+    let advance: () -> Void
+
+    var body: some View {
+        Button(action: advance) {
+            Group {
+                if isPreparing { ProgressView().controlSize(.small) }
+                else { Icon("dices", glyphSize: Style.Icon.glyphSmall) }
+            }
+            .foregroundStyle(Style.Color.primaryText)
+            .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isPreparing || !canAdvance)
+        .accessibilityLabel("Next random entry")
+        .accessibilityIdentifier("next-random-entry")
+    }
+}
+
 /// The pushed-screen header: a centred title with the back chevron on the
 /// leading edge, closed by the 1pt rule. Shared by Entry and the Explore lens
 /// lists so they stay identical.
@@ -13,16 +35,21 @@ struct DetailHeaderBar<Context: View>: View {
     let title: String
     let onBack: () -> Void
     var context: Context?
+    var randomControl: ArchiveRandomControl?
 
-    init(title: String, onBack: @escaping () -> Void) where Context == EmptyView {
+    init(title: String, onBack: @escaping () -> Void,
+         randomControl: ArchiveRandomControl? = nil) where Context == EmptyView {
         self.title = title
         self.onBack = onBack
+        self.randomControl = randomControl
     }
 
-    init(onBack: @escaping () -> Void, @ViewBuilder context: () -> Context) {
+    init(onBack: @escaping () -> Void, randomControl: ArchiveRandomControl? = nil,
+         @ViewBuilder context: () -> Context) {
         self.title = ""
         self.onBack = onBack
         self.context = context()
+        self.randomControl = randomControl
     }
 
     var body: some View {
@@ -34,6 +61,7 @@ struct DetailHeaderBar<Context: View>: View {
                 HStack(alignment: .center, spacing: Style.Spacing.x4) {
                     BackChevronButton(action: onBack)
                     context
+                    if let randomControl { randomControl }
                 }
                 .padding(.horizontal, Style.Spacing.x4)
                 .fixedSize(horizontal: false, vertical: true)
@@ -66,6 +94,7 @@ struct DetailHeaderBar<Context: View>: View {
                 BackChevronButton(action: onBack)
 
                 Spacer(minLength: 0)
+                if let randomControl { randomControl }
             }
             .padding(.horizontal, Style.Spacing.x4)
             .frame(height: Style.Layout.pageHeaderRowHeight, alignment: .center)
@@ -79,6 +108,7 @@ struct SharedEntryDetailHeader: View {
     let entry: Entry
     let repository: MultiplayerRepository
     let onBack: () -> Void
+    var randomControl: ArchiveRandomControl?
     @Environment(\.partialSheets) private var partialSheets
     @Environment(\.sharedPeopleRevision) private var peopleRevision
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -105,7 +135,7 @@ struct SharedEntryDetailHeader: View {
     }
 
     var body: some View {
-        DetailHeaderBar(onBack: onBack) {
+        DetailHeaderBar(onBack: onBack, randomControl: randomControl) {
             Button(action: showPeople) {
                 HStack(alignment: .center, spacing: Style.Spacing.x2) {
                     if let people, let visible = avatarCount(total: people.count) {

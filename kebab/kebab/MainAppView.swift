@@ -807,9 +807,10 @@ struct MainAppView: View {
                                 searchWorkspace = SearchWorkspace(
                                     corpus: searchCorpusStore,
                                     recentSearches: recentSearchesStore,
-                                    recentActivity: recentActivityStore
+                                    initialScope: feedViewModel.activeCollectionFilter?.targetCollectionId
                                 )
                             }
+                            searchCorpusStore.isInUse = true
                             isSearchActive = true
                         },
                         onActivityTapped: feedViewModel.multiplayer == nil ? nil : {
@@ -967,6 +968,21 @@ struct MainAppView: View {
                                 vm.collections.map { ($0.id, $0.name) },
                                 uniquingKeysWith: { first, _ in first }
                             )
+                        }
+                        searchCorpusStore.collectionParentsProvider = { [weak collectionsViewModel] in
+                            guard let model = collectionsViewModel else { return [:] }
+                            return Dictionary(uniqueKeysWithValues: model.collections.compactMap { collection in
+                                collection.parentId.map { (collection.id, $0) }
+                            })
+                        }
+                        searchCorpusStore.viewerNameProvider = { [weak profileStore] in profileStore?.displayName }
+                        feedViewModel.onConnectivityChanged = { [weak searchCorpusStore] connected in
+                            guard let corpus = searchCorpusStore else { return }
+                            if connected {
+                                if corpus.isInUse { Task { await corpus.refreshIfNeeded() } }
+                            } else {
+                                corpus.withdrawShared()
+                            }
                         }
                         // Pending and freshly promoted entries render their
                         // collection breadcrumb (and match aggregate filters)
@@ -1333,7 +1349,11 @@ struct MainAppView: View {
             }
             .navigationDestination(isPresented: $isSearchActive) {
                 if let workspace = searchWorkspace {
-                    SearchView(workspace: workspace, feedViewModel: feedViewModel)
+                    SearchView(workspace: workspace, feedViewModel: feedViewModel) { id in
+                        guard let collection = collectionsViewModel.collections.first(where: { $0.id == id }) else { return }
+                        selectCollection(collection)
+                        isSearchActive = false
+                    }
                 }
             }
             .navigationDestination(for: ActivityRoute.self, destination: activityDestination)
@@ -1375,9 +1395,11 @@ struct MainAppView: View {
             // suspended — this fires only when Search itself pops.)
             .onChange(of: isSearchActive) { _, active in
                 if !active {
+                    searchCorpusStore.isInUse = false
                     searchWorkspace = nil
                 }
             }
+            .onChange(of: collectionsViewModel.collections) { _, _ in searchCorpusStore.rebuildIndex() }
             // Comment quick action: straight into the new entry's thread with
             // the comment composer focused — jot → think with zero extra taps.
             .onChange(of: composerLink) { _, newValue in
@@ -1385,8 +1407,12 @@ struct MainAppView: View {
             }
             // Returning to the foreground is a natural moment to drain the outbox.
             .onChange(of: scenePhase, initial: true) { _, phase in
-                if phase == .background { activityStore.clearPreviewAuthorization() }
+                if phase == .background {
+                    activityStore.clearPreviewAuthorization()
+                    searchCorpusStore.withdrawShared()
+                }
                 guard phase == .active else { return }
+                if isSearchActive { Task { await searchCorpusStore.refreshIfNeeded() } }
                 guard didActivateScene else {
                     // Initial stores already started their own hydration.
                     didActivateScene = true
@@ -1454,7 +1480,7 @@ struct MainAppView: View {
                     sharedPeopleRevision &+= 1
                     scopeCoordinator.noteAccessReconciliation(id: rootID)
                     reconciledRevocations.remove(rootID)
-                    searchCorpusStore.markStale()
+                    _ = searchCorpusStore.invalidateSharedThread(rootID)
                     Task {
                         await reconcileInvitationAccess(rootID)
                         if !reconciledRevocations.contains(rootID) { reactionStore.allowAgain(root: rootID) }
@@ -1464,6 +1490,7 @@ struct MainAppView: View {
                 }
                 if case .roster = signal {
                     sharedPeopleRevision &+= 1
+                    if isSearchActive { searchCorpusStore.invalidateRosters() }
                     return
                 }
                 if case .reminderReceipt = signal {

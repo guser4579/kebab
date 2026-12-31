@@ -194,180 +194,90 @@ struct SearchSnippetView: View {
     }
 }
 
-// MARK: - Depth mark
-
-/// Static nested-context cue: three shortening bars plus the depth number.
-/// A glyph, not a control — it says only "this lives inside a larger
-/// thought"; orientation happens after the tap.
-struct SearchDepthMark: View {
-    let depth: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            VStack(alignment: .leading, spacing: 2) {
-                bar(width: 9)
-                bar(width: 6.5)
-                bar(width: 4)
-            }
-            Text("\(depth)")
-                .font(Style.Typography.meta())
-                .foregroundColor(Style.Color.secondary)
-        }
-    }
-
-    private func bar(width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 1)
-            .fill(Style.Color.secondary)
-            .frame(width: width, height: 1.5)
-    }
-}
-
-// MARK: - Link teaser
-
-/// Low-profile version of the composer's link language: favicon (falling
-/// back to the link glyph) + root domain. A teaser, not a preview.
-struct SearchLinkTeaser: View {
-    let url: URL
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 5) {
-            LinkFavicon(faviconURL: url.faviconURL, size: 14) {
-                Icon("link-02", glyphSize: 12)
-                    .foregroundColor(Style.Color.secondary)
-            }
-            .frame(width: 14, height: 14)
-            // Optical centering against the text: the meta font reserves
-            // descender space below its glyphs, so the visual center of
-            // "generalbread.co" sits a hair above the frame center — the
-            // icon rides up ~1pt to meet it.
-            .offset(y: -1)
-
-            Text(url.rootDomainDisplay)
-                .font(Style.Typography.meta())
-                .foregroundColor(Style.Color.secondary)
-                .lineLimit(1)
-        }
-    }
-}
-
-// MARK: - Result row
-
-/// One flat search result: the matched object and one quiet meta line.
-/// A user scans MATCH / quiet metadata, decides, and taps — the thought's
-/// structure is never explained here.
-struct SearchResultRowView: View {
-
+struct SearchMatchRow: View {
     let item: SearchResultItem
-    let reacquisitionEntryId: UUID?
-    let feedViewModel: FeedViewModel
-    let onOpen: (UUID) -> Void
-    let onReacquisitionShown: () -> Void
+    let showsParent: Bool
+    let action: () -> Void
 
-    @State private var reacquireOpacity: Double = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var byline: String {
+        var parts = [item.isComment ? "Reply" : nil, item.authorName].compactMap { $0 }
+        parts.append(Style.Timestamp.relative(for: item.entry.created_at))
+        return parts.joined(separator: " · ")
+    }
+
+    private var parentLine: String? {
+        guard showsParent, let root = item.root else { return nil }
+        return SearchDisplay.previewText(for: root).split(whereSeparator: \.isNewline).first
+            .map { "In " + String($0.prefix(110)) }
+    }
+
+    private var thumbnail: String? { item.entry.imageAttachments.first?.url }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear
-                .frame(height: 16)
-
-            ZStack(alignment: .topLeading) {
-                NavigationLink(destination: destination) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                }
-                .simultaneousGesture(TapGesture().onEnded { onOpen(item.entry.id) })
-
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top, spacing: Style.Spacing.x3) {
-                        SearchSnippetView(snippet: item.snippet)
-
-                        if let thumbnail = thumbnailReference {
-                            JournalThumbnail(reference: thumbnail)
-                                .frame(width: 40, height: 40)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
+        Button(action: action) {
+            HStack(alignment: .top, spacing: Style.Spacing.x3) {
+                VStack(alignment: .leading, spacing: Style.Spacing.x2) {
+                    if item.isComment || item.authorName != nil {
+                        Text(byline).font(Style.Typography.meta()).foregroundStyle(Style.Color.secondary)
                     }
-
-                    Color.clear
-                        .frame(height: 8)
-
-                    metaRow
+                    SearchSnippetView(snippet: item.snippet, maxSourceLines: 4, perLineLimit: 2)
+                    if let parentLine {
+                        Text(parentLine).font(Style.Typography.meta())
+                            .foregroundStyle(Style.Color.secondary)
+                            .lineLimit(2)
+                    }
+                    metadata
                 }
-                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let thumbnail {
+                    JournalThumbnail(reference: thumbnail)
+                        .frame(width: 40, height: 40)
+                        .clipShape(RoundedRectangle(cornerRadius: Style.Spacing.x2))
+                        .accessibilityHidden(true)
+                }
             }
+            .frame(maxWidth: .infinity, minHeight: Style.Icon.actionHit, alignment: .leading)
             .padding(.horizontal, Style.Layout.entryContentPadding)
-
-            Color.clear
-                .frame(height: 16)
-
-            Rectangle()
-                .fill(Style.Color.separator)
-                .frame(height: 1)
-                .frame(maxWidth: .infinity)
+            .padding(.vertical, Style.Spacing.x3)
+            .contentShape(Rectangle())
         }
-        .background(Style.Color.composerBackground.opacity(reacquireOpacity))
-        .onAppear { runReacquisitionIfTargeted() }
-        .onChange(of: reacquisitionEntryId) { _, _ in runReacquisitionIfTargeted() }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("search-result-match")
     }
 
-    /// The single meta line every result type shares: a leading cue (depth
-    /// mark for comments, link teaser for linked roots, nothing otherwise)
-    /// and a trailing "time · collection".
-    private var metaRow: some View {
-        HStack(spacing: Style.Spacing.x2) {
-            if item.isComment {
-                SearchDepthMark(depth: item.entry.depth)
-            } else if let link = item.entry.linkAttachment,
-                      let url = URL(string: link.url) {
-                SearchLinkTeaser(url: url)
-            }
-
-            Spacer(minLength: Style.Spacing.x2)
-
-            Text(trailingMeta)
+    @ViewBuilder
+    private var metadata: some View {
+        let mediaLabel = item.sourceLabel ?? (item.entry.imageAttachments.isEmpty ? nil : "Photo")
+        let date = item.isComment || item.authorName != nil ? nil : Style.Timestamp.relative(for: item.entry.created_at)
+        let detail = [item.collectionName, mediaLabel, date].compactMap { $0 }.joined(separator: " · ")
+        if !detail.isEmpty {
+            Text(detail)
                 .font(Style.Typography.meta())
-                .foregroundColor(Style.Color.secondary)
-                .lineLimit(1)
-        }
-    }
-
-    private var trailingMeta: String {
-        let time = Style.Timestamp.relative(for: item.entry.created_at)
-        if let name = item.collectionName {
-            return "\(time) · \(name)"
-        }
-        return time
-    }
-
-    private var thumbnailReference: String? {
-        guard !item.entry.isContentHidden, !item.isComment else { return nil }
-        if let image = item.entry.imageAttachments.first {
-            return image.url
-        }
-        return nil
-    }
-
-    private var destination: some View {
-        SearchEntryDestination(entry: item.entry, rootID: item.rootId, feedViewModel: feedViewModel)
-    }
-
-    // MARK: - Reacquisition
-
-    /// Extremely subtle, non-flashy: a quiet surface tint that fades out on
-    /// the result just visited. No motion, no scroll changes.
-    private func runReacquisitionIfTargeted() {
-        guard reacquisitionEntryId == item.entry.id, reacquireOpacity == 0 else { return }
-        onReacquisitionShown()
-        guard !reduceMotion else { return }
-        reacquireOpacity = 0.55
-        withAnimation(.easeOut(duration: 1.0)) {
-            reacquireOpacity = 0
+                .foregroundStyle(Style.Color.secondary)
+                .lineLimit(2)
         }
     }
 }
 
-
+struct SearchLoadingRows: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<3) { _ in
+                VStack(alignment: .leading, spacing: Style.Spacing.x2) {
+                    Capsule().fill(Style.Color.separator).frame(width: 72, height: 8)
+                    Capsule().fill(Style.Color.separator).frame(maxWidth: 200).frame(height: 12)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Style.Layout.entryContentPadding)
+                .padding(.vertical, Style.Spacing.x4)
+                Divider()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading entries")
+    }
+}
 /// A shared result is an index hint. Resolve it using the current session
 /// before presenting the entry or comment, with the existing exact route.
 struct SearchEntryDestination: View {

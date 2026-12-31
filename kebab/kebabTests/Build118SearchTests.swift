@@ -33,10 +33,10 @@ struct Build118SearchTests {
         await engine.update(snapshot: SearchCorpusSnapshot(
             entries: [root, reply, nested, deleted], membership: [:], collectionNames: [:]
         ))
-        let match = await engine.search(rawQuery: "  ULTRAMARINE  ", recentActivityRoots: [])
+        let match = await engine.search(rawQuery: "  ULTRAMARINE  ")
         #expect(match.results.map(\.id) == [nested.id])
         #expect(match.results.first?.rootId == root.id)
-        let gone = await engine.search(rawQuery: "cobalt", recentActivityRoots: [])
+        let gone = await engine.search(rawQuery: "cobalt")
         #expect(gone.isEmpty)
     }
 

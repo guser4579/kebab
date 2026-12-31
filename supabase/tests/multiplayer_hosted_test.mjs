@@ -12,6 +12,7 @@ import { runClient99Contract } from "./multiplayer_client_99_test.mjs";
 import { runInvitation114, runNativeInvitation114 } from "./multiplayer_invitation_114_test.mjs";
 import { runInvitation113 } from "./multiplayer_invitation_113_test.mjs";
 import { runClient118 } from "./multiplayer_client_118_test.mjs";
+import { runRetrieval141 } from "./retrieval_141_hosted.mjs";
 import { runLegacyInvitation119 } from "./multiplayer_legacy_invitation_119_test.mjs";
 import { runHostedFocus } from "./multiplayer_focused_thread_hosted.mjs";
 import { runActivityAuthorizationGate } from "./multiplayer_activity_authorization_test.mjs";
@@ -698,6 +699,9 @@ try {
         assert.equal(result.accepted, true);
       }
     });
+  } else if (process.argv.includes("--retrieval-141")) {
+    await runRetrieval141({ request, signIn, observeShare: checkRealtime ? observeShare : undefined,
+      onStage: value => { stage = value; } });
   } else if (process.argv.includes("--client-118")) {
     const jpeg = await readFile(process.env.KEBAB_EDITOR_TEST_JPEG);
     // A synthetic byte fixture verifies Storage transport; media playback

@@ -237,7 +237,7 @@ struct MarkupTests {
             membership: [:],
             collectionNames: [:]
         ))
-        return await engine.search(rawQuery: query, recentActivityRoots: []).results.first
+        return await engine.search(rawQuery: query).results.first
     }
 
     private func highlighted(_ snippet: SearchSnippet) -> [String] {

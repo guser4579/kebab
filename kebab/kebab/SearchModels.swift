@@ -11,6 +11,43 @@ nonisolated struct SearchCorpusSnapshot: Sendable {
     let membership: [UUID: UUID]
     /// Collection id → display name.
     let collectionNames: [UUID: String]
+    var collectionParents: [UUID: UUID] = [:]
+    var participants: [UUID: [EntryIdentity.Person]] = [:]
+    var viewerID: UUID?
+    var viewerName: String?
+}
+
+nonisolated struct SearchFilters: Equatable, Sendable {
+    enum Object: String, CaseIterable, Sendable { case all = "Entries and comments", entries = "Entries", comments = "Comments" }
+    enum Audience: String, CaseIterable, Sendable { case all = "Personal and shared", personal = "Personal", shared = "Shared" }
+    enum PersonRole: String, CaseIterable, Sendable { case author = "Author", participant = "Participant" }
+    enum Content: String, CaseIterable, Sendable {
+        case any = "Any content", link = "Links", image = "Images", attachment = "Attachments", checklist = "Checklists"
+    }
+    enum DateField: String, CaseIterable, Sendable { case created = "Created", edited = "Edited", activity = "Activity" }
+    enum Sort: String, CaseIterable, Sendable {
+        case match = "Best match", newest = "Newest", oldest = "Oldest", edited = "Recently edited", active = "Recently active"
+    }
+
+    var collectionID: UUID?
+    var object: Object = .all
+    var audience: Audience = .all
+    var personID: UUID?
+    var personRole: PersonRole = .author
+    var content: Content = .any
+    var dateField: DateField = .created
+    var from: Date?
+    var until: Date?
+    var sort: Sort = .match
+
+    var hasContentFilters: Bool {
+        object != .all || audience != .all || personID != nil || content != .any || from != nil || until != nil
+    }
+}
+
+nonisolated struct SearchPerson: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let name: String
 }
 
 // MARK: - Thread activity
@@ -59,11 +96,7 @@ nonisolated struct SearchSnippet: Equatable, Sendable {
 
 // MARK: - Results
 
-/// One flat search result: a matched root or comment, independently ranked.
-/// Thread information (rootId, collection ownership) is carried only for
-/// exact-context navigation, metadata, and ranking — the visible list never
-/// explains relationships between matches. Search list = individual relevant
-/// matches; detail = full context.
+/// One exact match with its authorized root context and source snippet.
 nonisolated struct SearchResultItem: Identifiable, Equatable, Sendable {
     let entry: Entry
     let snippet: SearchSnippet
@@ -72,18 +105,33 @@ nonisolated struct SearchResultItem: Identifiable, Equatable, Sendable {
     let collectionId: UUID?
     let collectionName: String?
     let score: Double
+    var root: Entry?
+    var authorName: String?
+    var sourceLabel: String?
 
     var id: UUID { entry.id }
     var isComment: Bool { entry.parent_id != nil }
 }
 
-/// Collection represented in a result set, for the quiet refinement row.
-nonisolated struct SearchCollectionFacet: Identifiable, Equatable, Sendable {
-    let collectionId: UUID
-    let name: String
-    let clusterCount: Int
+nonisolated struct SearchResultGroup: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let matches: [SearchResultItem]
 
-    var id: UUID { collectionId }
+    static func grouping(_ results: [SearchResultItem]) -> [Self] {
+        var ids: [UUID] = []
+        var grouped: [UUID: [SearchResultItem]] = [:]
+        for item in results {
+            if grouped[item.rootId] == nil { ids.append(item.rootId) }
+            grouped[item.rootId, default: []].append(item)
+        }
+        return ids.map { Self(id: $0, matches: grouped[$0, default: []]) }
+    }
+}
+
+nonisolated struct SearchCollectionResult: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let parentName: String?
 }
 
 /// The atomic output of one query evaluation. Swapped in wholesale — the UI
@@ -93,9 +141,19 @@ nonisolated struct SearchResultSet: Equatable, Sendable {
     let results: [SearchResultItem]
     /// Near-miss candidates, never interleaved with true matches. Max ~3.
     let possible: [SearchResultItem]
-    let facets: [SearchCollectionFacet]
+    var collections: [SearchCollectionResult] = []
+    var clarification: String?
 
-    var isEmpty: Bool { results.isEmpty && possible.isEmpty }
+    var isEmpty: Bool { results.isEmpty && possible.isEmpty && collections.isEmpty }
 
-    static let none = SearchResultSet(query: "", results: [], possible: [], facets: [])
+    func preservingOrder(from previous: Self) -> Self {
+        let fresh = Dictionary(uniqueKeysWithValues: results.map { ($0.id, $0) })
+        var stable = previous.results.compactMap { fresh[$0.id] }
+        let survivors = Set(stable.map(\.id))
+        stable += results.filter { !survivors.contains($0.id) }
+        return Self(query: query, results: stable, possible: possible,
+                    collections: collections, clarification: clarification)
+    }
+
+    static let none = SearchResultSet(query: "", results: [], possible: [])
 }

@@ -70,6 +70,7 @@ struct CommentDetailView: View {
     /// Revision of the last complete fetch applied to this screen.
     @State private var loadedThreadRevision: Int?
     @State private var replySaveFailed = false
+    private let randomControl: ArchiveRandomControl?
 
     nonisolated private struct FocusMeasurement: Equatable, Sendable {
         let top: CGFloat
@@ -80,11 +81,13 @@ struct CommentDetailView: View {
         comment: Entry,
         rootId: UUID,
         feedViewModel: FeedViewModel,
-        snapshot: FeedViewModel.LocalThread? = nil
+        snapshot: FeedViewModel.LocalThread? = nil,
+        randomControl: ArchiveRandomControl? = nil
     ) {
         self.comment = comment
         self.rootId = rootId
         self.feedViewModel = feedViewModel
+        self.randomControl = randomControl
         let draftKey = feedViewModel.currentUserId.map { ComposerReplyDraft.key(owner: $0, parent: comment.id) }
         composerDraftKey = draftKey
         _replyEditor = StateObject(wrappedValue: ReplyEditorDraft(parent: comment.id))
@@ -165,9 +168,10 @@ struct CommentDetailView: View {
             VStack(spacing: 0) {
                 if let root = contextRoot, root.share_context_id != nil, !root.isTombstone,
                    let repository = feedViewModel.multiplayer {
-                    SharedEntryDetailHeader(entry: root, repository: repository, onBack: { dismiss() })
+                    SharedEntryDetailHeader(entry: root, repository: repository, onBack: { dismiss() },
+                                            randomControl: randomControl)
                 } else {
-                    DetailHeaderBar(title: "Comment", onBack: { dismiss() })
+                    DetailHeaderBar(title: "Comment", onBack: { dismiss() }, randomControl: randomControl)
                 }
 
                 ScrollViewReader { proxy in

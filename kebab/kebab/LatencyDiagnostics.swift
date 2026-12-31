@@ -11,6 +11,7 @@ nonisolated enum LatencyDiagnostics {
         case activityApplied, exactExposure, readCommitted, badgeReconciled, wakeReceived
         case reminderForeground, notificationTap
         case threadColdStart, threadSnapshotShown, coherentThreadApplied, activitySnapshotShown
+        case searchEvaluated, searchTargetPrepared, searchResultsVisible
     }
 
     static let clock = ContinuousClock()

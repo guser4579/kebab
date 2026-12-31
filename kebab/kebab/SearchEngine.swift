@@ -1,323 +1,325 @@
 import Foundation
+import NaturalLanguage
 
-/// On-device retrieval engine. Owns a derived index over the corpus snapshot
-/// and evaluates queries into `SearchResultSet`s — literal-first matching with
-/// conservative typo tolerance, thought-cluster grouping, snippet
-/// construction, and ranking (match quality → personal engagement → recency).
-///
-/// An actor so query evaluation and index builds never touch the main thread;
-/// at corpus scale (hundreds–thousands of short notes) a full evaluation is
-/// well under a frame.
+/// Account-scoped in-memory index. Search evaluation and embedding calls stay
+/// on its actor. The index stores no independent copies on disk.
 actor SearchEngine {
-
-    // MARK: - Index
-
     private struct Token {
-        let text: String        // folded
-        let start: Int          // character offset into the source string
+        let text: String
+        let start: Int
         let end: Int
     }
 
-    private struct Doc {
+    private struct Document {
         let entry: Entry
-        let rootId: UUID
-        /// `Markup.plainText` of the content: what's matched and displayed.
-        let plainContent: String
-        let contentTokens: [Token]
-        /// Title + domain + URL of the link attachment, tokenized. Offsets are
-        /// into `attachmentTitle` only while they fall inside it.
-        let attachmentTokens: [Token]
-        let attachmentTitle: String
-        let collectionNameFolded: String?
+        let root: Entry
+        let text: String
+        let body: [Token]
+        let metadata: [Token]
+        let source: String?
+        let authorName: String?
+        let collectionID: UUID?
+        let collectionPath: String?
+        let people: [UUID]
+        let activity: Date
+        let kinds: Set<SearchFilters.Content>
     }
 
-    private var docs: [Doc] = []
-    private var entryById: [UUID: Entry] = [:]
-    private var childrenByParent: [UUID: [UUID]] = [:]
-    private var descendantCount: [UUID: Int] = [:]
-    private var lastActivityByRoot: [UUID: Date] = [:]
-    private var membership: [UUID: UUID] = [:]
-    private var collectionNames: [UUID: String] = [:]
+    private struct Hit {
+        let document: Document
+        let quality: Double
+        let highlights: [Range<Int>]
+        let tier: Tier
+    }
 
-    // MARK: - Index build
+    private enum Tier: Double {
+        case possible = 0, conceptual = 500, expanded = 1_000, lexical = 2_000, phrase = 3_000
+    }
+
+    private var documents: [Document] = []
+    private var lexicon: Set<String> = []
+    private var collectionNames: [UUID: String] = [:]
+    private var collectionParents: [UUID: UUID] = [:]
+    private lazy var sentenceModel = NLEmbedding.sentenceEmbedding(for: .english)
 
     func update(snapshot: SearchCorpusSnapshot) {
-        membership = snapshot.membership
         collectionNames = snapshot.collectionNames
-
-        entryById = Dictionary(uniqueKeysWithValues: snapshot.entries.map { ($0.id, $0) })
-        childrenByParent = [:]
-        for entry in snapshot.entries {
-            if let parent = entry.parent_id {
-                childrenByParent[parent, default: []].append(entry.id)
+        collectionParents = snapshot.collectionParents
+        let visible = snapshot.entries.filter { !$0.isContentHidden && !$0.isTombstone }
+        let roots = Dictionary(visible.filter { $0.parent_id == nil }.map { ($0.id, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        var activity: [UUID: Date] = [:]
+        var authorsByRoot: [UUID: [UUID: String]] = [:]
+        for row in visible {
+            let id = row.root_id ?? row.id
+            if let value = row.identity?.author.name {
+                authorsByRoot[id, default: [:]][row.user_id] = value
             }
+            activity[id] = max(activity[id] ?? .distantPast, row.updated_at ?? row.created_at)
         }
 
-        let activity = ThreadActivity(entries: snapshot.entries)
-        descendantCount = activity.descendantCount
-        lastActivityByRoot = activity.lastActivityByRoot
-
-        docs = snapshot.entries.compactMap { entry in
-            // Hidden content is deliberately concealed — it never matches, and
-            // deleted/inactive content never reaches the corpus at all.
-            guard !entry.isContentHidden, !entry.isTombstone else { return nil }
-            let rootId = entry.root_id ?? entry.id
-            let collectionId = membership[rootId]
-            let collectionName = collectionId.flatMap { collectionNames[$0] }
-
-            var attachmentTitle = ""
-            var attachmentText = ""
-            if let link = entry.linkAttachment {
-                attachmentTitle = link.title ?? ""
-                let domain = URL(string: link.url)?.host ?? ""
-                attachmentText = attachmentTitle + "\n" + domain + "\n" + link.url
-                // Imported source text is searchable AS source text: it joins
-                // the attachment index, never `contentTokens`. A hit on a
-                // saved X post and a hit on something the user wrote stay
-                // distinguishable in both the model and the ranking (the
-                // attachment pass is already weighted at 0.9).
-                //
-                // Appended after the title on purpose — highlight offsets are
-                // only usable inside the leading title span, so this extends
-                // what matches without disturbing what highlights.
-                if let post = link.xPostSource {
-                    attachmentText += "\n" + post.searchableText
-                }
-            }
-
-            // Filenames search like link titles. The first leads when there's no
-            // link, since that's what a files-only snippet shows.
-            let fileNames = entry.fileAttachments.compactMap { $0.file?.name }
-            if entry.linkAttachment == nil, let first = fileNames.first {
-                attachmentTitle = first
-            }
-            if !fileNames.isEmpty {
-                let names = fileNames.joined(separator: "\n")
-                attachmentText = attachmentText.isEmpty ? names : attachmentText + "\n" + names
-            }
-
-            // Everything searchable reads the markup-free text, so a highlight
-            // offset is an offset into what the snippet displays.
-            let plainContent = Markup.plainText(entry.content)
-            return Doc(
-                entry: entry,
-                rootId: rootId,
-                plainContent: plainContent,
-                contentTokens: Self.tokenize(plainContent),
-                attachmentTokens: Self.tokenize(attachmentText),
-                attachmentTitle: attachmentTitle,
-                collectionNameFolded: collectionName.map(Self.fold)
-            )
+        documents = visible.compactMap { row in
+            let rootID = row.root_id ?? row.id
+            guard let root = roots[rootID] else { return nil }
+            let collection = snapshot.membership[rootID] ?? root.collection_id
+            let parent = collection.flatMap { snapshot.collectionParents[$0] }
+            let path = [parent, collection].compactMap { $0.flatMap { snapshot.collectionNames[$0] } }
+            let ownName = row.user_id == snapshot.viewerID ? snapshot.viewerName ?? "You" : nil
+            let author = ownName ?? row.identity?.author.name
+            let roster = snapshot.participants[rootID] ?? []
+            let authorLabels = authorsByRoot[rootID, default: [:]]
+            let people = Set(roster.compactMap(\.person_id) + Array(authorLabels.keys) + [root.user_id, row.user_id])
+            let link = row.linkAttachment
+            let domain = link.flatMap { URL(string: $0.url)?.host }
+            let files = row.fileAttachments.compactMap { $0.file?.name }
+            let source = link?.title ?? domain ?? files.first
+            let text = Markup.plainText(row.content)
+            var kinds: Set<SearchFilters.Content> = []
+            if link != nil { kinds.formUnion([.link, .attachment]) }
+            if !row.imageAttachments.isEmpty { kinds.formUnion([.image, .attachment]) }
+            if !row.fileAttachments.isEmpty { kinds.insert(.attachment) }
+            if Checklist.hasChecklist(row.content) { kinds.insert(.checklist) }
+            let metadata = ([link?.title, domain, link?.xPostSource?.searchableText, author,
+                             row.identity?.sharer?.name].compactMap { $0 } + files + path
+                + roster.map(\.name) + Array(authorLabels.values)
+                + kinds.map(\.rawValue)).joined(separator: " ")
+            return Document(entry: row, root: root, text: text, body: Self.tokenize(text),
+                            metadata: Self.tokenize(metadata), source: source, authorName: author,
+                            collectionID: collection, collectionPath: path.isEmpty ? nil : path.joined(separator: " / "),
+                            people: Array(people), activity: activity[rootID] ?? root.created_at, kinds: kinds)
         }
+        lexicon = Set(documents.flatMap { ($0.body + $0.metadata).map(\.text) })
     }
 
-    // MARK: - Query evaluation
+    func search(rawQuery: String, filters: SearchFilters = .init()) -> SearchResultSet {
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty || filters.hasContentFilters else { return .none }
 
-    func search(rawQuery: String, recentActivityRoots: Set<UUID>) -> SearchResultSet {
-        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .none }
-
-        let plan = Self.interpret(query: trimmed)
-
-        struct DocHit {
-            let docIndex: Int
-            let score: Double
-            let highlights: [Range<Int>]
-            let attachmentHighlights: [Range<Int>]
-            let matchedInContent: Bool
-        }
-
-        var confirmed: [DocHit] = []
-        var nearMisses: [DocHit] = []
-
-        for (index, doc) in docs.enumerated() {
-            if index.isMultiple(of: 64), Task.isCancelled { return .none }
-            if let window = plan.window,
-               !window.contains(doc.entry.created_at) { continue }
-            switch plan.typeFilter {
-            case .link where doc.entry.linkAttachment == nil: continue
-            case .comment where doc.entry.parent_id == nil: continue
-            default: break
+        let plan = Self.interpret(query: query)
+        let terms = Array(plan.terms.prefix(16))
+        let semanticTerms = terms.map(Self.relatedWords)
+        let scores = terms.enumerated().map { index, term in
+            var candidates: [String: Double] = [:]
+            for word in lexicon {
+                var score = Self.tokenScore(term: term, token: word)
+                if score == 0, semanticTerms[index].contains(word) { score = 42 }
+                if score > 0 { candidates[word] = score }
             }
-
-            // Phrase pass: the whole query appearing verbatim dominates.
-            if plan.terms.count >= 2,
-               let phraseRange = doc.plainContent.range(
-                   of: trimmed,
-                   options: [.caseInsensitive, .diacriticInsensitive]
-               ) {
-                let content = doc.plainContent
-                let start = content.distance(from: content.startIndex, to: phraseRange.lowerBound)
-                let end = content.distance(from: content.startIndex, to: phraseRange.upperBound)
-                var score = 1000.0
-                if start == 0 {
-                    score += 200
-                } else {
-                    let before = content[content.index(phraseRange.lowerBound, offsetBy: -1)]
-                    if !before.isLetter && !before.isNumber { score += 200 }
-                }
-                confirmed.append(DocHit(
-                    docIndex: index, score: score,
-                    highlights: [start..<end], attachmentHighlights: [],
-                    matchedInContent: true
-                ))
+            return candidates
+        }
+        var hits: [Hit] = []
+        var possible: [Hit] = []
+        for (index, doc) in documents.enumerated() {
+            if index.isMultiple(of: 32), Task.isCancelled { return .none }
+            guard allows(doc, filters: filters, window: plan.window) else { continue }
+            if plan.typeFilter == .link && !doc.kinds.contains(.link) { continue }
+            if plan.typeFilter == .comment && doc.entry.parent_id == nil { continue }
+            if query.isEmpty || terms.isEmpty && plan.window != nil {
+                hits.append(Hit(document: doc, quality: 0, highlights: [], tier: .lexical))
+                continue
+            }
+            if terms.count >= 2, let range = doc.text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) {
+                let lower = doc.text.distance(from: doc.text.startIndex, to: range.lowerBound)
+                let upper = doc.text.distance(from: doc.text.startIndex, to: range.upperBound)
+                hits.append(Hit(document: doc, quality: lower == 0 ? 100 : 95, highlights: [lower..<upper], tier: .phrase))
                 continue
             }
 
-            // Token pass: every significant term must land somewhere.
-            var termScores: [Double] = []
+            var matched = 0
+            var total = 0.0
+            var weakest = 100.0
             var highlights: [Range<Int>] = []
-            var attachmentHighlights: [Range<Int>] = []
-            var unmatchedTerms = 0
-            var matchedInContent = false
-
-            for term in plan.terms {
+            for dictionary in scores {
                 var best = 0.0
-                var bestRange: Range<Int>?
-                var bestInAttachment = false
-
-                for token in doc.contentTokens {
-                    let s = Self.tokenScore(term: term, token: token.text)
-                    if s > best {
-                        best = s
-                        bestRange = token.start..<token.end
-                        bestInAttachment = false
-                    }
-                    if best >= 100 { break }
+                var winningToken: Token?
+                for token in doc.body {
+                    let score = dictionary[token.text, default: 0]
+                    if score > best { best = score; winningToken = token }
+                    if best == 100 { break }
                 }
-                if best < 100 {
-                    for token in doc.attachmentTokens {
-                        let s = Self.tokenScore(term: term, token: token.text) * 0.9
-                        if s > best {
-                            best = s
-                            // Only offsets inside the title are usable for
-                            // highlighting (the snippet shows the title).
-                            bestRange = token.end <= doc.attachmentTitle.count
-                                ? token.start..<token.end : nil
-                            bestInAttachment = true
-                        }
+                if best < 90 {
+                    for token in doc.metadata {
+                        let score = dictionary[token.text, default: 0] * 0.9
+                        if score > best { best = score; winningToken = nil }
                     }
                 }
-                if best == 0, let name = doc.collectionNameFolded {
-                    // Collection name as a contextual relevance signal.
-                    if name.contains(term) { best = 50 }
+                guard best > 0 else { continue }
+                matched += 1
+                total += best
+                weakest = min(weakest, best)
+                if let token = winningToken { highlights.append(token.start..<token.end) }
+            }
+            guard matched > 0, !terms.isEmpty else { continue }
+            let average = total / Double(terms.count)
+            highlights = Array(Set(highlights)).sorted { $0.lowerBound < $1.lowerBound }
+            if matched == terms.count {
+                let tier: Tier = weakest >= 54 ? .lexical : .expanded
+                hits.append(Hit(document: doc, quality: average, highlights: highlights, tier: tier))
+            } else if terms.count - matched <= 2, average >= 28 {
+                possible.append(Hit(document: doc, quality: average, highlights: highlights, tier: .possible))
+            }
+        }
+
+        // An uncommon literal cue limits the semantic pass. The model
+        // compares a bounded set of sources and never sends text off device.
+        possible.sort { precedes($0, $1, sort: .match) }
+        if hits.isEmpty, terms.count >= 3, !possible.isEmpty,
+           let model = sentenceModel, let queryVector = model.vector(for: query) {
+            var promoted: Set<UUID> = []
+            for candidate in possible.prefix(16) where candidate.quality >= 34 && !candidate.highlights.isEmpty {
+                if Task.isCancelled { return .none }
+                let text = makeContext(for: candidate)
+                guard let vector = model.vector(for: text),
+                      Self.cosine(queryVector, vector) >= 0.36 else { continue }
+                hits.append(Hit(document: candidate.document, quality: candidate.quality,
+                                highlights: candidate.highlights, tier: .conceptual))
+                promoted.insert(candidate.document.entry.id)
+            }
+            possible.removeAll { promoted.contains($0.document.entry.id) }
+        }
+
+        let results = hits.sorted { precedes($0, $1, sort: filters.sort) }.map(makeItem)
+        let confirmed = Set(results.map(\.rootId))
+        let alternatives = possible.filter { !confirmed.contains($0.document.root.id) }.prefix(6).map(makeItem)
+        let collections = collectionResults(for: terms, scope: filters.collectionID)
+        let refinement = results.isEmpty && terms.count > 1
+            ? terms.max { left, right in
+                let leftCount = possible.reduce(0) {
+                    $0 + ($1.document.body.contains(where: { $0.text == left }) ? 1 : 0)
                 }
-
-                if best == 0 {
-                    unmatchedTerms += 1
-                } else {
-                    termScores.append(best)
-                    if let range = bestRange {
-                        if bestInAttachment {
-                            attachmentHighlights.append(range)
-                        } else {
-                            highlights.append(range)
-                            matchedInContent = true
-                        }
-                    }
+                let rightCount = possible.reduce(0) {
+                    $0 + ($1.document.body.contains(where: { $0.text == right }) ? 1 : 0)
                 }
-            }
-
-            guard !termScores.isEmpty else { continue }
-            let average = termScores.reduce(0, +) / Double(plan.terms.count)
-
-            if unmatchedTerms == 0 {
-                confirmed.append(DocHit(
-                    docIndex: index, score: average,
-                    highlights: highlights.sorted { $0.lowerBound < $1.lowerBound },
-                    attachmentHighlights: attachmentHighlights,
-                    matchedInContent: matchedInContent
-                ))
-            } else if unmatchedTerms == 1 && plan.terms.count >= 2 {
-                nearMisses.append(DocHit(
-                    docIndex: index, score: average,
-                    highlights: highlights.sorted { $0.lowerBound < $1.lowerBound },
-                    attachmentHighlights: attachmentHighlights,
-                    matchedInContent: matchedInContent
-                ))
-            }
+                return leftCount < rightCount
+            } : nil
+        let correction = results.first.flatMap { hit in
+            terms.count == 1 && hit.score < Tier.lexical.rawValue
+                ? Self.tokenize(hit.snippet.text).map(\.text).first {
+                    $0 != terms[0] && Self.tokenScore(term: terms[0], token: $0) == 30
+                } : nil
         }
+        return SearchResultSet(query: query, results: results, possible: alternatives,
+                               collections: collections, clarification: correction ?? refinement)
+    }
 
-        // Every matched object is its own independently ranked result.
-        // Thread signals (thread size, root engagement, recency) still feed
-        // ranking; they just never become visible structure.
-        func makeItem(_ hit: DocHit) -> SearchResultItem {
-            let doc = docs[hit.docIndex]
-            let snippet: SearchSnippet
-            if hit.matchedInContent || !doc.entry.content.isEmpty {
-                snippet = Self.makeSnippet(content: doc.plainContent, highlights: hit.highlights)
-            } else {
-                // Link-only entry matched through its attachment.
-                snippet = SearchSnippet(
-                    text: doc.attachmentTitle.isEmpty
-                        ? (URL(string: doc.entry.linkAttachment?.url ?? "")?.host ?? doc.entry.linkAttachment?.url ?? "")
-                        : doc.attachmentTitle,
-                    highlights: doc.attachmentTitle.isEmpty ? [] : hit.attachmentHighlights
-                )
-            }
-
-            let rootId = doc.rootId
-            var engagement = 0.0
-            engagement += min(12, 2 * log2(Double(1 + (descendantCount[rootId] ?? 0))))
-            if let root = entryById[rootId] {
-                engagement += min(9, Double(root.resurface_count) * 3)
-                engagement += min(6, Double(root.fire_count) * 2)
-            }
-            if recentActivityRoots.contains(rootId) { engagement += 15 }
-            let age = Date().timeIntervalSince(lastActivityByRoot[rootId] ?? doc.entry.created_at)
-            engagement += 10 * exp(-age / (86_400 * 45))   // recency: tie-break scale only
-
-            let collectionId = membership[rootId]
-            return SearchResultItem(
-                entry: doc.entry,
-                snippet: snippet,
-                rootId: rootId,
-                collectionId: collectionId,
-                collectionName: collectionId.flatMap { collectionNames[$0] },
-                score: hit.score * 10 + engagement
-            )
+    private func allows(_ doc: Document, filters: SearchFilters, window: DateInterval?) -> Bool {
+        if let scope = filters.collectionID, !insideCollection(doc.collectionID, scope: scope) { return false }
+        if let window, !window.contains(doc.entry.created_at) { return false }
+        if filters.object == .entries && doc.entry.parent_id != nil { return false }
+        if filters.object == .comments && doc.entry.parent_id == nil { return false }
+        if filters.audience == .personal && doc.root.share_context_id != nil { return false }
+        if filters.audience == .shared && doc.root.share_context_id == nil { return false }
+        if filters.content != .any && !doc.kinds.contains(filters.content) { return false }
+        if let person = filters.personID {
+            if filters.personRole == .author && doc.entry.user_id != person { return false }
+            if filters.personRole == .participant && !doc.people.contains(person) { return false }
         }
-
-        func rank(_ items: [SearchResultItem]) -> [SearchResultItem] {
-            items.sorted {
-                if $0.score != $1.score { return $0.score > $1.score }
-                if $0.entry.created_at != $1.entry.created_at {
-                    return $0.entry.created_at > $1.entry.created_at
-                }
-                return $0.id.uuidString < $1.id.uuidString
+        if filters.from != nil || filters.until != nil {
+            let date: Date?
+            switch filters.dateField {
+            case .created: date = doc.entry.created_at
+            case .edited: date = doc.entry.updated_at.flatMap { $0 > doc.entry.created_at ? $0 : nil }
+            case .activity: date = doc.activity
             }
+            guard let date else { return false }
+            if let from = filters.from, date < from { return false }
+            if let until = filters.until, date >= until { return false }
         }
+        return true
+    }
 
-        let results = rank(confirmed.map(makeItem))
-        let confirmedIds = Set(results.map(\.id))
+    private func insideCollection(_ id: UUID?, scope: UUID) -> Bool {
+        guard let id else { return false }
+        return id == scope || collectionParents[id] == scope
+    }
 
-        // Near-miss tier: only high-confidence leftovers, never interleaved.
-        let possible = rank(nearMisses.map(makeItem))
-            .filter { !confirmedIds.contains($0.id) && $0.score >= 550 }
-            .prefix(3)
-
-        var facetCounts: [UUID: Int] = [:]
-        for item in results {
-            if let id = item.collectionId {
-                facetCounts[id, default: 0] += 1
-            }
+    private func collectionResults(for terms: [String], scope: UUID?) -> [SearchCollectionResult] {
+        guard !terms.isEmpty else { return [] }
+        return collectionNames.compactMap { id, name in
+            if let scope, !insideCollection(id, scope: scope) { return nil }
+            let parent = collectionParents[id].flatMap { collectionNames[$0] }
+            let own = Self.tokenize(name).map(\.text)
+            let path = own + Self.tokenize(parent ?? "").map(\.text)
+            guard terms.contains(where: { t in own.contains { Self.tokenScore(term: t, token: $0) >= 30 } }),
+                  terms.allSatisfy({ t in path.contains { Self.tokenScore(term: t, token: $0) >= 30 } }) else { return nil }
+            return SearchCollectionResult(id: id, name: name, parentName: parent)
+        }.sorted {
+            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+            return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString : order == .orderedAscending
         }
-        let facets = facetCounts
-            .compactMap { id, count -> SearchCollectionFacet? in
-                guard let name = collectionNames[id] else { return nil }
-                return SearchCollectionFacet(collectionId: id, name: name, clusterCount: count)
-            }
-            .sorted {
-                if $0.clusterCount != $1.clusterCount { return $0.clusterCount > $1.clusterCount }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
+    }
 
-        return SearchResultSet(
-            query: trimmed,
-            results: results,
-            possible: Array(possible),
-            facets: facets
-        )
+    private func precedes(_ left: Hit, _ right: Hit, sort: SearchFilters.Sort) -> Bool {
+        let a = left.document
+        let b = right.document
+        switch sort {
+        case .match: break
+        case .newest: if a.entry.created_at != b.entry.created_at { return a.entry.created_at > b.entry.created_at }
+        case .oldest: if a.entry.created_at != b.entry.created_at { return a.entry.created_at < b.entry.created_at }
+        case .edited:
+            let editA = a.entry.updated_at ?? a.entry.created_at
+            let editB = b.entry.updated_at ?? b.entry.created_at
+            if editA != editB { return editA > editB }
+        case .active: if a.activity != b.activity { return a.activity > b.activity }
+        }
+        if left.tier != right.tier { return left.tier.rawValue > right.tier.rawValue }
+        if left.quality != right.quality { return left.quality > right.quality }
+        return a.entry.id.uuidString < b.entry.id.uuidString
+    }
+
+    private func makeContext(for hit: Hit) -> String {
+        let text = Self.makeSnippet(content: hit.document.text, highlights: hit.highlights).text
+        return text.isEmpty ? hit.document.source ?? "" : text
+    }
+
+    private func makeItem(_ hit: Hit) -> SearchResultItem {
+        let doc = hit.document
+        let snippet = doc.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? SearchSnippet(text: doc.source ?? Self.attachmentLabel(doc.kinds), highlights: [])
+            : Self.makeSnippet(content: doc.text, highlights: hit.highlights)
+        return SearchResultItem(entry: doc.entry, snippet: snippet, rootId: doc.root.id,
+                                collectionId: doc.collectionID, collectionName: doc.collectionPath,
+                                score: hit.tier.rawValue + hit.quality, root: doc.root,
+                                authorName: doc.authorName, sourceLabel: doc.source)
+    }
+
+    private static func attachmentLabel(_ kinds: Set<SearchFilters.Content>) -> String {
+        if kinds.contains(.image) { return "Photo" }
+        if kinds.contains(.link) { return "Link" }
+        if kinds.contains(.attachment) { return "Attachment" }
+        return ""
+    }
+
+    private static func cosine(_ left: [Double], _ right: [Double]) -> Double {
+        guard left.count == right.count else { return 0 }
+        var dot = 0.0, l2 = 0.0, r2 = 0.0
+        for (l, r) in zip(left, right) {
+            dot += l * r
+            l2 += l * l
+            r2 += r * r
+        }
+        guard l2 > 0, r2 > 0 else { return 0 }
+        return dot / (l2 * r2)
+    }
+
+    private static let concepts: [Set<String>] = [
+        ["process", "workflow", "procedure", "system", "pipeline"],
+        ["autonomous", "autonomy", "independent", "independently", "self-directed", "delegate", "delegation"],
+        ["automate", "automation", "automatic", "streamline"],
+        ["trip", "travel", "vacation", "holiday", "itinerary"],
+        ["joke", "funny", "humor", "humour", "comedy"],
+        ["quote", "quotation", "excerpt", "passage"],
+        ["memory", "remember", "recollection", "childhood"],
+        ["photo", "image", "picture", "photograph"],
+        ["idea", "concept", "thought", "conceptual"],
+        ["plan", "planning", "outline", "strategy"],
+        ["list", "checklist", "tasks", "todos"]
+    ]
+
+    private static func relatedWords(_ term: String) -> Set<String> {
+        concepts.reduce(into: []) { words, group in
+            if group.contains(term) { words.formUnion(group) }
+        }
     }
 
     // MARK: - Interpretation (constrained, high-confidence only)
@@ -333,7 +335,8 @@ actor SearchEngine {
     private static let stopwords: Set<String> = [
         "a", "an", "the", "i", "my", "me", "of", "in", "on", "at", "to",
         "from", "about", "for", "with", "that", "this", "it", "is", "was",
-        "and", "or", "saved", "wrote"
+        "and", "or", "saved", "wrote", "how", "where", "could", "would",
+        "make", "making", "more", "want", "find", "thing", "something", "idea"
     ]
 
     private static let monthNames = [
@@ -425,8 +428,11 @@ actor SearchEngine {
             .filter { !consumed.contains($0.offset) }
             .map(\.element)
 
-        // High confidence requires terms left to actually search for;
-        // otherwise treat every token as a normal word.
+        if remaining.isEmpty, baseTerms.count == 1,
+           let year = Int(baseTerms[0]), (2000...2035).contains(year) {
+            return QueryPlan(terms: [], typeFilter: nil, window: window)
+        }
+        // A bare context word may be the source text the user remembers.
         guard !remaining.isEmpty, !consumed.isEmpty else {
             return QueryPlan(terms: baseTerms, typeFilter: nil, window: nil)
         }
@@ -464,13 +470,21 @@ actor SearchEngine {
 
     private static func tokenScore(term: String, token: String) -> Double {
         if token == term { return 100 }
-        if token.hasPrefix(term) { return 60 }
-        // Conservative typo tolerance: one edit, meaningful terms only.
+        if token.hasPrefix(term) || (term.count >= 4 && stem(token) == stem(term)) { return 60 }
         if term.count >= 5, abs(term.count - token.count) <= 1,
            withinOneEdit(term, token) {
             return 30
         }
         return 0
+    }
+
+    private static func stem(_ word: String) -> String {
+        guard word.count >= 5 else { return word }
+        if word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+        for suffix in ["ing", "ed", "s"] where word.hasSuffix(suffix) {
+            return String(word.dropLast(suffix.count))
+        }
+        return word
     }
 
     /// True when `a` and `b` are within Levenshtein distance 1.
@@ -483,7 +497,11 @@ actor SearchEngine {
             if aChars[i] == bChars[j] { i += 1; j += 1; continue }
             edits += 1
             if edits > 1 { return false }
-            if aChars.count == bChars.count {
+            if aChars.count == bChars.count, i + 1 < aChars.count,
+               aChars[i] == bChars[j + 1], aChars[i + 1] == bChars[j] {
+                i += 2
+                j += 2
+            } else if aChars.count == bChars.count {
                 i += 1; j += 1                       // substitution
             } else if aChars.count > bChars.count {
                 i += 1                               // deletion from a

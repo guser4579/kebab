@@ -17,6 +17,7 @@ final class SearchCorpusStore: ObservableObject {
     private(set) var engine = SearchEngine()
     @Published private(set) var hasSnapshot = false
     @Published private(set) var refreshFailed = false
+    let withdrawn = PassthroughSubject<Set<UUID>, Never>()
     private let entryWrites: EntryMutationQueue?
     private var mutationRevision = 0
     private var deleting: Set<UUID> = []
@@ -33,6 +34,12 @@ final class SearchCorpusStore: ObservableObject {
     var pendingProvider: (() -> [Entry])?
     /// Collection id → name, resolved from the warm collections model.
     var collectionNamesProvider: (() -> [UUID: String])?
+    var collectionParentsProvider: (() -> [UUID: UUID])?
+    var viewerNameProvider: (() -> String?)?
+    var isInUse = false
+    private var rosters: [UUID: [EntryIdentity.Person]] = [:]
+    private var rosterTask: Task<Void, Never>?
+    private var rosterGeneration = UUID()
 
     private let supabase: SupabaseClient
     private let multiplayerEnabled: Bool
@@ -71,6 +78,7 @@ final class SearchCorpusStore: ObservableObject {
     }
 
     var hasCurrentSnapshot: Bool { lastRefreshAt != nil }
+    var hasActiveAccount: Bool { userId != nil && userId == supabase.auth.currentSession?.user.id }
 
     private var cacheKey: String {
         "searchCorpus_\(userId?.uuidString ?? "anonymous")"
@@ -87,6 +95,10 @@ final class SearchCorpusStore: ObservableObject {
         cacheLoad?.cancel()
         indexPush?.cancel()
         persistDebounce?.cancel()
+        rosterTask?.cancel()
+        rosterTask = nil
+        rosterGeneration = UUID()
+        rosters = [:]
         entries = []
         entryById = [:]
         membership = [:]
@@ -113,9 +125,11 @@ final class SearchCorpusStore: ObservableObject {
             }.value
             guard let self, let cached, self.refreshGeneration == generation, self.mutationRevision == revision else { return }
             // Network truth may have landed first; disk never clobbers it.
-            if self.entries.isEmpty {
+            if self.entries.isEmpty, self.hasActiveAccount {
                 self.hasSnapshot = true
-                self.adopt(entries: cached.entries, membership: cached.membership, persist: false)
+                let owned = cached.entries.filter { $0.user_id == userId && $0.share_context_id == nil }
+                let ids = Set(owned.map(\.id))
+                self.adopt(entries: owned, membership: cached.membership.filter { ids.contains($0.key) }, persist: false)
             }
         }
     }
@@ -136,12 +150,11 @@ final class SearchCorpusStore: ObservableObject {
         // could compare against (and briefly present) an empty mirror.
         let generation = refreshGeneration
         await cacheLoad?.value
-        guard generation == refreshGeneration, let userId,
-              userId == supabase.auth.currentSession?.user.id, !isRefreshing else { return }
+        guard generation == refreshGeneration, let userId, hasActiveAccount, !isRefreshing else { return }
         let overdue = lastRefreshAt.map {
             Date().timeIntervalSince($0) > Self.refreshInterval
         } ?? true
-        guard isStale || overdue else { return }
+        guard isStale || overdue else { requestRosters(); return }
         refreshFailed = false
         isRefreshing = true
         defer {
@@ -194,15 +207,13 @@ final class SearchCorpusStore: ObservableObject {
                 refreshFailed = memberships == nil
                 isStale = refreshFailed
                 lastRefreshAt = Date()
+                requestRosters()
                 return
             } catch {
                 if generation == refreshGeneration, userId == supabase.auth.currentSession?.user.id, !Task.isCancelled {
                     // Access can change while the device is away. Keep committed
                     // private drafts and history available without persisting shared data.
-                    if entries.contains(where: { $0.share_context_id != nil }) {
-                        adopt(entries: entries.filter { $0.share_context_id == nil },
-                              membership: membership, persist: false)
-                    }
+                    withdrawShared()
                     refreshFailed = true
                 }
                 return
@@ -244,10 +255,90 @@ final class SearchCorpusStore: ObservableObject {
     func invalidateSharedThread(_ rootID: UUID) -> [Entry] {
         let removed = entries.filter { $0.id == rootID || $0.root_id == rootID }
         let ids = Set(removed.map(\.id))
+        rosters[rootID] = nil
+        resetRosterRead()
         adopt(entries: entries.filter { !ids.contains($0.id) },
               membership: membership.filter { !ids.contains($0.key) }, persist: true)
         markStale()
         return removed
+    }
+
+    /// Immediately cut shared projection from the active search session when
+    /// the app can no longer prove current authorization.
+    func withdrawShared() {
+        resetRosterRead()
+        rosters = [:]
+        if entries.contains(where: { $0.share_context_id != nil }) {
+            let owned = entries.filter { $0.share_context_id == nil }
+            let ids = Set(owned.map(\.id))
+            adopt(entries: owned, membership: membership.filter { ids.contains($0.key) }, persist: false)
+        }
+        markStale()
+    }
+
+    func invalidateRosters() {
+        resetRosterRead()
+        rosters = [:]
+        pushToEngine()
+        requestRosters()
+    }
+
+    private func resetRosterRead() {
+        rosterGeneration = UUID()
+        rosterTask?.cancel()
+        rosterTask = nil
+    }
+
+    private func requestRosters() {
+        guard multiplayerEnabled, hasActiveAccount, rosterTask == nil else { return }
+        let ids = entries.filter {
+            $0.parent_id == nil && $0.share_context_id != nil && !$0.isContentHidden && rosters[$0.id] == nil
+        }.map(\.id)
+        guard !ids.isEmpty else { return }
+        let epoch = rosterGeneration
+        let repository = MultiplayerRepository(supabase: supabase)
+        rosterTask = Task { [weak self] in
+            var loaded: [UUID: [EntryIdentity.Person]] = [:]
+            for offset in stride(from: 0, to: ids.count, by: 4) {
+                guard !Task.isCancelled, self?.hasActiveAccount == true else { return }
+                await withTaskGroup(of: (UUID, [EntryIdentity.Person]?).self) { group in
+                    for id in ids.dropFirst(offset).prefix(4) {
+                        group.addTask { @MainActor in (id, try? await repository.participants(for: id)) }
+                    }
+                    for await (id, people) in group { loaded[id] = people }
+                }
+            }
+            guard let self, epoch == rosterGeneration, hasActiveAccount, !Task.isCancelled else { return }
+            rosterTask = nil
+            let active = loaded.filter { canPresent(entryID: $0.key, rootID: $0.key) }
+            if !active.isEmpty {
+                rosters.merge(active, uniquingKeysWith: { _, fresh in fresh })
+                pushToEngine()
+            }
+        }
+    }
+
+    var searchablePeople: [SearchPerson] {
+        guard hasActiveAccount else { return [] }
+        var people: [UUID: String] = [:]
+        if let userId, let name = viewerNameProvider?(), !name.isEmpty { people[userId] = name }
+        for entry in indexedEntries() {
+            if let author = entry.identity?.author { people[entry.user_id] = author.name }
+        }
+        for person in rosters.values.joined() {
+            if let id = person.person_id { people[id] = person.name }
+        }
+        return people.map { SearchPerson(id: $0.key, name: $0.value) }.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func canPresent(entryID: UUID, rootID: UUID) -> Bool {
+        guard hasActiveAccount, !deleting.contains(entryID), !deleting.contains(rootID),
+              let row = indexedEntry(id: entryID), let root = indexedEntry(id: rootID),
+              root.parent_id == nil, (row.root_id ?? row.id) == rootID,
+              row.share_context_id == root.share_context_id else { return false }
+        return !row.isTombstone && !root.isTombstone && !row.isContentHidden && !root.isContentHidden
     }
 
     func removeEntry(id: UUID) {
@@ -383,7 +474,8 @@ final class SearchCorpusStore: ObservableObject {
     /// The mirror plus pending outbox entries — exactly what the engine
     /// indexes, and what the Explore lenses compute over.
     func indexedEntries() -> [Entry] {
-        Self.searchableEntries(committed: entries, pending: pendingProvider?() ?? [], owner: userId)
+        guard hasActiveAccount else { return [] }
+        return Self.searchableEntries(committed: entries, pending: pendingProvider?() ?? [], owner: userId)
     }
 
     nonisolated static func searchableEntries(committed: [Entry], pending: [Entry], owner: UUID?) -> [Entry] {
@@ -415,13 +507,20 @@ final class SearchCorpusStore: ObservableObject {
         // Surfaces rendering rows from the mirror (lens lists) update in the
         // same beat; `revision` only follows the debounced index rebuild.
         objectWillChange.send()
+        let before = entryById
         var seen: Set<UUID> = []
         entries = newEntries.filter {
             ($0.share_context_id != nil || $0.user_id == userId) && !$0.isTombstone && seen.insert($0.id).inserted
         }
         membership = newMembership
         entryById = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        rosters = rosters.filter { entryById[$0.key]?.share_context_id != nil }
         cachedThreadActivity = nil
+        let ids = Set(before.compactMap { id, row -> UUID? in
+            guard let next = entryById[id] else { return id }
+            return next.isContentHidden || next.share_context_id != row.share_context_id ? id : nil
+        })
+        if !ids.isEmpty { withdrawn.send(ids) }
         if persist {
             schedulePersist()
         }
@@ -435,7 +534,7 @@ final class SearchCorpusStore: ObservableObject {
     /// not-yet-flushed update — the server remains authoritative.
     private func schedulePersist() {
         persistDebounce?.cancel()
-        let privateEntries = entries.filter { $0.share_context_id == nil }
+        let privateEntries = entries.filter { $0.user_id == userId && $0.share_context_id == nil }
         let privateIDs = Set(privateEntries.map(\.id))
         let snapshot = DiskSnapshot(entries: privateEntries, membership: membership.filter { privateIDs.contains($0.key) })
         let key = cacheKey
@@ -465,7 +564,11 @@ final class SearchCorpusStore: ObservableObject {
             let snapshot = SearchCorpusSnapshot(
                 entries: self.indexedEntries(),
                 membership: self.membership,
-                collectionNames: self.collectionNamesProvider?() ?? [:]
+                collectionNames: self.collectionNamesProvider?() ?? [:],
+                collectionParents: self.collectionParentsProvider?() ?? [:],
+                participants: self.rosters,
+                viewerID: self.userId,
+                viewerName: self.viewerNameProvider?()
             )
             let generation = self.refreshGeneration
             await self.engine.update(snapshot: snapshot)

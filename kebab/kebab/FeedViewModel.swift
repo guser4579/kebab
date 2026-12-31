@@ -307,6 +307,7 @@ final class FeedViewModel: ObservableObject {
     private let supabase: SupabaseClient
     private let outbox = OutboxStore()
     private let pathMonitor = NWPathMonitor()
+    var onConnectivityChanged: ((Bool) -> Void)?
     private var isFlushing = false
     private var outboxRetry: Task<Void, Never>?
     private var sharedReplyRetry: Task<Void, Never>?
@@ -342,8 +343,10 @@ final class FeedViewModel: ObservableObject {
         // initial callback at launch, which drains anything left over from a
         // previous session.
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            guard path.status == .satisfied else { return }
+            let connected = path.status == .satisfied
             Task { @MainActor [weak self] in
+                self?.onConnectivityChanged?(connected)
+                guard connected else { return }
                 self?.drainReplies()
                 self?.drainAttachmentEdits()
                 self?.sharedChecklist?.drain()
@@ -1344,6 +1347,17 @@ final class FeedViewModel: ObservableObject {
 
     func authorizedEntry(id: UUID) async throws -> Entry? {
         try await repository.fetchEntry(id: id)
+    }
+
+    func prepareSearchThread(root: Entry, focus: Entry) async -> LocalThread {
+        let cached = localThread(rootId: root.id)
+        var comments = cached.comments
+        if focus.parent_id != nil {
+            comments.removeAll { $0.id == focus.id }
+            comments.append(focus)
+        }
+        await threadReactions?.prepare([root] + comments)
+        return LocalThread(root: root, comments: comments, data: ThreadData(entries: comments))
     }
 
     func markdownExport(entryID: UUID) async throws -> EntryMarkdownExport? {

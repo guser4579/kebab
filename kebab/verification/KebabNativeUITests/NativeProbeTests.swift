@@ -2352,6 +2352,220 @@ final class NativeProbeTests: XCTestCase {
         try setVisual103("network/up", port: 55568)
     }
 
+    func testRetrieval141SearchAndExactComment() throws {
+        try launch(as: "blake", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let field = openSearch141()
+        XCTAssertTrue(app.buttons["search-random"].exists)
+        XCTAssertTrue(app.buttons["search-collections"].exists)
+        capture("141-search-landing-light")
+
+        let start = ProcessInfo.processInfo.systemUptime
+        search141("Baltimroe", field: field)
+        let correction = app.buttons["Try “baltimore”"]
+        let first = match141("footbridge plan")
+        let nested = match141("tide chart")
+        let visible = first.waitForExistence(timeout: 10) || nested.waitForExistence(timeout: 5)
+        XCTAssertTrue(visible)
+        print("retrieval query-to-accessibility-ms=\(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))")
+        XCTAssertTrue(correction.waitForExistence(timeout: 8))
+        capture("141-typo-and-query")
+        tap(correction)
+        let disclosure = app.buttons["search-group-matches"].firstMatch
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 8))
+        tap(disclosure)
+        XCTAssertTrue(nested.waitForExistence(timeout: 8))
+        XCTAssertTrue(first.exists)
+        capture("141-grouped-comment-matches")
+        let y = nested.frame.minY
+        tap(nested)
+        let exact = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Baltimore marina tide chart")).firstMatch
+        XCTAssertTrue(exact.waitForExistence(timeout: 10))
+        XCTAssertTrue(exact.isHittable)
+        capture("141-exact-comment")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(nested.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, "baltimore")
+        XCTAssertEqual(nested.frame.minY, y, accuracy: 12)
+        capture("141-restored-search")
+
+        search141("zqvnoentry141", field: field)
+        XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 8))
+        XCTAssertEqual(field.value as? String, "zqvnoentry141")
+        capture("141-empty-recovery")
+    }
+
+    func testRetrieval141OfflinePersonal() throws {
+        try launch(as: "blake", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let field = openSearch141()
+        search141("Basalt", field: field)
+        let personal = match141("Basalt private")
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        try setVisual103("network/down", port: 55592)
+        defer { try? setVisual103("network/up", port: 55592) }
+        app.terminate()
+        app.launch()
+        let offline = openSearch141()
+        search141("Basalt", field: offline)
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        capture("141-offline-personal-search")
+        tap(personal)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 Basalt private")).firstMatch
+            .waitForExistence(timeout: 8))
+        capture("141-offline-personal-detail")
+    }
+
+    func testRetrieval141ScopeAndFilters() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "light")
+        let tabs = app.scrollViews["collection-navigation"]
+        let research = tabs.buttons["Research 141"]
+        XCTAssertTrue(research.waitForExistence(timeout: 10))
+        tap(research)
+        let field = openSearch141()
+        let scope = app.buttons["search-scope"]
+        XCTAssertTrue(scope.label.contains("Research 141"))
+        search141("Foxen procedure independent tasks", field: field)
+        XCTAssertTrue(match141("Foxen workflow").waitForExistence(timeout: 10))
+        capture("141-collection-scope-conceptual")
+
+        tap(app.buttons["search-filters"])
+        XCTAssertTrue(app.staticTexts["Search filters"].waitForExistence(timeout: 8))
+        let apply = app.buttons["apply-search-filters"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        capture("141-filter-sheet")
+        let sort = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sort")).firstMatch
+        if sort.exists { tap(sort) }
+        else { tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Best match")).firstMatch) }
+        let oldest = app.buttons["Oldest"].firstMatch
+        XCTAssertTrue(oldest.waitForExistence(timeout: 8))
+        tap(oldest)
+        tap(apply)
+        let clear = app.buttons["clear-search-refinements"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 8))
+        capture("141-applied-sort")
+        tap(clear)
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 8))
+
+        tap(scope)
+        XCTAssertTrue(scope.label.contains("All"))
+        search141("Team Notes", field: field)
+        let collection = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch
+        XCTAssertTrue(collection.waitForExistence(timeout: 8))
+        capture("141-collection-result")
+        tap(collection)
+        let breadcrumb = tabs.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch
+        XCTAssertTrue(breadcrumb.waitForExistence(timeout: 10))
+        XCTAssertTrue(breadcrumb.isSelected)
+    }
+
+    func testRetrieval141RandomDraftAndSingleRoute() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "dark")
+        _ = openSearch141()
+        let random = app.buttons["search-random"]
+        XCTAssertTrue(random.waitForExistence(timeout: 8))
+        tap(random)
+        let next = app.buttons["next-random-entry"]
+        XCTAssertTrue(next.waitForExistence(timeout: 15))
+        let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 ")).firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        let first = body.label
+        let draft = app.textViews["composer-editor"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        tap(draft)
+        draft.typeText("Unposted retrieval draft")
+        capture("141-random-first-draft")
+
+        var visited: Set<String> = [first]
+        for _ in 0..<6 {
+            let previous = body.label
+            tap(next)
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                body.exists && body.label != previous
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 9), .completed)
+            XCTAssertTrue(visited.insert(body.label).inserted)
+            XCTAssertFalse((draft.value as? String)?.contains("Unposted retrieval draft") == true)
+        }
+        capture("141-random-replacement")
+        for _ in 0..<7 where body.label != first {
+            let previous = body.label
+            tap(next)
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                body.exists && body.label != previous
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 9), .completed)
+        }
+        XCTAssertEqual(body.label, first)
+        XCTAssertTrue((draft.value as? String)?.contains("Unposted retrieval draft") == true)
+        capture("141-random-draft-restored")
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(random.waitForExistence(timeout: 8))
+        XCTAssertFalse(next.exists)
+        capture("141-random-back-to-landing")
+    }
+
+    func testRetrieval141AccessibilityAndRevocation() throws {
+        try launch(as: "casey", gateway: 55592, fixture: "retrieval-141", appearance: "dark")
+        let field = openSearch141()
+        capture("141-accessibility-landing")
+        search141("footbridge", field: field)
+        let row = match141("footbridge plan")
+        XCTAssertTrue(row.waitForExistence(timeout: 14))
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        capture("141-accessibility-exact-result")
+        tap(app.buttons["search-filters"])
+        let apply = app.buttons["apply-search-filters"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        capture("141-accessibility-filters")
+        tap(apply)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        try setVisual103("revoke?viewer=casey", port: 55592)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 15))
+        XCTAssertEqual(field.value as? String, "footbridge")
+        capture("141-withdrawn-search-result")
+    }
+
+    func testRetrieval141ReduceMotion() throws {
+        try withReduceMotion {
+            try launch(as: "avery", gateway: 55592, fixture: "retrieval-141", appearance: "dark")
+            _ = openSearch141()
+            tap(app.buttons["search-random"])
+            let next = app.buttons["next-random-entry"]
+            XCTAssertTrue(next.waitForExistence(timeout: 15))
+            let body = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 ")).firstMatch
+            XCTAssertTrue(body.waitForExistence(timeout: 8))
+            let previous = body.label
+            tap(next)
+            let moved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                body.exists && body.label != previous
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 10), .completed)
+            capture("141-random-reduce-motion")
+            tap(app.buttons["Back"].firstMatch)
+            XCTAssertTrue(app.buttons["search-random"].waitForExistence(timeout: 8))
+        }
+    }
+
+    private func openSearch141() -> XCUIElement {
+        tap(app.buttons["Search"].firstMatch)
+        let field = app.textFields["search-thoughts-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        return field
+    }
+
+    private func search141(_ query: String, field: XCUIElement) {
+        let clear = app.buttons["Clear search"]
+        if clear.exists { tap(clear) }
+        tap(field)
+        field.typeText(query)
+    }
+
+    private func match141(_ clue: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "search-result-match")
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", clue)).firstMatch
+    }
+
     func testSmoothness140SharedCommentHydration() throws {
         try verifySmoothnessThread(requireCoherent: false)
     }

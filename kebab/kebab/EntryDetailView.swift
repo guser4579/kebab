@@ -85,17 +85,21 @@ struct EntryDetailView: View {
     @State private var loadedThreadRevision: Int?
     @State private var attemptedThreadRead = false
     @State private var replySaveFailed = false
+    private let randomControl: ArchiveRandomControl?
 
     init(
         entry: Entry,
         feedViewModel: FeedViewModel,
         onRemoveFromCollection: (() async -> Void)? = nil,
-        autoFocusComposer: Bool = false
+        autoFocusComposer: Bool = false,
+        snapshot: FeedViewModel.LocalThread? = nil,
+        randomControl: ArchiveRandomControl? = nil
     ) {
         self.entry = entry
         self.feedViewModel = feedViewModel
         self.onRemoveFromCollection = onRemoveFromCollection
         self.autoFocusComposer = autoFocusComposer
+        self.randomControl = randomControl
         let draftKey = feedViewModel.currentUserId.map { ComposerReplyDraft.key(owner: $0, parent: entry.id) }
         composerDraftKey = draftKey
         _replyEditor = StateObject(wrappedValue: ReplyEditorDraft(parent: entry.id))
@@ -105,7 +109,7 @@ struct EntryDetailView: View {
         // fetch: the comments are already on-device, so seed from them here.
         // A cold miss yields the normal zero-comment layout and the fetch
         // fills it in.
-        let seed = feedViewModel.localThread(rootId: entry.id)
+        let seed = snapshot ?? feedViewModel.localThread(rootId: entry.id)
         _threadEntries = State(initialValue: seed.comments)
         _threadData = State(initialValue: seed.data ?? (seed.comments.isEmpty ? nil : ThreadData(entries: seed.comments)))
     }
@@ -189,9 +193,10 @@ struct EntryDetailView: View {
             VStack(spacing: 0) {
                 if displayedRootEntry.share_context_id != nil, !displayedRootEntry.isTombstone,
                    let repository = feedViewModel.multiplayer {
-                    SharedEntryDetailHeader(entry: displayedRootEntry, repository: repository, onBack: { dismiss() })
+                    SharedEntryDetailHeader(entry: displayedRootEntry, repository: repository, onBack: { dismiss() },
+                                            randomControl: randomControl)
                 } else {
-                    DetailHeaderBar(title: "Entry", onBack: { dismiss() })
+                    DetailHeaderBar(title: "Entry", onBack: { dismiss() }, randomControl: randomControl)
                 }
 
                 ScrollView {
