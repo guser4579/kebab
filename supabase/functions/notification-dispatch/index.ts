@@ -42,7 +42,12 @@ Deno.serve(buildDispatcher({
   secret: Deno.env.get("KEBAB_APNS_DISPATCH_SECRET"),
   config: configuration,
   claim: () => rpc("notification_dispatch_135"),
-  invalidate: (token: string, expiresAt: string) => rpc("notification_invalidate_token_135", {
-    p_token: token, p_before: new Date(Date.parse(expiresAt) - 5 * 60 * 1000).toISOString(),
+  invalidate: (token: string, before: string) => rpc("notification_invalidate_token_135", {
+    p_token: token, p_before: before,
+  }),
+  badgeClaim: () => rpc("notification_badge_wakes_137"),
+  badgeSignaled: (device: { device_id: string; badge_binding: string; scan_at: string; badge_count: number }) =>
+    rpc("notification_badge_signaled_137", {
+      p_device: device.device_id, p_binding: device.badge_binding, p_scan: device.scan_at, p_count: device.badge_count,
   }),
 }));

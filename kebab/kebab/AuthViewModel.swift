@@ -59,7 +59,10 @@ final class AuthViewModel: ObservableObject {
     @Published var codeSent: Bool = false
     let draftPhotos = ComposerPhotoDraft()
     @Published private(set) var currentUserId: UUID? {
-        didSet { draftPhotos.configure(owner: currentUserId) }
+        didSet {
+            draftPhotos.configure(owner: currentUserId)
+            if let currentUserId { ActivityPushDelivery.shared.activateBadge(viewer: currentUserId) }
+        }
     }
     @Published var currentUserEmail: String?
 

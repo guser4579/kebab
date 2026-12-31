@@ -10,11 +10,14 @@ import UserNotifications
 final class ActivityPushDelivery: ObservableObject {
     static let shared = ActivityPushDelivery()
     static let groupKey = "kebab.activity.group"
+    static let badgeKey = "kebab.activity.badge"
     static let receiptKey = "kebab.activity.receipt"
     static let identifierPrefix = "kebab.activity."
 
     @Published private(set) var tappedReceipt: UUID?
     private var supabase: SupabaseClient?
+    private let badge = ActivityIconBadge()
+    private var registration: Task<Void, Never>?
 
     private var deviceID: UUID {
         let key = "kebab.notification.installation"
@@ -34,6 +37,27 @@ final class ActivityPushDelivery: ObservableObject {
         self.supabase = supabase
     }
 
+    func activateBadge(viewer: UUID) {
+        badge.activate(viewer: viewer)
+    }
+
+    func refreshBadge() async throws -> Int? {
+        guard let supabase, let viewer = supabase.auth.currentSession?.user.id else { return nil }
+        return try await badge.reconcile(viewer: viewer) {
+            let count: Int = try await supabase.rpc("multiplayer_activity_unread_count_137").execute().value
+            guard supabase.auth.currentSession?.user.id == viewer else { throw CancellationError() }
+            return count
+        }
+    }
+
+    func receiveBadgeWake(_ binding: UUID) async -> Bool {
+        // On a background cold launch Auth may still be restoring its session.
+        guard Self.enabled, let supabase, let session = try? await supabase.auth.session,
+              badge.nonce(for: session.user.id) == binding,
+              supabase.auth.currentSession?.user.id == session.user.id else { return false }
+        return (try? await refreshBadge()) != nil
+    }
+
     func reconcilePermission() async {
         guard Self.enabled, let supabase, let viewer = supabase.auth.currentSession?.user.id else { return }
         let permission = await UserNotificationScheduler().authorizationStatus()
@@ -46,24 +70,62 @@ final class ActivityPushDelivery: ObservableObject {
     }
 
     func register(token: Data) async {
-        guard Self.enabled, let supabase, let viewer = supabase.auth.currentSession?.user.id,
-              await UserNotificationScheduler().authorizationStatus().canDeliver,
-              supabase.auth.currentSession?.user.id == viewer else { return }
+        guard Self.enabled, let supabase, let viewer = supabase.auth.currentSession?.user.id else { return }
         let encoded = token.map { String(format: "%02x", $0) }.joined()
-        do {
-            _ = try await supabase.rpc("notification_register_device_135", params: [
-                "p_device": deviceID.uuidString, "p_token": encoded
-            ]).execute()
-        } catch {
-            // Signup, permission and Activity Center work on older backends.
+        let previous = registration
+        let task = Task {
+            await previous?.value
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            guard ReminderAuthorization(settings).canDeliver,
+                  supabase.auth.currentSession?.user.id == viewer else { return }
+            let binding = settings.badgeSetting == .enabled ? badge.nonce(for: viewer) : nil
+            do {
+                _ = try await supabase.rpc("notification_register_device_137", params: DeviceRegistration(
+                    device: deviceID, token: encoded, badgeBinding: binding
+                )).execute()
+            } catch let error as PostgrestError where error.code == "PGRST202" {
+                // Keep grouped alerts available while an older backend rolls forward.
+                _ = try? await supabase.rpc("notification_register_device_135", params: [
+                    "p_device": deviceID.uuidString, "p_token": encoded
+                ]).execute()
+            } catch { }
+        }
+        registration = task
+        await task.value
+    }
+
+    private nonisolated struct DeviceRegistration: Encodable, Sendable {
+        let device: UUID
+        let token: String
+        let badgeBinding: UUID?
+
+        enum CodingKeys: String, CodingKey {
+            case device = "p_device", token = "p_token", badgeBinding = "p_badge_binding"
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(device, forKey: .device)
+            try values.encode(token, forKey: .token)
+            try values.encode(badgeBinding, forKey: .badgeBinding)
         }
     }
 
     func unregister(supabase: SupabaseClient) async {
         guard Self.enabled else { return }
-        _ = try? await supabase.rpc("notification_unregister_device_135",
-                                    params: ["p_device": deviceID.uuidString]).execute()
-        UIApplication.shared.unregisterForRemoteNotifications()
+        let viewer = supabase.auth.currentSession?.user.id
+        let previous = registration
+        let task = Task {
+            await previous?.value
+            guard supabase.auth.currentSession?.user.id == viewer else { return }
+            _ = try? await supabase.rpc("notification_unregister_device_135",
+                                        params: ["p_device": deviceID.uuidString]).execute()
+            if supabase.auth.currentSession?.user.id == viewer {
+                UIApplication.shared.unregisterForRemoteNotifications()
+            }
+        }
+        registration = task
+        await task.value
     }
 
     func receive(group: UUID, inBackground: Bool) async -> Bool {
@@ -119,6 +181,7 @@ final class ActivityPushDelivery: ObservableObject {
     func clearTap() { tappedReceipt = nil }
 
     func clearSession() {
+        badge.clear()
         tappedReceipt = nil
         let center = UNUserNotificationCenter.current()
         Task {
@@ -136,9 +199,13 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async
         -> UIBackgroundFetchResult {
+        if let raw = userInfo[ActivityPushDelivery.badgeKey] as? String, let binding = UUID(uuidString: raw) {
+            return await ActivityPushDelivery.shared.receiveBadgeWake(binding) ? .newData : .noData
+        }
         guard let raw = userInfo[ActivityPushDelivery.groupKey] as? String,
               let group = UUID(uuidString: raw) else { return .noData }
         let delivered = await ActivityPushDelivery.shared.receive(group: group, inBackground: application.applicationState != .active)
+        if delivered { _ = try? await ActivityPushDelivery.shared.refreshBadge() }
         return delivered ? .newData : .noData
     }
 }

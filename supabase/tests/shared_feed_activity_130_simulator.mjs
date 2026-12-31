@@ -118,6 +118,12 @@ const server = createServer(async (req, res) => {
         });
       } else if (links && pathname.endsWith("/join-link")) {
         await rpc(blake, "accept_invitation_114", { p_opaque_token: invitedLink, p_mutation_id: randomUUID() });
+      } else if (previews && pathname.endsWith("/badge-baseline")) {
+        const existing = await rpc(avery, "activity_page_127", {});
+        const unread = existing.filter(row => !row.read_at).map(row => row.id);
+        if (unread.length) await rpc(avery, "set_activity_state_127", {
+          p_notification_ids: unread, p_action: "read", p_mutation_id: randomUUID()
+        });
       } else if (pathname.endsWith("/first")) {
         await addReply(blake, "first", firstBody);
       } else if (pathname.endsWith("/second")) {

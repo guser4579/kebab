@@ -15,6 +15,14 @@ nonisolated enum ReminderAuthorization: Equatable, Sendable {
     case denied
 
     var canDeliver: Bool { self == .authorized }
+
+    init(_ settings: UNNotificationSettings) {
+        switch settings.authorizationStatus {
+        case .notDetermined: self = .notDetermined
+        case .authorized, .provisional, .ephemeral: self = .authorized
+        default: self = .denied
+        }
+    }
 }
 
 /// The same schedule key used by the server's reminder receipt.
@@ -186,15 +194,7 @@ nonisolated struct UserNotificationScheduler: ReminderScheduling {
     }
 
     func authorizationStatus() async -> ReminderAuthorization {
-        let settings = await center.notificationSettings()
-        switch settings.authorizationStatus {
-        case .notDetermined:
-            return .notDetermined
-        case .authorized, .provisional, .ephemeral:
-            return .authorized
-        default:
-            return .denied
-        }
+        await ReminderAuthorization(center.notificationSettings())
     }
 
     func requestAuthorization() async -> ReminderAuthorization {

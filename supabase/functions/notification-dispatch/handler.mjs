@@ -22,7 +22,22 @@ export function wakeRequest(device, { endpoint, topic, bearer }) {
   });
 }
 
-export function buildDispatcher({ secret, config, claim, invalidate, send = fetch }) {
+export function badgeWakeRequest(device, options) {
+  if (!groupPattern.test(device.badge_binding)) return null;
+  const scan = Date.parse(device.scan_at);
+  if (!Number.isFinite(scan)) return null;
+  const wake = wakeRequest({
+    token: device.token, group_id: device.badge_binding,
+    expires_at: new Date(scan + 2 * 60 * 1000).toISOString()
+  }, options);
+  if (!wake) return null;
+  wake.headers.set("apns-collapse-id", "kebab:activity-badge");
+  return new Request(wake, {
+    body: JSON.stringify({ aps: { "content-available": 1 }, "kebab.activity.badge": device.badge_binding })
+  });
+}
+
+export function buildDispatcher({ secret, config, claim, invalidate, badgeClaim, badgeSignaled, send = fetch }) {
   return async function dispatch(request) {
     const headers = { "cache-control": "no-store" };
     if (request.method !== "POST") return new Response(null, { status: 405, headers });
@@ -32,17 +47,24 @@ export function buildDispatcher({ secret, config, claim, invalidate, send = fetc
     try {
       const options = await config();
       if (!options) return new Response(null, { status: 503, headers });
-      const devices = await claim();
+      const badgeOnly = new URL(request.url).pathname.endsWith("/badge");
+      const devices = await (badgeOnly ? badgeClaim() : claim());
       let accepted = 0;
       let rejected = 0;
       for (let index = 0; index < devices.length; index += 10) {
         await Promise.all(devices.slice(index, index + 10).map(async device => {
-          const message = wakeRequest(device, options);
+          const message = badgeOnly ? badgeWakeRequest(device, options) : wakeRequest(device, options);
           if (!message) { rejected++; return; }
           try {
             const response = await send(message);
-            if (response.ok) { accepted++; return; }
-            if (response.status === 410) await invalidate(device.token, device.expires_at);
+            if (response.ok) {
+              if (badgeOnly) await badgeSignaled(device);
+              accepted++;
+              return;
+            }
+            if (response.status === 410) await invalidate(device.token, badgeOnly
+              ? device.scan_at
+              : new Date(Date.parse(device.expires_at) - 5 * 60 * 1000).toISOString());
             rejected++;
           } catch {
             rejected++;

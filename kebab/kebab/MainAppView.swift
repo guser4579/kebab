@@ -444,9 +444,18 @@ struct MainAppView: View {
     private func refreshActivityBell() async {
         let request = UUID()
         activityBellRequest = request
-        if let value = try? await feedViewModel.multiplayer?.hasUnread(), !Task.isCancelled,
-           activityBellRequest == request {
-            hasUnreadActivity = value
+        guard let repository = feedViewModel.multiplayer else { return }
+        do {
+            if let count = try await ActivityPushDelivery.shared.refreshBadge(), !Task.isCancelled,
+               activityBellRequest == request {
+                hasUnreadActivity = count > 0
+            }
+        } catch let error as PostgrestError where error.code == "PGRST202" {
+            if let value = try? await repository.hasUnread(), !Task.isCancelled, activityBellRequest == request {
+                hasUnreadActivity = value
+            }
+        } catch {
+            // A failed refresh preserves the last confirmed badge and bell.
         }
     }
 
@@ -1397,6 +1406,7 @@ struct MainAppView: View {
                   let userID = authViewModel.currentUserId else { return }
             await MultiplayerRealtimeInvalidator(supabase: supabase).run(userID: userID, onConnectionChange: {
                 reactionStore.updateConnection($0)
+                if $0 { Task { await refreshActivityBell() } }
             }) { signal in
                 guard authViewModel.currentUserId == userID else { return }
                 if case let .reaction(id) = signal {

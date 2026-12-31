@@ -1618,6 +1618,66 @@ final class NativeProbeTests: XCTestCase {
         capture("136-join-activity-receipt")
     }
 
+    func testAppIconBadge137KeepsUnreadUntilExactActivityIsViewed() throws {
+        let fixture = SharedActivityFixture.groupedPreviews
+        try launchSharedActivity(as: "avery", fixture: fixture, appearance: "light")
+        try sharedActivityFixture("badge-baseline", fixture: fixture)
+        let personal = app.staticTexts["130 Newer personal entry"]
+        XCTAssertTrue(personal.waitForExistence(timeout: 12))
+        tap(try XCTUnwrap(moreAction(above: personal)))
+        tap(app.buttons["Remind me"].firstMatch)
+        let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 8))
+        tap(tomorrow)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        try sharedActivityFixture("first", fixture: fixture)
+        try sharedActivityFixture("second", fixture: fixture)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(try waitForUnreads(2, fixture: fixture))
+        let bell = app.buttons["notifications-bell"]
+        XCTAssertTrue(bell.waitForExistence(timeout: 12))
+        try assertHomeBadge(2, screenshot: "137-two-unread-home-screen")
+        app.activate()
+
+        let (_, blake, casey) = openExactPreviewGroup132()
+        XCTAssertEqual(try sharedActivityReceipts(fixture: fixture).count, 2)
+        try assertHomeBadge(2, screenshot: "137-opening-inbox-keeps-badge")
+        app.activate()
+        tap(casey)
+        XCTAssertTrue(try waitForUnreads(1, fixture: fixture))
+        try assertHomeBadge(1, screenshot: "137-one-exact-read-home-screen")
+        app.activate()
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(blake.waitForExistence(timeout: 12))
+        tap(blake)
+        XCTAssertTrue(try waitForUnreads(0, fixture: fixture))
+        try assertHomeBadge(0, screenshot: "137-cleared-home-screen")
+    }
+
+    private func assertHomeBadge(_ count: Int, screenshot: String) throws {
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons.matching(NSPredicate(format: "label BEGINSWITH[cd] %@", "kebab")).firstMatch
+        for _ in 0..<4 {
+            if icon.exists && icon.isHittable { break }
+            springboard.swipeLeft()
+        }
+        guard icon.exists && icon.isHittable else {
+            XCTFail("Kebab’s home screen icon was unavailable")
+            return
+        }
+        let value = (icon.value as? String) ?? ""
+        let amount = value.split { !$0.isNumber }.first.flatMap { Int($0) } ?? 0
+        XCTAssertEqual(amount, count, "Kebab icon value: \(value). Label: \(icon.label)")
+        let evidence = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        evidence.name = screenshot
+        evidence.lifetime = .keepAlways
+        add(evidence)
+    }
+
     func testActivityPreviews132ExactTargetsAndIndependentReads() throws {
         try launchSharedActivity(as: "avery", fixture: .groupedPreviews, appearance: "light")
         try sharedActivityFixture("first", fixture: .groupedPreviews)
