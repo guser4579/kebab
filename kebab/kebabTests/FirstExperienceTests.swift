@@ -22,12 +22,14 @@ struct FirstExperienceTests {
                     if incomplete {
                         #expect(flow.step == .identity(method))
                         #expect(flow.offeredProfile == profile)
-                        #expect(!flow.choose(.link, profile: nil))
+                        let duplicate = flow.choose(.link, profile: nil)
+                        #expect(!duplicate)
                         #expect(flow.step == .identity(method))
                     }
                     flow.resume()
                     flow.resume()
-                    #expect(!flow.choose(method, profile: profile))
+                    let repeated = flow.choose(method, profile: profile)
+                    #expect(!repeated)
                     #expect(flow.offeredProfile == nil)
                     #expect(flow.step == (method == .email ? .email : .confirmCopy))
                     #expect(flow.email == "author@example.invalid")
