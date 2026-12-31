@@ -9,6 +9,39 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 139 rollout
+
+Version **1.0 (139)** signed from `0240bed71ff4ef678ea9c70df14d97309048a7d6`
+on `codex/direct-alerts-139`. Xcode validated, exported and uploaded the
+signed archive. Apple accepted the upload at **10:37:47 a.m. ET on
+December 31, 2026** and reported processing. TestFlight group verification
+awaits an authenticated App Store Connect session.
+
+- Direct generic APNs ships for eligible shared activity and synced due
+  reminders. The payload carries no private copy or icon badge. An
+  account-bound tap resolves the exact authorized target. Badge wakes
+  and foreground reconciliation use the current account's unread count.
+- Hosted migrations `20270101060000_direct_alerts_139.sql` and
+  `20270101061000_direct_alert_activation_139.sql` are recorded at
+  versions **20261231152635** and **20261231152755**. Dispatcher
+  version **8** passed the hosted smoke through APNs invalid-token
+  rejection and cleanup. Recipient/outsider Realtime observations were
+  **2/0** for the direct path, **1/0** for access isolation and **3/0**
+  for the badge and reminder regression.
+- The actual first visible cached feed measured **835 ms** on Build 137,
+  **750 ms** on Build 138 and **789 ms** on Build 139 from the full-screen
+  launch surface. The XCTest proxy still takes longer because the first
+  query begins later. The native test opened a cached row before
+  revalidation and reconciled after reconnect.
+- **362 Debug** and **361 Release** tests passed. Native verification
+  exercised cached and cacheless launch, offline relaunch and touch,
+  revocation during hydration, dark Accessibility Large and Reduce
+  Motion. The provider test is separate from physical iPhone delivery.
+
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/Kebab-1.0-139.xcarchive)
+· [Apple upload log](/Users/seanforquer/Documents/Codex/Kebab-Direct-Alerts-139-Evidence/Delivery/upload.log)
+· [Verification, recordings and device checklist](DIRECT-ALERTS-139-VERIFICATION.md).
+
 ## Client 138 rollout
 
 Version **1.0 (138)** signed from `4bc5fd5ed57af69054e6f19de7851f50b91130fd` on
