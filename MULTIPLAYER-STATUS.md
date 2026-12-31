@@ -31,8 +31,8 @@ Version **1.0 (135)** signed from
 - The current archive exports a distribution-signed IPA with the production
   APNs entitlement and push registration enabled. A separate release-testing
   export from the same archive is signed for the registered test device.
-  Xcode has no connected iPhone and iPhone Mirroring is waiting for the
-  phone to be unlocked. Physical delivery, TestFlight upload, and both
+  Xcode has no connected iPhone. iPhone Mirroring timed out while waiting
+  for the phone to be unlocked. Physical delivery, TestFlight upload, and both
   Build 135 group checks remain pending. Build 134 is the last verified
   build in both groups.
 

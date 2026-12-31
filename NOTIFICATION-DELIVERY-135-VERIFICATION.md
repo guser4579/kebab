@@ -106,8 +106,9 @@ remains inactive. [Provider setup](/Users/seanforquer/Documents/Codex/Kebab-Noti
 Exported the same push-enabled Build 135 archive for release testing.
 The exported IPA has the production APNs entitlement, registration enabled
 and one registered device in its provisioning profile. Xcode had no connected
-iPhone. iPhone Mirroring reached the request to unlock the phone. Installation,
-physical delivery, TestFlight upload and both group checks are pending.
+iPhone. iPhone Mirroring timed out at the request to unlock the phone.
+Installation, physical delivery, TestFlight upload and both group checks
+are pending.
 [Release-testing IPA](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-release-testing/kebab.ipa)
 · [Signed metadata](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-ipa-verification.json)
 · [Physical device inventory](/Users/seanforquer/Documents/Codex/Kebab-Notifications-135-Evidence/Rollout/physical-device-inventory.txt).
