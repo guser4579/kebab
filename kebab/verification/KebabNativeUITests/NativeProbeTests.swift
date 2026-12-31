@@ -1506,6 +1506,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(cached.waitForExistence(timeout: 12))
         XCTAssertTrue(shared.waitForExistence(timeout: 12))
         let fixture = SharedActivityFixture.latency
+        app.terminate()
         let delay = try fixture.endpoint("latency-reset").absoluteString + "?delay=1500"
         _ = try Data(contentsOf: XCTUnwrap(URL(string: delay)))
         defer { try? sharedActivityFixture("latency-reset", fixture: fixture) }
@@ -1518,10 +1519,12 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertTrue(shared.waitForExistence(timeout: 12))
             let authoritativeMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
             XCTAssertTrue(app.textViews["composer-editor"].firstMatch.isHittable)
-            print("latency cold sample=\(index) cachedVisibleMs=\(cachedMS) sharedVisibleMs=\(authoritativeMS)")
+            let interactiveMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            print("latency cold sample=\(index) cachedVisibleMs=\(cachedMS) sharedVisibleMs=\(authoritativeMS) interactiveMs=\(interactiveMS)")
             if index == 1 { capture("138-network-reconciled") }
         }
         let count = try Data(contentsOf: fixture.endpoint("latency-count"))
+        XCTAssertEqual(try JSONDecoder().decode([String: Int].self, from: count)["feedRequests"], 3)
         print("latency coldFeedRequests=\(String(decoding: count, as: UTF8.self))")
         try sharedActivityFixture("down", fixture: fixture)
         defer { try? sharedActivityFixture("up", fixture: fixture) }

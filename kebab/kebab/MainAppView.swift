@@ -145,6 +145,7 @@ struct MainAppView: View {
     @State private var reminderDeepLinkEntry: Entry?
     @State private var isReminderDeepLinkActive = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var didActivateScene = false
 
     let authViewModel: AuthViewModel
 
@@ -1353,17 +1354,17 @@ struct MainAppView: View {
                 UserDefaults.standard.set(newValue?.absoluteString, forKey: linkDraftKey)
             }
             // Returning to the foreground is a natural moment to drain the outbox.
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
-                    feedViewModel.kickFlush()
-                    // Reminder truth is re-derived on every return: permission
-                    // state, server records, and scheduling all reconcile.
-                    Task { await reminderStore.refresh() }
-                    Task { await profileStore.refresh() }
-                    // Foreground revalidation: silent; every warm scope keeps
-                    // its position and applies its own arrival rule.
-                    scopeCoordinator.revalidateAllWarm()
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                guard phase == .active else { return }
+                guard didActivateScene else {
+                    // Initial stores already started their own hydration.
+                    didActivateScene = true
+                    return
                 }
+                feedViewModel.kickFlush()
+                Task { await reminderStore.refresh() }
+                Task { await profileStore.refresh() }
+                scopeCoordinator.revalidateAllWarm()
             }
             .onChange(of: profileStore.entryProfile) { old, new in
                 if old != nil, new != nil { scopeCoordinator.revalidateAllWarm() }
