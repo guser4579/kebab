@@ -878,6 +878,9 @@ struct ReminderTests {
         let repository = FakeReminderRepository()
         let entryId = UUID()
         let harness = Self.makeHarness(repository: repository)
+        // Finish the initial empty snapshot before simulating a second
+        // device's write. A later refresh supersedes earlier requests.
+        await harness.initialRefresh?.value
         let fireAt = harness.clock.now.addingTimeInterval(2 * 86_400)
         repository.rows[entryId] = EntryReminder(
             entryId: entryId, userId: Self.user, fireAt: fireAt, mode: .scheduled, note: "remote"
