@@ -9,6 +9,34 @@ receive sharing access immediately. The recipient sees the entry in All and a
 generic Activity Center item. Shared entries retain author-controlled edits,
 threaded collaboration, per-user hide and leave, and deletion tombstones.
 
+## Client 141 rollout
+
+Version **1.0 (141)** signed from `b0c6141ca0e6f72dc0a8ff971e2082c41b36cb5e`
+on `codex/retrieval-search-141`. Apple accepted the upload at **2:58:36 p.m.
+ET on December 31, 2026**. The exact build shows **Testing** in both
+`kebab-beta` and `kebab-beta-ext` in App Store Connect.
+[Internal group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [External group](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Group verification](/Users/seanforquer/Documents/Codex/Kebab-Retrieval-141-Evidence/Delivery/testflight-verification.json).
+
+- Search covers the authorized archive with grouped exact matches,
+  collection navigation and scope, filters, spelling recovery, and bounded
+  on-device related matches. Back restores the result session. Random
+  replaces entries in one route and preserves drafts by their exact parent.
+- **372 Debug**, **371 Release** and **8 native scenarios** passed. Native
+  evidence covers iPhone 17 and iPhone SE, light and dark modes, larger
+  text, Accessibility Large, Reduce Motion, sign-out, offline relaunch and
+  reconnect. Separate physical-device and spoken VoiceOver checks remain
+  unverified.
+- The hosted three-account check verified exact target reads, roster access,
+  revocation and recipient-only Realtime. All synthetic accounts were
+  cleaned up. Hosted migrations and deploys for this release total zero.
+
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Retrieval-141-Evidence/Delivery/Kebab-1.0-141.xcarchive)
+· [Apple upload log](/Users/seanforquer/Documents/Codex/Kebab-Retrieval-141-Evidence/Delivery/upload.log)
+· [Visual direction](RETRIEVAL-SEARCH-VISUAL-DIRECTION.md)
+· [Verification and recordings](RETRIEVAL-SEARCH-VERIFICATION.md).
+
 ## Client 140 rollout
 
 Version **1.0 (140)** signed from `3a391c5506add4d03cdb53dc103bef1f805c5f1c`
