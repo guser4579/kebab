@@ -70,7 +70,7 @@ export async function runHostedFocus({ request, signIn, observeShare, origin, pu
     }
   });
   try {
-    server.listen(55564, "127.0.0.1");
+    server.listen(55591, "127.0.0.1");
     await once(server, "listening");
     console.log("Hosted focused-thread fixture is ready for the native test.");
     await completed;

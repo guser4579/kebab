@@ -5344,7 +5344,7 @@ final class NativeProbeTests: XCTestCase {
 
     func testHostedClient104RealtimeInFocusedReplies() throws {
         continueAfterFailure = false
-        let fixture = URL(string: "http://127.0.0.1:55564")!
+        let fixture = URL(string: "http://127.0.0.1:55591")!
         let session = try JSONDecoder().decode(FocusSession.self, from: Data(contentsOf: fixture.appendingPathComponent("session")))
         func signal(_ path: String) async throws {
             var request = URLRequest(url: fixture.appendingPathComponent(path), timeoutInterval: 15)
