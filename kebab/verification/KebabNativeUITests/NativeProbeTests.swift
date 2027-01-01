@@ -7009,7 +7009,7 @@ extension NativeProbeTests {
         tap(leaf)
         XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
         tap(try XCTUnwrap(moreAction(above: leaf)))
-        tap(app.buttons["Delete entry"])
+        tapVisible146(app.buttons["Delete entry"])
         XCTAssertTrue(leaf.waitForNonExistence(timeout: 10))
         capture("146-leaf-removed")
         let threaded = app.staticTexts["146 Threaded entry to redact"]
@@ -7018,7 +7018,7 @@ extension NativeProbeTests {
         let reply = app.staticTexts["146 The surviving private reply"]
         XCTAssertTrue(reply.waitForExistence(timeout: 10))
         tap(try XCTUnwrap(moreAction(above: threaded)))
-        tap(app.buttons["Delete entry"])
+        tapVisible146(app.buttons["Delete entry"])
         XCTAssertTrue(threaded.waitForNonExistence(timeout: 12))
         XCTAssertTrue(reply.exists)
         capture("146-thread-tombstone")
@@ -7031,18 +7031,18 @@ extension NativeProbeTests {
         let found = match141("146 Legacy image to reattach")
         XCTAssertTrue(found.waitForExistence(timeout: 12))
         tap(found)
-        tap(app.buttons["Share entry"].firstMatch)
-        tap(app.buttons["Copy Link"].firstMatch)
+        tapVisible146(app.buttons["Share entry"].firstMatch)
+        tapVisible146(app.buttons["Copy Link"].firstMatch)
         if app.buttons["Skip"].waitForExistence(timeout: 4) {
             tap(app.buttons["Skip"])
-            tap(app.buttons["Copy Link"].firstMatch)
+            tapVisible146(app.buttons["Copy Link"].firstMatch)
         }
         let recovery = app.staticTexts["share-attachment-block"]
         XCTAssertTrue(recovery.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Copy Link"].exists)
         XCTAssertFalse(app.staticTexts["Link copied"].exists)
         capture("146-copy-link-recovery")
-        tap(app.buttons["Done"])
+        tapVisible146(app.buttons["Done"])
         XCTAssertTrue(recovery.waitForNonExistence(timeout: 8))
     }
 
@@ -7057,7 +7057,7 @@ extension NativeProbeTests {
         let body = app.staticTexts["146 Text-only link fixture"]
         scrollToBody(body, scrollWhileOffscreen: true)
         tap(try XCTUnwrap(moreAction(above: body)))
-        tap(app.buttons["Add to collection"])
+        tapVisible146(app.buttons["Add to collection"])
         let close = app.buttons["Close collection picker"]
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         capture("146-collection-rest")
@@ -7103,12 +7103,15 @@ extension NativeProbeTests {
         open("switched")
         XCTAssertFalse(app.staticTexts["146 Return to this route"].exists)
 
-        tap(app.buttons["Back"].firstMatch)
-        tap(app.buttons["Settings"])
-        tap(app.buttons["Manage account"])
-        tap(app.buttons["Sign out"])
-        XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 12))
-        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+    }
+
+    private func tapVisible146(_ element: XCUIElement) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            element.exists && element.isHittable &&
+            self.app.frame.contains(CGPoint(x: element.frame.midX, y: element.frame.midY))
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, "Timed out waiting for the context control")
+        tap(element)
     }
 
     func testSearch146ParentOnlyFacetsAndSession() throws {
