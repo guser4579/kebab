@@ -7063,7 +7063,9 @@ extension NativeProbeTests {
 
         openFacet(facets[0], towardEnd: false)
         tap(app.buttons["All collections"])
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.16)).tap()
+        let sheetTop = app.buttons["sheet-grabber"].frame.minY
+        XCTAssertGreaterThan(sheetTop, app.frame.height * 0.30)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: (sheetTop - 22) / app.frame.height)).tap()
         XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
         XCTAssertTrue(scope.isSelected)
         openFacet(facets[0], towardEnd: false)
@@ -7158,6 +7160,44 @@ extension NativeProbeTests {
 
     func testMotion145LongFeedAnchor() throws {
         try verifyFeedViewport(appearance: "light", lineCount: 42, gateway: 55593, fixture: "motion-145")
+    }
+
+    func testMotion145RichFeedAnchor() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let title = "Rich motion " + UUID().uuidString.prefix(6)
+        let lines = [String(title), "", "**Strong reading cue**", ""] +
+            (1...12).map { "- [ ] Step \($0) in the checklist" }
+        let editor = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(editor)
+        tap(editor)
+        editor.typeText(lines.joined(separator: "\n"))
+        tap(app.buttons["Send entry"].firstMatch)
+        let top = app.staticTexts[String(title)].firstMatch
+        let jump = app.buttons["Jump to newest entry"]
+        if !top.waitForExistence(timeout: 3), jump.isHittable { tap(jump) }
+        XCTAssertTrue(top.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        scrollToBody(top, scrollWhileOffscreen: true)
+        let firstItem = app.buttons["Step 1 in the checklist"].firstMatch
+        let more = app.buttons["Show more"].firstMatch
+        XCTAssertTrue(firstItem.waitForExistence(timeout: 8))
+        scrollToBody(more, scrollWhileOffscreen: true)
+        let topY = top.frame.minY
+        capture("145-rich-collapsed")
+        tap(more)
+        let pill = app.buttons["collapse-expanded-entry"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 8))
+        XCTAssertEqual(top.frame.minY, topY, accuracy: 1)
+        let lastItem = app.buttons["Step 12 in the checklist"].firstMatch
+        XCTAssertTrue(lastItem.exists)
+        capture("145-rich-expanded")
+        tap(pill)
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(firstItem.exists)
+        XCTAssertFalse(lastItem.exists)
+        XCTAssertEqual(top.frame.minY, topY, accuracy: 1)
+        capture("145-rich-recollapsed")
     }
 
     func testSearch145GroupedMatches() throws {
