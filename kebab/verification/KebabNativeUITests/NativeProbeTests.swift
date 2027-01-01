@@ -7073,6 +7073,22 @@ extension NativeProbeTests {
         capture("146-thread-tombstone")
     }
 
+    func testReliability146SharedTombstoneKeepsAuthorizedReply() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let shared = app.staticTexts["146 Shared deletion check"]
+        scrollToBody(shared, scrollWhileOffscreen: true)
+        tap(shared)
+        let reply = app.staticTexts["146 Shared reply remains readable"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 12))
+        capture("146-shared-before-deletion")
+        tap(try XCTUnwrap(moreAction(above: shared)))
+        tapVisible146(app.buttons["Delete entry"])
+        XCTAssertTrue(shared.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Entry deleted"].waitForExistence(timeout: 8))
+        XCTAssertTrue(reply.exists)
+        capture("146-shared-after-deletion")
+    }
+
     func testReliability146CopyLinkAttachmentRecovery() throws {
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
         let field = openSearch141()

@@ -105,7 +105,7 @@ export async function runClient118({ request, signIn, upload, verifyDownload, se
   assert.deepEqual(await listMedia(member, reply), [third]);
   assert.equal(await listMedia(outsider, reply), null);
   const activity = await rpc(owner, "multiplayer_activity_inbox");
-  assert.equal(activity.filter(row => row.kind === "invite_accepted" && row.entry_id === root).length, 1);
+  assert.equal(activity.filter(row => row.kind === "member_joined" && row.entry_id === root).length, 1);
   for (const [path, type] of [[first.url.slice(7), "photo"], [second.url.slice(7), "photo"],
     [third.url.slice(7), "photo"], [video, "video"], [thumbnail, "photo"]]) {
     await verifyDownload?.(member, outsider, path, type);
