@@ -52,10 +52,6 @@ struct ReminderSheetView: View {
     /// Same terminal inset the entry action sheet uses below its last
     /// control — the app's one bottom-sheet ending.
     private let sheetBottomInset = EntryPartialSheetMetrics.bottomInset
-    // Text-input metrics, matching the Account screen's name field.
-    private static let fieldPaddingVertical: CGFloat = 12
-    private static let fieldPaddingHorizontal: CGFloat = 16
-    private static let fieldCornerRadius: CGFloat = 16
 
     init(
         entry: Entry,
@@ -379,16 +375,9 @@ struct ReminderSheetView: View {
                 TextField("Add a note for later", text: $note,
                           prompt: Text("Add a note for later").foregroundStyle(Style.Color.tertiary),
                           axis: .vertical)
-                    .font(Style.Typography.body())
-                    .foregroundColor(Style.Color.primaryText)
-                    .tint(Style.Color.composerSend)
                     .lineLimit(1...4)
                     .focused($isNoteFocused)
-                    .padding(.vertical, Self.fieldPaddingVertical)
-                    .padding(.horizontal, Self.fieldPaddingHorizontal)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Style.Color.composerBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: Self.fieldCornerRadius))
+                    .entryPartialSheetField()
                     .onChange(of: note) { _, newValue in
                         if newValue.count > EntryReminder.noteCharacterLimit {
                             note = String(newValue.prefix(EntryReminder.noteCharacterLimit))
@@ -556,6 +545,19 @@ struct ReminderSheetView: View {
 
 enum EntryPartialSheetMetrics {
     static let bottomInset: CGFloat = 32
+}
+
+extension View {
+    func entryPartialSheetField() -> some View {
+        font(Style.Typography.body())
+            .foregroundColor(Style.Color.primaryText)
+            .tint(Style.Color.composerSend)
+            .padding(.vertical, Style.Spacing.x3)
+            .padding(.horizontal, Style.Spacing.x4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Style.Color.composerBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
 }
 
 struct EntryPartialSheet<SheetContent: View>: View {

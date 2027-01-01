@@ -101,17 +101,6 @@ struct MainAppView: View {
     @StateObject private var profileStore: ProfileStore
     @State private var addToCollectionEntry: Entry?
     @State private var isAddToCollectionVisible: Bool = false
-    /// True when the Add-to-collection surface should appear in place (quick
-    /// action, keyboard may be mid-dismissal behind it) instead of sliding up.
-    /// Full-screen New Collection creation, entered directly from + while All
-    /// is selected (the only relevant action in that state).
-    @State private var isNewCollectionVisible = false
-    /// Full-screen New Sub-collection, launched from the contextual sheet.
-    @State private var newSubParent: Collection?
-    @State private var isNewSubVisible = false
-    /// Full-screen Rename, launched from the contextual sheet.
-    @State private var renameTarget: Collection?
-    @State private var isRenameVisible = false
     /// Collection awaiting the descriptive delete confirmation alert.
     @State private var deleteCandidate: Collection?
     /// Pending entry whose sync permanently failed; drives the Retry/Discard alert.
@@ -303,17 +292,11 @@ struct MainAppView: View {
                 context: context,
                 onNewSubCollection: {
                     guard let parent = context.parent else { return }
-                    sheet.dismiss {
-                        newSubParent = parent
-                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isNewSubVisible = true }
-                    }
+                    showCollectionNaming(.create(parentID: parent.id))
                 },
                 onRename: {
                     guard let managed = context.managed else { return }
-                    sheet.dismiss {
-                        renameTarget = managed
-                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) { isRenameVisible = true }
-                    }
+                    showCollectionNaming(.rename(managed))
                 },
                 onRequestDelete: {
                     guard let managed = context.managed else { return }
@@ -321,6 +304,20 @@ struct MainAppView: View {
                 },
                 onDismiss: { sheet.dismiss() }
             )
+        }
+    }
+
+    private func showCollectionNaming(_ mode: CollectionNameSheet.Mode) {
+        partialSheets.present { sheet in
+            CollectionNameSheet(mode: mode, sheet: sheet) { collection in
+                switch mode {
+                case .create: selectCollection(collection)
+                case .rename: searchCorpusStore.markStale()
+                }
+            } onPersisted: {
+                // Warm scopes use the committed name after a rename.
+                scopeCoordinator.revalidateAllWarm()
+            }
         }
     }
 
@@ -708,36 +705,6 @@ struct MainAppView: View {
         for id in roots { await reconcileInvitationAccess(id) }
     }
 
-    @ViewBuilder private var renameEditor: some View {
-        if isRenameVisible, let target = renameTarget {
-            NewCollectionFullScreenView(
-                collectionsViewModel: collectionsViewModel,
-                onDismiss: {
-                    FullScreenPresentation.dismiss(id: target.id, isVisible: $isRenameVisible,
-                                                   item: $renameTarget, reduceMotion: reduceEditorMotion)
-                },
-                title: target.parentId == nil ? "Rename collection" : "Rename sub-collection",
-                existingSiblingNames: target.parentId == nil ? [] :
-                    collectionsViewModel.collections
-                        .filter { $0.parentId == target.parentId && $0.id != target.id }
-                        .map { $0.name },
-                renameTarget: target,
-                onSuccess: { _ in
-                    // The corpus's collection-name signal is stale the
-                    // moment the local rename lands.
-                    searchCorpusStore.markStale()
-                },
-                onPersisted: {
-                    // Breadcrumb names in warm scopes refresh only
-                    // AFTER the server rename commits — revalidating
-                    // earlier would refetch the old names.
-                    scopeCoordinator.revalidateAllWarm()
-                }
-            )
-            .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
-        }
-    }
-
     @State private var composerHeight: CGFloat = 0
     private let collapsePillHitHeight: CGFloat = 44
     private let collapsePillGap = Style.Spacing.x3
@@ -757,7 +724,6 @@ struct MainAppView: View {
         let visibleEntry = feedExpansions[scope]?.entryToCollapse
         let showsPill = visibleEntry != nil && isFeedOnScreen && !isSettingsOpen
             && !isComposerEditorOpen && fullScreenEditEntry == nil && !isAddToCollectionVisible
-            && !isNewCollectionVisible && !isNewSubVisible && !isRenameVisible
         return Group {
             if showsPill, let visibleEntry {
                 Button {
@@ -864,20 +830,8 @@ struct MainAppView: View {
                         onSelectParent: selectCollection,
                         onShowSubcollections: showSubcollectionSelector,
                         onPlusTapped: {
-                            // Drop the keyboard first so the sheet (or the
-                            // full-screen flow) never presents underneath it.
-                            // Synchronous resign, same pattern as the entry
-                            // ellipsis — no delay needed.
-                            UIApplication.shared.sendAction(
-                                #selector(UIResponder.resignFirstResponder),
-                                to: nil, from: nil, for: nil
-                            )
-                            // From All the only relevant action is creating a
-                            // collection — go straight to the full-screen flow.
                             if case .all = collectionsSheetContext {
-                                withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
-                                    isNewCollectionVisible = true
-                                }
+                                showCollectionNaming(.create())
                             } else {
                                 showCollectionsSheet(collectionsSheetContext)
                             }
@@ -1168,9 +1122,6 @@ struct MainAppView: View {
                         canBegin: {
                             !isSettingsOpen
                                 && !partialSheets.isPresented
-                                && !isNewCollectionVisible
-                                && !isNewSubVisible
-                                && !isRenameVisible
                                 && deleteCandidate == nil
                                 && !isFullScreenEditVisible
                                 && !isComposerEditorOpen
@@ -1297,56 +1248,6 @@ struct MainAppView: View {
                 feedViewModel: feedViewModel,
                 openReminderSheet: { openReminderSheet(for: $0) }
             )
-            // Collections sheet behind the nav bar's pinned +: creation is
-            // relative to the current parent scope, management applies to the
-            // deepest selected location.
-            // Full-screen New Collection creation, entered directly from +
-            // while All is selected — same presentation as full-screen entry
-            // editing, a deliberate creation surface rather than a sheet.
-            .overlay {
-                if isNewCollectionVisible {
-                    NewCollectionFullScreenView(
-                        collectionsViewModel: collectionsViewModel,
-                        onDismiss: {
-                            withAnimation(Style.Animation.fullScreen(reduceMotion: reduceEditorMotion)) {
-                                isNewCollectionVisible = false
-                            }
-                        },
-                        onSuccess: { created in
-                            // A new collection is a real place: navigate
-                            // straight into its (empty) view.
-                            scopeCoordinator.activate(.parent(created.id))
-                            feedViewModel.activeCollectionFilter = .all(parentId: created.id)
-                        }
-                    )
-                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
-                }
-            }
-            // Full-screen New Sub-collection launched from the contextual sheet.
-            .overlay {
-                if isNewSubVisible, let parent = newSubParent {
-                    NewCollectionFullScreenView(
-                        collectionsViewModel: collectionsViewModel,
-                        onDismiss: {
-                            FullScreenPresentation.dismiss(id: parent.id, isVisible: $isNewSubVisible,
-                                                           item: $newSubParent, reduceMotion: reduceEditorMotion)
-                        },
-                        title: "New sub-collection",
-                        parentId: parent.id,
-                        existingSiblingNames: collectionsViewModel.subCollections(for: parent.id).map { $0.name },
-                        onSuccess: { created in
-                            scopeCoordinator.activate(.sub(created.id))
-                            feedViewModel.activeCollectionFilter = .single(id: created.id)
-                        }
-                    )
-                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
-                }
-            }
-            // Full-screen Rename launched from the contextual sheet, with the
-            // existing name prefilled.
-            .overlay {
-                renameEditor
-            }
             // A reminder that came due while the user was elsewhere in Kebab:
             // its own quiet banner, never the system one over the app.
             .overlay(alignment: .top) {

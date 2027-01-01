@@ -98,9 +98,15 @@ final class PartialSheetPresenter {
     @ViewBuilder
     func content() -> some View {
         if let current {
-            current.content(PartialSheetActions { [weak self] completion in
-                self?.dismiss(current.id, after: completion)
-            })
+            current.content(PartialSheetActions(
+                visibility: { [weak self] in
+                    guard let self, isDisplaying(current.id) else { return (false, false) }
+                    return (true, isAtRest && entranceHeight == nil)
+                },
+                close: { [weak self] completion in
+                    self?.dismiss(current.id, after: completion)
+                }
+            ))
             .id(current.id)
         }
     }
@@ -124,7 +130,13 @@ final class PartialSheetPresenter {
 }
 
 struct PartialSheetActions {
+    fileprivate let visibility: () -> (displaying: Bool, readyForFocus: Bool)
     fileprivate let close: ((() -> Void)?) -> Void
+
+    var isDisplaying: Bool { visibility().displaying }
+    /// Automatic focus must follow the measured entrance. Bringing up a
+    /// keyboard earlier would interrupt the host's height measurement.
+    var isReadyForFocus: Bool { visibility().readyForFocus }
 
     func dismiss(after completion: (() -> Void)? = nil) {
         close(completion)

@@ -14,14 +14,12 @@ struct AddToCollectionFullScreenView: View {
     /// Shared, already-loaded collections model (injected via environment) —
     /// the picker renders instantly instead of refetching on every open.
     @EnvironmentObject private var collectionsVM: CollectionsViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.partialSheets) private var partialSheets
 
     @State private var selectedCollectionId: UUID?
     private let initialCollectionId: UUID?
     /// The parent collection currently expanded in the picker; nil = all collapsed.
     @State private var expandedCollectionId: UUID?
-    @State private var isNewCollectionVisible = false
-    @State private var isNewSubVisible = false
 
     init(
         entry: Entry,
@@ -119,44 +117,6 @@ struct AddToCollectionFullScreenView: View {
         .kebabFullScreenSurface()
         .accessibilityAction(.escape, onDismiss)
         .accessibilityIdentifier("entry-collection-picker")
-        .overlay {
-            if isNewCollectionVisible {
-                NewCollectionFullScreenView(
-                    collectionsViewModel: collectionsVM,
-                    onDismiss: {
-                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion)) {
-                            isNewCollectionVisible = false
-                        }
-                    },
-                    onSuccess: { created in
-                        // Auto-select the newly created top-level collection by
-                        // its actual id; cancelling never changes the selection.
-                        selectedCollectionId = created.id
-                    }
-                )
-                .transition(FullScreenPresentation.transition(reduceMotion: reduceMotion))
-            }
-        }
-        .overlay {
-            if isNewSubVisible, let parentId = expandedCollectionId {
-                NewCollectionFullScreenView(
-                    collectionsViewModel: collectionsVM,
-                    onDismiss: {
-                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion)) {
-                            isNewSubVisible = false
-                        }
-                    },
-                    title: "New sub-collection",
-                    parentId: parentId,
-                    existingSiblingNames: subCollections(for: parentId).map { $0.name },
-                    onSuccess: { created in
-                        // Auto-select the newly created sub-collection; parent stays expanded.
-                        selectedCollectionId = created.id
-                    }
-                )
-                .transition(FullScreenPresentation.transition(reduceMotion: reduceMotion))
-            }
-        }
         .onAppear { collectionsVM.refreshQuietly() }
     }
 
@@ -218,7 +178,7 @@ struct AddToCollectionFullScreenView: View {
 
     private var newCollectionRow: some View {
         Button {
-            isNewCollectionVisible = true
+            showCollectionNaming()
         } label: {
             HStack(spacing: Style.Spacing.x3) {
                 Icon("add-circle")
@@ -375,7 +335,8 @@ struct AddToCollectionFullScreenView: View {
     private var newSubCollectionRow: some View {
         VStack(spacing: 0) {
             Button {
-                isNewSubVisible = true
+                guard let expandedCollectionId else { return }
+                showCollectionNaming(parentID: expandedCollectionId)
             } label: {
                 HStack(spacing: Style.Spacing.x3) {
                     Color.clear
@@ -402,6 +363,14 @@ struct AddToCollectionFullScreenView: View {
                 .frame(height: 1)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Style.Layout.entryContentPadding)
+        }
+    }
+
+    private func showCollectionNaming(parentID: UUID? = nil) {
+        partialSheets?.present { sheet in
+            CollectionNameSheet(mode: .create(parentID: parentID), sheet: sheet) { created in
+                selectedCollectionId = created.id
+            }
         }
     }
 

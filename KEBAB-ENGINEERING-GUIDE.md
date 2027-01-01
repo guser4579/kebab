@@ -65,6 +65,13 @@ follow the presenter without another entrance trigger. Read state is
 independent of animation and haptic delivery. See the exact
 [presentation rules](INFRASTRUCTURE-PLAN.md#motion-and-haptic-rules).
 
+Collection naming shares the Remind me field and primary action through
+the existing contextual host. The sheet keeps one scroll view and requests
+automatic focus after the measured entrance settles. The picker stays
+mounted behind it and retains its selection on cancellation. Keyboard
+Done and the primary action use the same validation and persistence path.
+[Naming and verification](COLLECTION-NAMING-148-VERIFICATION.md)
+
 Accessibility acceptance includes labels and actions, predictable focus order,
 Dynamic Type up to Accessibility Large, hit geometry, contrast and Reduce
 Motion. Check rendered states at both screen sizes as relevant. Record XCTest

@@ -635,7 +635,7 @@ final class NativeProbeTests: XCTestCase {
         try launch(as: "arrival", gateway: 55566, appearance: "light", newAddress: address)
         let editor = app.textViews["composer-editor"].firstMatch
         let tabs = app.scrollViews["collection-navigation"]
-        let save = app.buttons["Save collection"]
+        let save = app.buttons["collection-name-submit"]
         tap(app.buttons["New collection"])
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 6))
@@ -1513,18 +1513,190 @@ final class NativeProbeTests: XCTestCase {
     func testClient117CollectionEditorDoesNotRefocusAfterClosing() throws {
         try launch(as: "avery", gateway: 55566, fixture: "invitation-114", appearance: "light")
         let create = app.buttons["New collection"].firstMatch
-        let close = app.buttons["Close collection editor"]
+        let close = app.buttons["sheet-grabber"]
         let name = app.textFields["Collection name"]
         let keyboard = app.keyboards.firstMatch
         for _ in 0..<2 {
             tap(create)
             XCTAssertTrue(close.waitForExistence(timeout: 8))
-            tap(close)
+            dragSheet(distance: 174)
             XCTAssertTrue(name.waitForNonExistence(timeout: 8))
             XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
             XCTAssertTrue(create.isHittable)
         }
         capture("117-collection-cancel-keeps-feed")
+    }
+
+    func testCollectionNaming148BeforeAndReminderReference() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "naming-148", appearance: "light")
+        tap(app.buttons["New collection"].firstMatch)
+        let close = app.buttons["Close collection editor"]
+        XCTAssertTrue(close.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        capture("148-baseline-name-full-screen")
+        tap(close)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        try captureCollectionNamingReminderReference148()
+    }
+
+    private func captureCollectionNamingReminderReference148() throws {
+        let body = try openCollectionNamingFixtureEntry148()
+        tap(try XCTUnwrap(moreAction(above: body)))
+        tapVisible146(app.buttons["Remind me"].firstMatch)
+        let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
+        tapVisible146(tomorrow)
+        tapVisible146(app.buttons["Next"].firstMatch)
+        let note = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Add a note for later")).firstMatch
+        tapVisible146(note)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        capture("148-reference-reminder-keyboard")
+        dragSheet(distance: 175)
+        XCTAssertTrue(note.waitForNonExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+    }
+
+    private func openCollectionNamingFixtureEntry148() throws -> XCUIElement {
+        let field = openSearch141()
+        search141("141 Foxen workflow", field: field)
+        let match = match141("Foxen workflow")
+        XCTAssertTrue(match.waitForExistence(timeout: 10))
+        tap(match)
+        let body = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "141 Foxen workflow")).firstMatch
+        XCTAssertTrue(body.waitForExistence(timeout: 8))
+        return body
+    }
+
+    func testCollectionNaming148FeedAndPersistence() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "naming-148", appearance: "light")
+        let tabs = app.scrollViews["collection-navigation"]
+        let field = app.textFields["collection-name-field"]
+        let primary = app.buttons["collection-name-submit"]
+        let suffix = String(UUID().uuidString.prefix(4))
+        let name = "Field notes for the northern route and the long walk home " + suffix
+        let childName = "Tide notebook " + suffix
+        tap(app.buttons["New collection"].firstMatch)
+        verifyCollectionNameKeyboard148(title: "Name collection", shot: "148-name-light-keyboard")
+        XCTAssertEqual(field.placeholderValue, "Collection name")
+        XCTAssertFalse(primary.isEnabled)
+        field.typeText("   ")
+        XCTAssertFalse(primary.isEnabled)
+        field.typeText(name + "   ")
+        XCTAssertTrue(primary.isEnabled)
+        field.typeText("\n")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(tabs.buttons[name].waitForExistence(timeout: 8))
+        XCTAssertTrue(tabs.buttons[name].isSelected)
+
+        tap(app.buttons["Collection actions"].firstMatch)
+        tapVisible146(app.buttons["Rename collection"].firstMatch)
+        verifyCollectionNameKeyboard148(title: "Rename collection", shot: "148-name-light-long-prefill")
+        XCTAssertEqual(field.value as? String, name)
+        XCTAssertFalse(primary.isEnabled)
+        field.typeText(" 2027")
+        tapVisible146(primary)
+        XCTAssertTrue(tabs.buttons[name + " 2027"].waitForExistence(timeout: 8))
+        XCTAssertTrue(tabs.buttons[name + " 2027"].isSelected)
+
+        tap(tabs.buttons["Research 141"])
+        tap(app.buttons["Collection actions"].firstMatch)
+        tapVisible146(app.buttons["New sub-collection"].firstMatch)
+        verifyCollectionNameKeyboard148(title: "Name sub-collection", shot: "148-name-light-child")
+        let duplicate = "tEAM Notes 141"
+        field.typeText(duplicate)
+        let error = app.staticTexts["A sub-collection with this name already exists."]
+        XCTAssertTrue(error.waitForExistence(timeout: 6))
+        XCTAssertFalse(primary.isEnabled)
+        capture("148-name-light-duplicate")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: duplicate.count))
+        field.typeText(childName)
+        tapVisible146(primary)
+        XCTAssertTrue(tabs.buttons["Research 141, " + childName].waitForExistence(timeout: 8))
+        XCTAssertTrue(tabs.buttons["Research 141, " + childName].isSelected)
+
+        tap(app.buttons["Collection actions"].firstMatch)
+        tapVisible146(app.buttons["Rename sub-collection"].firstMatch)
+        verifyCollectionNameKeyboard148(title: "Rename sub-collection", shot: "148-name-light-rename-child")
+        XCTAssertEqual(field.value as? String, childName)
+        field.typeText(" updated\n")
+        XCTAssertTrue(tabs.buttons["Research 141, " + childName + " updated"].waitForExistence(timeout: 8))
+        app.terminate()
+        app.launch()
+        let restored = tabs.buttons["Research 141, " + childName + " updated"]
+        XCTAssertTrue(restored.waitForExistence(timeout: 10))
+        XCTAssertTrue(restored.isSelected)
+        capture("148-child-hierarchy-after-relaunch")
+    }
+
+    func testCollectionNaming148Picker() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "naming-148", appearance: "light")
+        let body = try openCollectionNamingFixtureEntry148()
+        tap(try XCTUnwrap(moreAction(above: body)))
+        tapVisible146(app.buttons["Add to collection"].firstMatch)
+        let picker = app.buttons["Close collection picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 8))
+        capture("148-full-screen-picker-original")
+
+        let newCollection = app.buttons["New collection"].firstMatch
+        tapVisible146(newCollection)
+        verifyCollectionNameKeyboard148(title: "Name collection", shot: "148-name-over-picker")
+        let field = app.textFields["collection-name-field"]
+        field.typeText("Discard this collection")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.17)).tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(picker.isHittable)
+        XCTAssertFalse(app.staticTexts["Discard this collection"].exists)
+
+        tapVisible146(newCollection)
+        verifyCollectionNameKeyboard148(title: "Name collection", shot: "148-picker-fresh-draft")
+        XCTAssertEqual(field.value as? String, "Collection name")
+        field.typeText("Picker notebook\n")
+        let created = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Picker notebook")).firstMatch
+        XCTAssertTrue(created.waitForExistence(timeout: 8))
+        let parent = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Research 141")).firstMatch
+        tapVisible146(parent)
+        let newChild = app.buttons["New sub-collection"].firstMatch
+        tapVisible146(newChild)
+        verifyCollectionNameKeyboard148(title: "Name sub-collection", shot: "148-child-over-picker")
+        field.typeText("Picker child")
+        tapVisible146(app.buttons["collection-name-submit"])
+        let child = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Picker child")).firstMatch
+        XCTAssertTrue(child.waitForExistence(timeout: 8))
+        capture("148-picker-selects-created-child")
+        tapVisible146(picker)
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(body.exists)
+    }
+
+    func testCollectionNaming148DarkAccessibleReduceMotion() throws {
+        XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
+        try launch(as: "blake", gateway: 55593, fixture: "naming-148", appearance: "dark")
+        let create = app.buttons["New collection"].firstMatch
+        let field = app.textFields["collection-name-field"]
+        for index in 0..<2 {
+            tapVisible146(create)
+            verifyCollectionNameKeyboard148(title: "Name collection", shot: "148-name-dark-accessible-\(index)")
+            XCTAssertFalse(app.buttons["collection-name-submit"].isEnabled)
+            field.typeText("Dark mode test")
+            dragSheet(distance: 172)
+            XCTAssertTrue(field.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(create.isHittable)
+        }
+    }
+
+    private func verifyCollectionNameKeyboard148(title: String, shot: String) {
+        let input = app.textFields["collection-name-field"]
+        let button = app.buttons["collection-name-submit"]
+        let keyboard = app.keyboards.firstMatch
+        let heading = app.staticTexts[title].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            heading.exists && input.exists && button.exists && keyboard.exists &&
+                keyboard.frame.height > 100 && button.frame.maxY < keyboard.frame.minY + 2
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        capture(shot)
     }
 
     func testClient118PhotoShareFeedback() throws {

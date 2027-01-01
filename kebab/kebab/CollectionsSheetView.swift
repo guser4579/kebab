@@ -33,18 +33,17 @@ enum CollectionsSheetContext {
 }
 
 /// Contextual action launcher behind the pinned + while a collection or
-/// sub-collection is selected (from All the + goes straight to full-screen
-/// collection creation instead). Titled with the managed collection's name;
-/// flat rows route to the shared full-screen naming surface — the
-/// sheet itself never becomes an editing surface. Deletion is a separated,
+/// sub-collection is selected. From All, + opens the naming sheet directly.
+/// Flat rows hand off to the contextual naming sheet through the same host.
+/// Deletion is a separated,
 /// restrained destructive section: a small pill plus one line saying what
 /// happens to the entries.
 struct CollectionsSheetView: View {
 
     let context: CollectionsSheetContext
-    /// Routes to the full-screen New Sub-collection surface (parent context only).
+    /// Opens the naming sheet for a new sub-collection (parent context only).
     let onNewSubCollection: () -> Void
-    /// Routes to the full-screen Rename surface for the managed collection.
+    /// Opens the naming sheet prefilled with the managed collection.
     let onRename: () -> Void
     /// Owner dismisses the sheet and raises the descriptive confirmation.
     let onRequestDelete: () -> Void

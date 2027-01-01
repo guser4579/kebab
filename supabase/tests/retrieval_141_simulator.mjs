@@ -10,9 +10,10 @@ const origin = "http://127.0.0.1:" + gateway;
 const searchMotion = process.argv.includes("--search-motion");
 const reliability = process.argv.includes("--reliability-146");
 const deviceRefinement = process.argv.includes("--device-refinement-147");
+const collectionNaming = process.argv.includes("--collection-naming-148");
 const tag = randomUUID().slice(0, 8);
 const [avery, blake, casey] = await Promise.all(["avery", "blake", "casey"].map(
-  name => login(name + "-" + (deviceRefinement ? "device-147" : searchMotion ? "motion-145" : process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
+  name => login(name + "-" + (collectionNaming ? "naming-148" : deviceRefinement ? "device-147" : searchMotion ? "motion-145" : process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
 ));
 for (const [person, name] of [[avery, "Avery Fixture"], [blake, "Blake Fixture"], [casey, "Casey Fixture"]]) {
   await call("/rest/v1/profiles", {
@@ -257,13 +258,19 @@ const server = createServer(async (req, res) => {
       if (res.destroyed) return;
     }
     if (url.pathname.endsWith("/get_my_collections") && req.headers.authorization) {
-      const user = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
-      const now = new Date().toISOString();
-      res.setHeader("Content-Type", "application/json");
-      return res.end(JSON.stringify(user.id === avery.id ? [
-        { id: parentID, name: "Research 141", parent_id: null, item_count: 1, updated_at: now },
-        { id: childID, name: "Team Notes 141", parent_id: parentID, item_count: 1, updated_at: now }
-      ] : []));
+      if (collectionNaming) {
+        // Only the disposable schema needs a differently named read
+        // projection because it already has a stub with another return type.
+        url.pathname += "_148_fixture";
+      } else {
+        const user = await call("/auth/v1/user", { jwt: req.headers.authorization.slice(7) });
+        const now = new Date().toISOString();
+        res.setHeader("Content-Type", "application/json");
+        return res.end(JSON.stringify(user.id === avery.id ? [
+          { id: parentID, name: "Research 141", parent_id: null, item_count: 1, updated_at: now },
+          { id: childID, name: "Team Notes 141", parent_id: parentID, item_count: 1, updated_at: now }
+        ] : []));
+      }
     }
     const captureInvite = deviceRefinement && req.method === "POST" &&
       url.pathname.endsWith("/multiplayer_create_invitation_114");
