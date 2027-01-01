@@ -3460,6 +3460,26 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Trail field notes.pdf"].waitForExistence(timeout: 8))
     }
 
+    func testSearch144RecentsOfflineRelaunch() throws {
+        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "light")
+        _ = openSearch141()
+        tap(app.buttons["search-recent-files"])
+        let file = recent144("Trail field notes.pdf")
+        XCTAssertTrue(file.waitForExistence(timeout: 12))
+        try setVisual103("network/down", port: 55592)
+        defer { try? setVisual103("network/up", port: 55592) }
+        app.terminate()
+        app.launch()
+        _ = openSearch141()
+        tap(app.buttons["search-recent-files"])
+        XCTAssertTrue(file.waitForExistence(timeout: 12))
+        capture("144-recent-files-offline")
+        tap(file)
+        XCTAssertTrue(app.staticTexts["Trail field notes.pdf"].waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(file.waitForExistence(timeout: 8))
+    }
+
     private func recent144(_ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "search-recent-entry")
             .matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
