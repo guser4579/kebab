@@ -41,6 +41,11 @@ The shared entrance will keep the panel invisible until its intrinsic
 viewport, window and keyboard geometry settle. It will slide one measured
 surface at fixed height and use the existing Reduce Motion, Material,
 contour, 8pt gutter, one haptic, drag, scrim and dismissal paths.
+Native replay reproduced the tall first frame and validated the corrected
+motion. It also exposed an accessibility merge where the sheet's Escape
+action gave the filter footer an activation frame spanning the whole
+panel. The common host now gives Escape its own containing element.
+[Frame measurements and QA](SHEETS-SEARCH-144-VERIFICATION.md)
 
 ## Search reference lock
 

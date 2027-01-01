@@ -4,6 +4,40 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 144 rollout · Shared sheets and Search
+
+Version **1.0 (144)** signed from `9b36f0fbfc9d400a2b9dce01582b472f7cf055c7`
+on `codex/sheets-search-144`. Xcode reported upload success at **19:22:41 ET**
+on December 31, 2026, and App Store Connect accepted the package for
+processing. Safari returned the Apple Account sign-in page. Processing
+completion and group availability are pending authoritative verification.
+[Upload log](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/upload.log)
+· [App Store Connect iOS Builds](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios)
+
+| TestFlight group | iOS 1.0 (144) |
+| --- | --- |
+| [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) | Internal availability unverified |
+| [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) | External assignment and beta review pending an authenticated session |
+
+The shared sheet now establishes a stable height before entrance. Three
+paired native Share replays kept the prior settled height and showed no
+overshoot in the sampled Build 144 frames. Search uses the supplied glyphs,
+the measured optical gutters, horizontally scrollable filters and compact
+attachment recents. Photos use the existing image viewer, and detail can
+page through the same authorized list without losing the Back destination.
+
+Debug passed **383** tests, Release passed **382**, and seven distinct
+native scenarios passed in nine device/scenario runs on iPhone 17 and
+iPhone SE. Coverage includes light and dark, Accessibility Large, Reduce
+Motion, keyboard and drag dismissal, offline relaunch, repeated navigation
+and restored list position. Physical installation, spoken VoiceOver and
+physical haptic quality remain unverified. The hosted backend and production
+configuration have zero changes. No App Store production submission.
+
+[Implementation audit](SHEETS-SEARCH-144-AUDIT.md) · [Verification and recordings](SHEETS-SEARCH-144-VERIFICATION.md)
+· [Signed Release archive](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/Kebab-1.0-144.xcarchive)
+· [Signed distribution artifact and SHA-256](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/signed-build.json)
+
 ## Client 143 rollout · First Experience refinement
 
 Version **1.0 (143)** signed from `31520de7fa388281bd0a85642d983494dca37d64` on `codex/first-experience-refinement`. The later release record is documentation only.
