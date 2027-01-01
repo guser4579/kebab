@@ -7222,14 +7222,22 @@ extension NativeProbeTests {
         search141("Baltimore marina", field: field)
         let group = app.buttons["search-group-matches"].firstMatch
         XCTAssertTrue(group.waitForExistence(timeout: 12))
+        if app.keyboards.firstMatch.exists { field.typeText("\n") }
+        let list = app.scrollViews["search-result-list"]
+        func revealToggle() {
+            for _ in 0..<4 where !group.isHittable { list.swipeUp(velocity: .slow) }
+            XCTAssertTrue(group.isHittable)
+        }
         let alternate = match141("tide chart")
         let primary = match141("footbridge plan")
         XCTAssertNotEqual(alternate.exists, primary.exists)
         let concealed = alternate.exists ? primary : alternate
+        revealToggle()
         capture("145-match-group-collapsed")
         tap(group)
         XCTAssertTrue(concealed.waitForExistence(timeout: 8))
         XCTAssertTrue(alternate.exists && primary.exists)
+        revealToggle()
         capture("145-match-group-expanded")
         tap(group)
         XCTAssertTrue(concealed.waitForNonExistence(timeout: 8))
