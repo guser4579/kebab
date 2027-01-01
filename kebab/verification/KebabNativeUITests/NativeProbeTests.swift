@@ -7225,13 +7225,14 @@ extension NativeProbeTests {
         let alternate = match141("tide chart")
         let primary = match141("footbridge plan")
         XCTAssertNotEqual(alternate.exists, primary.exists)
+        let concealed = alternate.exists ? primary : alternate
         capture("145-match-group-collapsed")
         tap(group)
-        XCTAssertTrue(alternate.waitForExistence(timeout: 8))
-        XCTAssertTrue(primary.exists)
+        XCTAssertTrue(concealed.waitForExistence(timeout: 8))
+        XCTAssertTrue(alternate.exists && primary.exists)
         capture("145-match-group-expanded")
         tap(group)
-        XCTAssertNotEqual(alternate.exists, primary.exists)
+        XCTAssertTrue(concealed.waitForNonExistence(timeout: 8))
         capture("145-match-group-recollapsed")
     }
 }

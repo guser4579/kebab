@@ -130,7 +130,9 @@ For each new or changed vertical transition, inspect a native recording
 alongside the delivered reminder note dismissal. Exercise reveal,
 conceal, quick reversal, Reduce Motion, stable scroll and width,
 and hidden-control accessibility at relevant device sizes and text
-sizes. Preserve the time series or comparison frames and full
+sizes. Confirm the simulator’s actual Reduce Motion state before a
+standard-motion capture and verify restoration after a reduced-motion
+scenario. Preserve the time series or comparison frames and full
 recordings in the release evidence.
 
 ## Release and handoff
