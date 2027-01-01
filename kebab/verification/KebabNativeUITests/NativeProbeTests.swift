@@ -7084,7 +7084,8 @@ extension NativeProbeTests {
         tap(try XCTUnwrap(moreAction(above: shared)))
         tapVisible146(app.buttons["Delete entry"])
         XCTAssertTrue(shared.waitForNonExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["Entry deleted"].waitForExistence(timeout: 8))
+        let tombstone = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Entry deleted")).firstMatch
+        XCTAssertTrue(tombstone.waitForExistence(timeout: 8))
         XCTAssertTrue(reply.exists)
         capture("146-shared-after-deletion")
     }
