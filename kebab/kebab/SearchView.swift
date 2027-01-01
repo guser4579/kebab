@@ -183,7 +183,8 @@ private struct SearchContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(SearchRecentKind.allCases) { kind in
-                    SearchNavigationRow(title: kind.title, subtitle: nil, icon: kind.icon, compact: true) {
+                    SearchNavigationRow(title: kind.title, subtitle: nil, icon: kind.icon,
+                                        compact: true, mark: .landing) {
                         onDismissKeyboard()
                         route = .recent(kind)
                     }
@@ -191,10 +192,10 @@ private struct SearchContentView: View {
                 }
                 VStack(spacing: SearchGeometry.shortcutGap) {
                     SearchNavigationRow(title: "Random entry", subtitle: nil, icon: "shuffle",
-                                        compact: true, whiteGlyph: true, action: startRandom)
+                                        compact: true, mark: .whiteShortcut, action: startRandom)
                         .accessibilityIdentifier("search-random")
                     SearchNavigationRow(title: "Collections", subtitle: nil, icon: "folder-01",
-                                        compact: true, whiteGlyph: true) {
+                                        compact: true, mark: .whiteShortcut) {
                         onDismissKeyboard()
                         route = .collections
                     }
@@ -251,7 +252,7 @@ private struct SearchContentView: View {
                     SearchFilterChip(title: value ?? (facet == .collection ? "All" : facet.label),
                                      selected: value != nil) { showFilters(facet) }
                         .accessibilityLabel(facet == .collection ? "Scope, \(value ?? "All")" : facet.label)
-                        .accessibilityValue(facet == .collection ? "" : value ?? "Any")
+                        .accessibilityValue(facet == .collection ? "" : value ?? (facet == .sort ? "Best match" : "Any"))
                         .accessibilityIdentifier(facet == .collection ? "search-scope" : "search-filter-\(facet.rawValue)")
                         .id(facet)
                     if facet == .collection, filters.collectionID != nil {
@@ -534,25 +535,28 @@ private struct SearchFilterChip: View {
 }
 
 struct SearchNavigationRow: View {
+    enum Mark { case standard, landing, whiteShortcut }
+
     let title: String
     let subtitle: String?
     let icon: String
     var compact = false
-    var whiteGlyph = false
+    var mark: Mark = .standard
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: Style.Spacing.x3) {
-                if whiteGlyph {
-                    Icon(icon)
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Style.Color.searchShortcutBackground, in: RoundedRectangle(cornerRadius: 8))
-                        .accessibilityHidden(true)
-                } else {
-                    Icon(icon).foregroundStyle(Style.Color.secondary).accessibilityHidden(true)
-                }
+                Icon(icon)
+                    .foregroundStyle(mark == .whiteShortcut ? .white : Style.Color.secondary)
+                    .frame(width: mark == .standard ? Style.Icon.grid : 32,
+                           height: mark == .standard ? Style.Icon.grid : 32)
+                    .background {
+                        if mark == .whiteShortcut {
+                            RoundedRectangle(cornerRadius: Style.Spacing.x2).fill(Style.Color.searchShortcutBackground)
+                        }
+                    }
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Style.Spacing.base) {
                     Text(title).font(Style.Typography.body())
                     if let subtitle {

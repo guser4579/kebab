@@ -31,46 +31,46 @@ struct SearchFiltersSheet: View {
         EntryPartialSheet(title: "Search filters", contentHandlesScrolling: true, onDismiss: onDismiss) {
             VStack(spacing: Style.Spacing.x2) {
                 ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        row("Collection") {
-                            optionsMenu("Collection", selection: $filters.collectionID,
-                                        choices: [SearchFilterOption(value: nil as UUID?, title: "All")] + collections.map {
-                                SearchFilterOption(value: Optional($0.id), title: collectionPath($0))
-                            })
-                        }
-                        .id(SearchFilterFacet.collection)
-                        selector("Content", selection: $filters.content).id(SearchFilterFacet.content)
-                        selector("Sort", selection: $filters.sort).id(SearchFilterFacet.sort)
-                        selector("Results", selection: $filters.object).id(SearchFilterFacet.results)
-                        selector("Access", selection: $filters.audience).id(SearchFilterFacet.access)
-                        if !people.isEmpty {
-                            selector("People by", selection: $filters.personRole).id(SearchFilterFacet.person)
-                            row("Person") {
-                                optionsMenu("Person", selection: $filters.personID,
-                                            choices: [SearchFilterOption(value: nil as UUID?, title: "Anyone")] + people.map {
-                                    SearchFilterOption(value: Optional($0.id), title: $0.name)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            row("Collection") {
+                                optionsMenu("Collection", selection: $filters.collectionID,
+                                            choices: [SearchFilterOption(value: nil as UUID?, title: "All")] + collections.map {
+                                    SearchFilterOption(value: Optional($0.id), title: collectionPath($0))
                                 })
                             }
+                            .id(SearchFilterFacet.collection)
+                            selector("Content", selection: $filters.content).id(SearchFilterFacet.content)
+                            selector("Sort", selection: $filters.sort).id(SearchFilterFacet.sort)
+                            selector("Results", selection: $filters.object).id(SearchFilterFacet.results)
+                            selector("Access", selection: $filters.audience).id(SearchFilterFacet.access)
+                            if !people.isEmpty {
+                                selector("People by", selection: $filters.personRole).id(SearchFilterFacet.person)
+                                row("Person") {
+                                    optionsMenu("Person", selection: $filters.personID,
+                                                choices: [SearchFilterOption(value: nil as UUID?, title: "Anyone")] + people.map {
+                                        SearchFilterOption(value: Optional($0.id), title: $0.name)
+                                    })
+                                }
+                            }
+                            selector("Date field", selection: $filters.dateField).id(SearchFilterFacet.date)
+                            dateRow("From", date: $filters.from, exclusiveEnd: false)
+                            dateRow("Through", date: $filters.until, exclusiveEnd: true)
+                            Button("Reset filters") { filters = SearchFilters() }
+                                .font(Style.Typography.body())
+                                .foregroundStyle(Style.Color.linkAccent)
+                                .frame(minHeight: 44)
                         }
-                        selector("Date field", selection: $filters.dateField).id(SearchFilterFacet.date)
-                        dateRow("From", date: $filters.from, exclusiveEnd: false)
-                        dateRow("Through", date: $filters.until, exclusiveEnd: true)
-                        Button("Reset filters") { filters = SearchFilters() }
-                            .font(Style.Typography.body())
-                            .foregroundStyle(Style.Color.linkAccent)
-                            .frame(minHeight: 44)
+                        .padding(.horizontal, Style.Layout.entryContentPadding)
+                        .padding(.top, Style.Spacing.x2)
                     }
-                    .padding(.horizontal, Style.Layout.entryContentPadding)
-                    .padding(.top, Style.Spacing.x2)
-                }
-                .frame(maxHeight: 428)
-                .scrollBounceBehavior(.basedOnSize)
-                .onAppear {
-                    if let initialFacet, initialFacet != .person || !people.isEmpty {
-                        proxy.scrollTo(initialFacet, anchor: .top)
+                    .frame(maxHeight: 428)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onAppear {
+                        if let initialFacet, initialFacet != .person || !people.isEmpty {
+                            proxy.scrollTo(initialFacet, anchor: .top)
+                        }
                     }
-                }
                 }
 
                 EntryPartialSheetPrimary(title: "Apply filters",
