@@ -832,8 +832,7 @@ struct MainAppView: View {
                             if searchWorkspace == nil {
                                 searchWorkspace = SearchWorkspace(
                                     corpus: searchCorpusStore,
-                                    recentSearches: recentSearchesStore,
-                                    initialScope: feedViewModel.activeCollectionFilter?.targetCollectionId
+                                    recentSearches: recentSearchesStore
                                 )
                             }
                             searchCorpusStore.isInUse = true
@@ -1430,9 +1429,8 @@ struct MainAppView: View {
                     await scopeCoordinator.store(for: .all).revalidateNewest(followingChange: false)
                 }
             }
-            // Fully backing out of Search ends the session; the next open
-            // starts at Recent Activity. (Entering results keeps Search
-            // suspended — this fires only when Search itself pops.)
+            // Child destinations and sheets suspend Search. Popping Search
+            // itself discards the query, filters and viewport for this push.
             .onChange(of: isSearchActive) { _, active in
                 if !active {
                     searchCorpusStore.isInUse = false

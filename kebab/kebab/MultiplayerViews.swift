@@ -422,6 +422,7 @@ struct MultiplayerActivityView: View {
     var openInvitation: (PendingInvitation) -> Void = { _ in }
     @State private var savedInvitation: PendingInvitation?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceDisclosureMotion
     @State private var isOpeningEntry = false
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
@@ -556,32 +557,42 @@ struct MultiplayerActivityView: View {
                 if firstEarlier == group.id { heading("Earlier") }
                 let row = group.latest
                 let canExpand = group.rows.count > 1 && group.id.family != "reactions"
+                let isExpanded = activity.expandedGroups.contains(group.id)
                 Button {
-                    if !canExpand { Task { await openActivity(row, group: group.rows) } }
-                    else { activity.toggleExpanded(group.id) }
+                    if canExpand {
+                        withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceDisclosureMotion)) {
+                            activity.toggleExpanded(group.id)
+                        }
+                    } else {
+                        Task { await openActivity(row, group: group.rows) }
+                    }
                 } label: {
                     activityLabel(row, title: groupTitle(group), unread: group.unread,
-                                  disclosure: canExpand ? activity.expandedGroups.contains(group.id) : nil,
+                                  disclosure: canExpand ? isExpanded : nil,
                                   additionalActors: additionalActors(in: group))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("multiplayer-activity-row")
                 .accessibilityValue(group.unread ? "Unread" : "Read")
                 .accessibilityHint(canExpand
-                    ? (activity.expandedGroups.contains(group.id) ? "Collapses the updates" : "Shows the individual updates")
+                    ? (isExpanded ? "Collapses the updates" : "Shows the individual updates")
                     : (row.entry_id != nil ? "Opens the entry or reply" : "Shows the update status"))
-                if canExpand, activity.expandedGroups.contains(group.id) {
-                    ForEach(group.rows) { item in
-                        Button {
-                            Task { await openActivity(item) }
-                        } label: {
-                            activityLabel(item, title: action(for: item),
-                                          unread: item.read_at == nil, indented: true)
+                if canExpand {
+                    VerticalReveal(isExpanded: isExpanded) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(group.rows) { item in
+                                Button {
+                                    Task { await openActivity(item) }
+                                } label: {
+                                    activityLabel(item, title: action(for: item),
+                                                  unread: item.read_at == nil, indented: true)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("activity-group-item")
+                                .accessibilityValue(item.read_at == nil ? "Unread" : "Read")
+                                .accessibilityHint("Opens this update")
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("activity-group-item")
-                        .accessibilityValue(item.read_at == nil ? "Unread" : "Read")
-                        .accessibilityHint("Opens this update")
                     }
                 }
                 Rectangle().fill(Style.Color.separator).frame(height: 1)

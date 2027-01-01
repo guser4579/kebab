@@ -1,80 +1,37 @@
 import SwiftUI
 
-enum SearchFilterFacet: String, CaseIterable, Identifiable {
-    case collection, content, results, access, person, date, sort
-
-    var id: Self { self }
-    var label: String { rawValue.capitalized }
-}
-
 struct SearchFiltersSheet: View {
+    let facet: SearchFilterFacet
     let collections: [Collection]
     let people: [SearchPerson]
     let onDismiss: () -> Void
     let apply: (SearchFilters) -> Void
-    let initialFacet: SearchFilterFacet?
 
     @State private var filters: SearchFilters
     private let calendar = Calendar.current
 
-    init(filters: SearchFilters, collections: [Collection], people: [SearchPerson],
-         initialFacet: SearchFilterFacet? = nil, onDismiss: @escaping () -> Void, apply: @escaping (SearchFilters) -> Void) {
+    init(facet: SearchFilterFacet, filters: SearchFilters, collections: [Collection], people: [SearchPerson],
+         onDismiss: @escaping () -> Void, apply: @escaping (SearchFilters) -> Void) {
+        self.facet = facet
         _filters = State(initialValue: filters)
         self.collections = collections
         self.people = people
         self.onDismiss = onDismiss
         self.apply = apply
-        self.initialFacet = initialFacet
     }
 
     var body: some View {
-        EntryPartialSheet(title: "Search filters", contentHandlesScrolling: true, onDismiss: onDismiss) {
+        EntryPartialSheet(title: facet.label, contentHandlesScrolling: true, onDismiss: onDismiss) {
             VStack(spacing: Style.Spacing.x2) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            row("Collection") {
-                                optionsMenu("Collection", selection: $filters.collectionID,
-                                            choices: [SearchFilterOption(value: nil as UUID?, title: "All")] + collections.map {
-                                    SearchFilterOption(value: Optional($0.id), title: collectionPath($0))
-                                })
-                            }
-                            .id(SearchFilterFacet.collection)
-                            selector("Content", selection: $filters.content).id(SearchFilterFacet.content)
-                            selector("Sort", selection: $filters.sort).id(SearchFilterFacet.sort)
-                            selector("Results", selection: $filters.object).id(SearchFilterFacet.results)
-                            selector("Access", selection: $filters.audience).id(SearchFilterFacet.access)
-                            if !people.isEmpty {
-                                selector("People by", selection: $filters.personRole).id(SearchFilterFacet.person)
-                                row("Person") {
-                                    optionsMenu("Person", selection: $filters.personID,
-                                                choices: [SearchFilterOption(value: nil as UUID?, title: "Anyone")] + people.map {
-                                        SearchFilterOption(value: Optional($0.id), title: $0.name)
-                                    })
-                                }
-                            }
-                            selector("Date field", selection: $filters.dateField).id(SearchFilterFacet.date)
-                            dateRow("From", date: $filters.from, exclusiveEnd: false)
-                            dateRow("Through", date: $filters.until, exclusiveEnd: true)
-                            Button("Reset filters") { filters = SearchFilters() }
-                                .font(Style.Typography.body())
-                                .foregroundStyle(Style.Color.linkAccent)
-                                .frame(minHeight: 44)
-                        }
+                IntrinsicSheetScroll {
+                    VStack(alignment: .leading, spacing: 0) { options }
                         .padding(.horizontal, Style.Layout.entryContentPadding)
                         .padding(.top, Style.Spacing.x2)
-                    }
-                    .frame(maxHeight: 428)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .onAppear {
-                        if let initialFacet, initialFacet != .person || !people.isEmpty {
-                            proxy.scrollTo(initialFacet, anchor: .top)
-                        }
-                    }
+                        .accessibilityIdentifier("search-facet-\(facet.rawValue)")
                 }
+                .frame(maxHeight: 428)
 
-                EntryPartialSheetPrimary(title: "Apply filters",
-                                         disabled: filters.from.map { start in filters.until.map { $0 <= start } ?? false } ?? false) {
+                EntryPartialSheetPrimary(title: "Apply filter", disabled: invalidDateRange) {
                     apply(filters)
                 }
                 .accessibilityIdentifier("apply-search-filters")
@@ -83,47 +40,109 @@ struct SearchFiltersSheet: View {
         }
     }
 
+    private var invalidDateRange: Bool {
+        guard facet == .date, let from = filters.from, let until = filters.until else { return false }
+        return until <= from
+    }
+
+    @ViewBuilder
+    private var options: some View {
+        switch facet {
+        case .collection:
+            option("All collections", value: nil, selection: $filters.collectionID)
+            ForEach(collections) { collection in
+                option(collectionPath(collection), value: Optional(collection.id), selection: $filters.collectionID)
+            }
+        case .content:
+            optionsList(selection: $filters.content)
+        case .results:
+            optionsList(selection: $filters.object)
+        case .access:
+            optionsList(selection: $filters.audience)
+        case .person:
+            if !people.isEmpty {
+                selector("People by", selection: $filters.personRole)
+            }
+            option("Anyone", value: nil, selection: $filters.personID)
+            ForEach(people) { person in
+                option(person.name, value: Optional(person.id), selection: $filters.personID)
+            }
+        case .date:
+            selector("Date field", selection: $filters.dateField)
+            dateRow("From", date: $filters.from, exclusiveEnd: false)
+            dateRow("Through", date: $filters.until, exclusiveEnd: true)
+            Button("Clear dates") { filters = filters.applying(.date, from: .init()) }
+                .font(Style.Typography.body())
+                .foregroundStyle(Style.Color.linkAccent)
+                .frame(minHeight: Style.Icon.actionHit)
+                .disabled(filters.from == nil && filters.until == nil && filters.dateField == .created)
+        case .sort:
+            optionsList(selection: $filters.sort)
+        }
+    }
+
+    private func optionsList<Option: CaseIterable & RawRepresentable & Hashable>(
+        selection: Binding<Option>
+    ) -> some View where Option.RawValue == String {
+        ForEach(Array(Option.allCases), id: \.self) { choice in
+            option(choice.rawValue, value: choice, selection: selection)
+        }
+    }
+
+    private func option<Value: Hashable>(_ title: String, value: Value, selection: Binding<Value>) -> some View {
+        let selected = selection.wrappedValue == value
+        return Button { selection.wrappedValue = value } label: {
+            HStack(spacing: Style.Spacing.x3) {
+                label(title)
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Style.Color.linkAccent)
+                    .opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, Style.Spacing.base)
+            .frame(minHeight: Style.Icon.actionHit)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func selector<Option: CaseIterable & RawRepresentable & Hashable>(
         _ title: String, selection: Binding<Option>
     ) -> some View where Option.RawValue == String {
         row(title) {
-            optionsMenu(title, selection: selection, choices: Option.allCases.map {
-                SearchFilterOption(value: $0, title: $0.rawValue)
-            })
-        }
-    }
-
-    private func optionsMenu<Value: Hashable>(_ title: String, selection: Binding<Value>,
-                                              choices: [SearchFilterOption<Value>]) -> some View {
-        let selected = choices.first { $0.value == selection.wrappedValue }
-        return Menu {
-            ForEach(choices, id: \.value) { choice in
-                Button {
-                    selection.wrappedValue = choice.value
-                } label: {
-                    if choice.value == selection.wrappedValue {
-                        Label(choice.title, systemImage: "checkmark")
-                    } else {
-                        Text(choice.title)
+            Menu {
+                ForEach(Array(Option.allCases), id: \.self) { choice in
+                    Button {
+                        selection.wrappedValue = choice
+                    } label: {
+                        if choice == selection.wrappedValue {
+                            Label(choice.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(choice.rawValue)
+                        }
                     }
                 }
+            } label: {
+                HStack(spacing: Style.Spacing.x2) {
+                    Text(selection.wrappedValue.rawValue)
+                        .font(Style.Typography.body())
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Style.Color.linkAccent)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: Style.Spacing.x2) {
-                Text(selected?.title ?? "Select")
-                    .font(Style.Typography.body())
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(Style.Color.linkAccent)
-            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .accessibilityLabel(title)
+            .accessibilityValue(selection.wrappedValue.rawValue)
         }
-        .accessibilityLabel(title)
-        .accessibilityValue(selected?.title ?? "")
     }
 
     private func row<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
@@ -185,9 +204,4 @@ struct SearchFiltersSheet: View {
         let parent = collections.first { $0.id == collection.parentId }
         return parent.map { $0.name + " / " + collection.name } ?? collection.name
     }
-}
-
-private struct SearchFilterOption<Value: Hashable> {
-    let value: Value
-    let title: String
 }

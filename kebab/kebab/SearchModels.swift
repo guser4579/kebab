@@ -17,6 +17,13 @@ nonisolated struct SearchCorpusSnapshot: Sendable {
     var viewerName: String?
 }
 
+nonisolated enum SearchFilterFacet: String, CaseIterable, Identifiable, Sendable {
+    case collection, content, results, access, person, date, sort
+
+    var id: Self { self }
+    var label: String { rawValue.capitalized }
+}
+
 nonisolated struct SearchFilters: Equatable, Sendable {
     enum Object: String, CaseIterable, Sendable { case all = "Entries and comments", entries = "Entries", comments = "Comments" }
     enum Audience: String, CaseIterable, Sendable { case all = "Personal and shared", personal = "Personal", shared = "Shared" }
@@ -42,6 +49,27 @@ nonisolated struct SearchFilters: Equatable, Sendable {
 
     var hasContentFilters: Bool {
         object != .all || audience != .all || personID != nil || content != .any || from != nil || until != nil
+    }
+
+    /// A facet draft can outlive a change elsewhere in this session. Only the
+    /// fields owned by that facet are eligible to be applied.
+    func applying(_ facet: SearchFilterFacet, from draft: SearchFilters) -> SearchFilters {
+        var result = self
+        switch facet {
+        case .collection: result.collectionID = draft.collectionID
+        case .content: result.content = draft.content
+        case .results: result.object = draft.object
+        case .access: result.audience = draft.audience
+        case .person:
+            result.personID = draft.personID
+            result.personRole = draft.personRole
+        case .date:
+            result.dateField = draft.dateField
+            result.from = draft.from
+            result.until = draft.until
+        case .sort: result.sort = draft.sort
+        }
+        return result
     }
 }
 

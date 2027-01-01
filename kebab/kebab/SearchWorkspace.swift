@@ -11,12 +11,10 @@ final class SearchResultsModel: ObservableObject {
     @Published fileprivate(set) var hasActiveQuery = false
     @Published fileprivate(set) var isEvaluating = false
     @Published fileprivate(set) var resultSet: SearchResultSet = .none
-    @Published fileprivate(set) var filters: SearchFilters
+    @Published fileprivate(set) var filters = SearchFilters()
     @Published var anchor: UUID?
     @Published var expanded: Set<UUID> = []
     @Published var visibleCount = 24
-
-    init(scope: UUID?) { filters = SearchFilters(collectionID: scope) }
 
     func resetPosition() {
         anchor = nil
@@ -46,10 +44,10 @@ final class SearchWorkspace {
     private var random = ArchiveRandom()
     private var cancellables: Set<AnyCancellable> = []
 
-    init(corpus: SearchCorpusStore, recentSearches: RecentSearchesStore, initialScope: UUID?) {
+    init(corpus: SearchCorpusStore, recentSearches: RecentSearchesStore) {
         self.corpus = corpus
         self.recentSearches = recentSearches
-        results = SearchResultsModel(scope: initialScope)
+        results = SearchResultsModel()
         field.$query
             .map(Self.trimQuery)
             .removeDuplicates()
@@ -75,6 +73,10 @@ final class SearchWorkspace {
     var effectiveQuery: String { Self.trimQuery(field.query) }
 
     private static func trimQuery(_ query: String) -> String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func apply(_ facet: SearchFilterFacet, from draft: SearchFilters) {
+        apply(results.filters.applying(facet, from: draft))
+    }
 
     func apply(_ filters: SearchFilters) {
         guard filters != results.filters else { return }

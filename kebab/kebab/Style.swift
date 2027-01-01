@@ -343,6 +343,14 @@ enum Style {
         }
         static let sheetReturn = SwiftUI.Animation.spring(duration: 0.3, bounce: 0.12)
 
+        static let verticalRevealDuration: Double = 0.2
+
+        static func verticalReveal(reduceMotion: Bool) -> Transaction {
+            var transaction = Transaction(animation: reduceMotion ? nil : .easeOut(duration: verticalRevealDuration))
+            transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+            return transaction
+        }
+
         static func feedExpansion(reduceMotion: Bool) -> Transaction {
             var transaction = Transaction(animation: reduceMotion ? nil : .easeInOut(duration: 0.2))
             transaction.scrollContentOffsetAdjustmentBehavior = .disabled

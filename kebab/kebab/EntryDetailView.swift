@@ -209,7 +209,7 @@ struct EntryDetailView: View {
                         // Never a comment, never auto-dismissed.
                         if let note = reminderStore.pendingNote(for: displayedRootEntry.id) {
                             ReminderNoteBannerView(note: note) {
-                                withAnimation(.easeOut(duration: 0.2)) {
+                                withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceEditorMotion)) {
                                     reminderStore.dismissNote(entryId: displayedRootEntry.id)
                                 }
                             }

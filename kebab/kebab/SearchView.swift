@@ -135,6 +135,7 @@ private struct SearchContentView: View {
     let onDismissKeyboard: () -> Void
 
     @EnvironmentObject private var collections: CollectionsViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.partialSheets) private var sheets
     @State private var route: SearchRoute?
     @State private var target: PreparedSearchTarget?
@@ -145,9 +146,8 @@ private struct SearchContentView: View {
     @State private var filterAnchor: SearchFilterFacet?
 
     private var scopeName: String {
-        guard let id = results.filters.collectionID,
-              let selected = collections.collections.first(where: { $0.id == id }) else { return "All" }
-        return selected.name
+        guard let id = results.filters.collectionID else { return "All" }
+        return collections.collections.first { $0.id == id }?.name ?? "Selected collection"
     }
 
     var body: some View {
@@ -184,7 +184,7 @@ private struct SearchContentView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(SearchRecentKind.allCases) { kind in
                     SearchNavigationRow(title: kind.title, subtitle: nil, icon: kind.icon,
-                                        compact: true, mark: .landing) {
+                                        density: .compact, mark: .landing) {
                         onDismissKeyboard()
                         route = .recent(kind)
                     }
@@ -192,10 +192,10 @@ private struct SearchContentView: View {
                 }
                 VStack(spacing: SearchGeometry.shortcutGap) {
                     SearchNavigationRow(title: "Random entry", subtitle: nil, icon: "shuffle",
-                                        compact: true, mark: .whiteShortcut, action: startRandom)
+                                        density: .compact, mark: .whiteShortcut, action: startRandom)
                         .accessibilityIdentifier("search-random")
                     SearchNavigationRow(title: "Collections", subtitle: nil, icon: "folder-01",
-                                        compact: true, mark: .whiteShortcut) {
+                                        density: .compact, mark: .whiteShortcut) {
                         onDismissKeyboard()
                         route = .collections
                     }
@@ -203,7 +203,9 @@ private struct SearchContentView: View {
                 }
                 .padding(.top, SearchGeometry.shortcutGap)
                 if !history.items.isEmpty {
-                    Divider().accessibilityIdentifier("recent-search-divider")
+                    Divider()
+                        .accessibilityIdentifier("recent-search-divider")
+                        .padding(.top, SearchGeometry.shortcutGap)
                     HStack {
                         Text("Recent searches")
                             .font(Style.Typography.meta())
@@ -257,9 +259,7 @@ private struct SearchContentView: View {
                         .id(facet)
                     if facet == .collection, filters.collectionID != nil {
                         SearchFilterChip(title: "Clear scope", selected: false, showsDisclosure: false) {
-                            var unscoped = results.filters
-                            unscoped.collectionID = nil
-                            workspace.apply(unscoped)
+                            workspace.apply(.collection, from: .init())
                         }
                         .accessibilityIdentifier("clear-search-scope")
                     }
@@ -386,16 +386,20 @@ private struct SearchContentView: View {
             let other = group.matches.filter { $0.id != primary.id }
             VStack(alignment: .leading, spacing: 0) {
                 SearchMatchRow(item: primary, showsParent: primary.isComment) { open(primary) }
-                if results.expanded.contains(group.id) {
-                    ForEach(other) { match in
-                        SearchMatchRow(item: match, showsParent: false) { open(match) }
-                    }
-                }
                 if !other.isEmpty {
                     let expanded = results.expanded.contains(group.id)
+                    VerticalReveal(isExpanded: expanded) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(other) { match in
+                                SearchMatchRow(item: match, showsParent: false) { open(match) }
+                            }
+                        }
+                    }
                     Button(expanded ? "Show fewer matches" : (other.count == 1 ? "1 more match" : "\(other.count) more matches")) {
-                        if expanded { results.expanded.remove(group.id) }
-                        else { results.expanded.insert(group.id) }
+                        withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceMotion)) {
+                            if expanded { results.expanded.remove(group.id) }
+                            else { results.expanded.insert(group.id) }
+                        }
                     }
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.linkAccent)
@@ -484,9 +488,9 @@ private struct SearchContentView: View {
         guard let sheets, !sheets.isPresented else { return }
         onDismissKeyboard()
         sheets.present { actions in
-            SearchFiltersSheet(filters: results.filters, collections: collections.collections,
-                               people: corpus.searchablePeople, initialFacet: facet, onDismiss: { actions.dismiss() }) { filters in
-                workspace.apply(filters)
+            SearchFiltersSheet(facet: facet, filters: results.filters, collections: collections.collections,
+                               people: corpus.searchablePeople, onDismiss: { actions.dismiss() }) { draft in
+                workspace.apply(facet, from: draft)
                 actions.dismiss()
             }
         }
@@ -495,6 +499,8 @@ private struct SearchContentView: View {
     private func startRandom() {
         workspace.recordSubmit()
         onDismissKeyboard()
+        // Random is a separate browse route. Its Back destination is the
+        // landing screen, and its corpus never takes Search filter state.
         workspace.field.query = ""
         workspace.apply(SearchFilters(collectionID: results.filters.collectionID))
         route = .random
@@ -536,11 +542,26 @@ private struct SearchFilterChip: View {
 
 struct SearchNavigationRow: View {
     enum Mark { case standard, landing, whiteShortcut }
+    enum Density {
+        case standard, compact, collection
+
+        var verticalInset: CGFloat {
+            switch self {
+            case .standard: Style.Spacing.x2
+            case .compact: Style.Spacing.base
+            case .collection: Style.Spacing.x3
+            }
+        }
+
+        var minimumHeight: CGFloat {
+            self == .standard ? Style.Icon.actionHit + Style.Spacing.x4 : Style.Icon.actionHit
+        }
+    }
 
     let title: String
     let subtitle: String?
     let icon: String
-    var compact = false
+    var density: Density = .standard
     var mark: Mark = .standard
     let action: () -> Void
 
@@ -569,8 +590,8 @@ struct SearchNavigationRow: View {
                     .foregroundStyle(Style.Color.secondary)
                     .accessibilityHidden(true)
             }
-            .padding(.vertical, compact ? Style.Spacing.base : Style.Spacing.x2)
-            .frame(minHeight: compact ? Style.Icon.actionHit : Style.Icon.actionHit + Style.Spacing.x4)
+            .padding(.vertical, density.verticalInset)
+            .frame(minHeight: density.minimumHeight)
             .padding(.horizontal, Style.Layout.entryContentPadding)
             .contentShape(Rectangle())
         }
@@ -588,22 +609,19 @@ private struct SearchCollectionsView: View {
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Collections", onBack: { dismiss() })
             ScrollView {
-                if model.collections.isEmpty {
-                    Text("No collections yet").font(Style.Typography.body())
-                        .foregroundStyle(Style.Color.secondary)
-                        .padding(Style.Spacing.x4)
-                }
-                ForEach(model.parentCollections) { parent in
-                    SearchNavigationRow(title: parent.name, subtitle: nil, icon: "folder-01", compact: true) {
-                        onSelect(parent.id)
+                VStack(spacing: 0) {
+                    if model.collections.isEmpty {
+                        Text("No collections yet").font(Style.Typography.body())
+                            .foregroundStyle(Style.Color.secondary)
+                            .padding(Style.Spacing.x4)
                     }
-                    ForEach(model.subCollections(for: parent.id)) { child in
-                        SearchNavigationRow(title: child.name, subtitle: nil, icon: "folder-01", compact: true) {
-                            onSelect(child.id)
+                    ForEach(model.parentCollections) { parent in
+                        collectionRow(parent)
+                        ForEach(model.subCollections(for: parent.id)) { child in
+                            collectionRow(child).padding(.leading, Style.Spacing.x4)
                         }
-                            .padding(.leading, Style.Spacing.x4)
+                        Divider()
                     }
-                    Divider()
                 }
             }
         }
@@ -611,5 +629,11 @@ private struct SearchCollectionsView: View {
         .ignoresSafeArea(edges: .top)
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
+    }
+
+    private func collectionRow(_ collection: Collection) -> some View {
+        SearchNavigationRow(title: collection.name, subtitle: nil, icon: "folder-01", density: .collection) {
+            onSelect(collection.id)
+        }
     }
 }
