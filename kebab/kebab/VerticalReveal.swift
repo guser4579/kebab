@@ -1,39 +1,46 @@
 import SwiftUI
 
-/// A disclosure slot whose children always lay out at their final width.
-/// The parent consumes only the visible height, so neighboring rows move
-/// with the edge of the slot. The caller owns the user-action transaction.
-struct VerticalReveal<Content: View>: View {
+/// The caller owns the user-action transaction. Interpolating the view keeps
+/// content mounted only while it has a visible height, including on reversal.
+struct VerticalReveal<Content: View>: View, Animatable {
     let isExpanded: Bool
     @ViewBuilder let content: () -> Content
+    private var progress: CGFloat
 
-    var body: some View {
-        RevealLayout(progress: isExpanded ? 1 : 0) {
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transaction { $0.animation = nil }
-        }
-        .clipped()
-        .allowsHitTesting(isExpanded)
-        .accessibilityElement(children: .contain)
-        .accessibilityHidden(!isExpanded)
+    init(isExpanded: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.isExpanded = isExpanded
+        self.content = content
+        progress = isExpanded ? 1 : 0
     }
-}
-
-private struct RevealLayout: Layout {
-    var progress: CGFloat
 
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
 
-    private var visibleFraction: CGFloat { min(max(progress, 0), 1) }
+    var body: some View {
+        RevealLayout(visibleFraction: min(max(progress, 0), 1)) {
+            if progress > 0 {
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transaction { $0.animation = nil }
+                    .transition(.identity)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityHidden(!isExpanded)
+            }
+        }
+        .clipped()
+        .contentShape(Rectangle())
+        .allowsHitTesting(isExpanded)
+    }
+}
+
+private struct RevealLayout: Layout {
+    let visibleFraction: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        if visibleFraction == 0, let width = proposal.width, width.isFinite {
-            return CGSize(width: width, height: 0)
+        guard let content = subviews.first else {
+            return CGSize(width: proposal.width ?? 0, height: 0)
         }
         let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         return CGSize(width: natural.width, height: natural.height * visibleFraction)

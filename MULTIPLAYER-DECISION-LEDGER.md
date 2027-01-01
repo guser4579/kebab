@@ -313,12 +313,26 @@ These notes record the initial rollout gates. Later Build entries and the
   distinct states. Base motion acceptance on actual simulator recordings.
   [Build 140 audit](SMOOTHNESS-AUDIT.md)
 
-## Build 141 retrieval and Random
+## Inline vertical motion
 
-- Search defaults to the authorized archive. Opening it from a collection
-  carries that collection as a clearable scope. Collections are navigation
-  destinations. Text, metadata and exact comment hits group by their
-  canonical root and retain their exact target identifiers.
+- The delivered reminder note's dismissal in entry detail is Kebab’s
+  reference for inline reveal and conceal. The reusable disclosure
+  and 200ms ease-out role hold content width and scroll anchor while
+  interpolating only the exposed height. Reduced Motion applies the
+  final geometry directly. Every feature that adds or changes such
+  motion must verify it against the reference in a rendered iOS build.
+  [Governing design and component contract](VERTICAL-MOTION-STANDARD.md)
+
+## Retrieval and Random
+
+- Every new Search workspace starts with the full authorized archive and
+  default filters. Feed collection and subcollection selections stay
+  independent of the Search workspace. A Search filter opens only its
+  own controls and commits only its own state. Collection browse and
+  collection result activation still navigate to the selected feed.
+  Text, metadata and exact comment hits retain their canonical root and
+  exact target identifiers. Child routes preserve the search session.
+  Exiting Search discards it. Search filters do not scope archive browsing.
 - Best match ranks source evidence by quality. Explicit sorts may use
   dates or recent activity. Store shared bodies, rosters and match snippets
   in session memory. Recheck active visibility and canonical identities

@@ -25,6 +25,10 @@ the findings, risk, and test requirements.
   UIKit/SwiftUI defer delivery to iOS settings. Resize, keyboard, re-render,
   drag, cancellation and dismissal produce no extra sheet impact. The
   existing auth and resurface feedback retain their independent roles.
+- Inline disclosure uses the permanent [vertical reveal and conceal standard](VERTICAL-MOTION-STANDARD.md).
+  Compare motion with dismissing the delivered reminder note in entry
+  detail. One 200ms ease-out changes the visible height at stable width.
+  Reduce Motion applies the end state directly.
 - Style.Animation holds role-based values. Feed expansion preserves the
   anchored scroll transaction. Actual viewport exposure controls Show Less
   and reply acknowledgement, with independent visual hold for the reply

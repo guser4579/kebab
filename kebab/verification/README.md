@@ -123,6 +123,16 @@ and protected reads using tagged synthetic accounts. Use the narrow matching
 contract, keep its cleanup output and report both authorized and outsider
 observations. Harness execution and schema deployment are separate decisions.
 
+## Inline vertical motion acceptance
+
+Read the [standing motion contract](../../VERTICAL-MOTION-STANDARD.md).
+For each new or changed vertical transition, inspect a native recording
+alongside the delivered reminder note dismissal. Exercise reveal,
+conceal, quick reversal, Reduce Motion, stable scroll and width,
+and hidden-control accessibility at relevant device sizes and text
+sizes. Preserve the time series or comparison frames and full
+recordings in the release evidence.
+
 ## Release and handoff
 
 1. Check approved scope, clean source, current version/build and any existing
