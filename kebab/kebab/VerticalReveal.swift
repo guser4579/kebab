@@ -1,4 +1,6 @@
 import SwiftUI
+import Combine
+import QuartzCore
 
 /// An inline disclosure with a fixed content width and an interpolated
 /// visible height. A frame clock runs only while the edge is moving.
@@ -10,8 +12,7 @@ struct VerticalReveal<Content: View, Preview: View>: View {
     private let content: () -> Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var settled: CGFloat
-    @State private var motion: Motion?
+    @StateObject private var motion: RevealMotion
 
     init(isExpanded: Bool, collapsedHeight: CGFloat, animationTrigger: Bool? = nil,
          @ViewBuilder preview: @escaping () -> Preview,
@@ -21,7 +22,7 @@ struct VerticalReveal<Content: View, Preview: View>: View {
         self.animationTrigger = animationTrigger
         self.preview = preview
         self.content = content
-        _settled = State(initialValue: isExpanded ? 1 : 0)
+        _motion = StateObject(wrappedValue: RevealMotion(progress: isExpanded ? 1 : 0))
     }
 
     init(isExpanded: Bool, animationTrigger: Bool? = nil,
@@ -31,77 +32,88 @@ struct VerticalReveal<Content: View, Preview: View>: View {
     }
 
     var body: some View {
-        TimelineView(.animation(paused: motion == nil)) { context in
-            let complete = motion?.isComplete(at: context.date) ?? false
-            let progress = motion?.value(at: context.date) ?? settled
-            RevealLayout(progress: progress, collapsedHeight: collapsedHeight) {
-                if progress > 0 {
-                    content()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityHidden(!isExpanded || progress < 1)
-                } else {
-                    preview()
-                }
-            }
-            .clipped()
-            .contentShape(Rectangle())
-            .allowsHitTesting(progress == 0 || isExpanded)
-            .onChange(of: complete) { _, finished in
-                if finished { settle(at: context.date) }
+        let progress = motion.progress
+        RevealLayout(progress: progress, collapsedHeight: collapsedHeight) {
+            if progress > 0 {
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityHidden(!isExpanded || progress < 1)
+            } else {
+                preview()
             }
         }
+        .clipped()
+        .contentShape(Rectangle())
+        .allowsHitTesting(progress == 0 || isExpanded)
         .transaction {
             $0.animation = nil
             $0.scrollContentOffsetAdjustmentBehavior = .disabled
         }
         .onChange(of: Target(expanded: isExpanded, trigger: animationTrigger)) { before, target in
             guard before.expanded != target.expanded else { return }
-            update(expanded: target.expanded, animate: target.trigger == nil || before.trigger != target.trigger)
+            let animate = target.trigger == nil || before.trigger != target.trigger
+            motion.move(to: target.expanded ? 1 : 0, animated: animate && !reduceMotion)
         }
         .onChange(of: reduceMotion) { _, reduced in
-            if reduced { update(expanded: isExpanded, animate: false) }
+            if reduced { motion.move(to: isExpanded ? 1 : 0, animated: false) }
         }
+        .onDisappear { motion.move(to: isExpanded ? 1 : 0, animated: false) }
     }
 
     private struct Target: Equatable {
         let expanded: Bool
         let trigger: Bool?
     }
+}
 
-    private struct Motion {
-        let start: Date
-        let origin: CGFloat
-        let destination: CGFloat
+/// Layout alone owns the measured size. The link only supplies a progress
+/// value and is invalidated at the endpoint or when the view disappears.
+@MainActor
+private final class RevealMotion: NSObject, ObservableObject {
+    @Published private(set) var progress: CGFloat
+    private var displayLink: CADisplayLink?
+    private var startedAt: CFTimeInterval = 0
+    private var origin: CGFloat = 0
+    private var destination: CGFloat = 0
 
-        func value(at date: Date) -> CGFloat {
-            let elapsed = date.timeIntervalSince(start) / Style.Animation.verticalRevealDuration
-            if elapsed >= 1 { return destination }
-            let fraction = Style.Animation.verticalRevealProgress(elapsed)
-            return origin + (destination - origin) * fraction
-        }
-
-        func isComplete(at date: Date) -> Bool {
-            date.timeIntervalSince(start) >= Style.Animation.verticalRevealDuration
-        }
+    init(progress: CGFloat) {
+        self.progress = progress
+        super.init()
     }
 
-    private func update(expanded: Bool, animate: Bool) {
-        let destination: CGFloat = expanded ? 1 : 0
-        let now = Date.now
-        let position = motion?.value(at: now) ?? settled
-        guard animate, !reduceMotion, position != destination else {
-            settled = destination
-            motion = nil
+    func move(to destination: CGFloat, animated: Bool) {
+        displayLink?.invalidate()
+        displayLink = nil
+        guard animated, progress != destination else {
+            setProgress(destination)
             return
         }
-        motion = Motion(start: now, origin: position, destination: destination)
+        origin = progress
+        self.destination = destination
+        startedAt = CACurrentMediaTime()
+        let link = CADisplayLink(target: self, selector: #selector(advance(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
     }
 
-    private func settle(at date: Date) {
-        guard let motion, motion.isComplete(at: date) else { return }
-        settled = motion.destination
-        self.motion = nil
+    @objc private func advance(_ link: CADisplayLink) {
+        let elapsed = (link.timestamp - startedAt) / Style.Animation.verticalRevealDuration
+        if elapsed >= 1 {
+            setProgress(destination)
+            link.invalidate()
+            displayLink = nil
+        } else {
+            let fraction = Style.Animation.verticalRevealProgress(elapsed)
+            setProgress(origin + (destination - origin) * fraction)
+        }
+    }
+
+    private func setProgress(_ value: CGFloat) {
+        guard progress != value else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+        withTransaction(transaction) { progress = value }
     }
 }
 
