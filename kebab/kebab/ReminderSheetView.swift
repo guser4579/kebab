@@ -607,7 +607,6 @@ struct EntryPartialSheet<SheetContent: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .partialSheetSurface(onDismiss: onDismiss)
-        .accessibilityAction(.escape, onDismiss)
     }
 }
 

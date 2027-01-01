@@ -241,6 +241,10 @@ private struct MeasuredSheetPanel<Notice: View>: View {
             .overlay(alignment: .top) {
                 notice().alignmentGuide(.top) { $0[.bottom] + Style.Spacing.x2 }
             }
+            // Keep the panel's escape action on its own accessibility group.
+            // Otherwise SwiftUI can merge the sheet bounds into a child
+            // primary button and give it a misleading activation point.
+            .accessibilityElement(children: .contain)
             .accessibilityAction(.escape) { presenter.dismissCurrent() }
             .accessibilityHidden(!atRest)
             .visualEffect { surface, geometry in

@@ -3101,6 +3101,8 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Search filters"].waitForExistence(timeout: 8))
         let apply = app.buttons["apply-search-filters"]
         XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
+        XCTAssertLessThan(apply.frame.height, 140)
         capture("141-filter-sheet")
         let sort = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sort")).firstMatch
         if sort.exists { tap(sort) }
@@ -3370,7 +3372,8 @@ final class NativeProbeTests: XCTestCase {
         let next = app.buttons["next-random-entry"]
         XCTAssertTrue(next.waitForExistence(timeout: 12))
         capture("144-random-shuffle")
-        let visibleBody = app.staticTexts.containing(NSPredicate(format: "label MATCHES %@", "^14[14] .*")).firstMatch
+        let visibleBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
+                                                               "141 ", "144 ")).firstMatch
         XCTAssertTrue(visibleBody.waitForExistence(timeout: 8))
         let before = visibleBody.label
         tap(next)
@@ -3390,6 +3393,8 @@ final class NativeProbeTests: XCTestCase {
         tap(sort)
         let apply = app.buttons["apply-search-filters"]
         XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
+        XCTAssertLessThan(apply.frame.height, 140)
         let sheetSort = app.buttons["Sort"].firstMatch
         XCTAssertTrue(sheetSort.waitForExistence(timeout: 8))
         tap(sheetSort)
@@ -3440,11 +3445,11 @@ final class NativeProbeTests: XCTestCase {
             media.swipeLeft()
             XCTAssertTrue(firstBody.exists)
         }
-        swipe144(from: 0.84, to: 0.18, at: 0.63)
+        swipe144(from: 0.84, to: 0.18, at: firstBody.frame.midY / app.frame.height)
         let secondBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 The folding bike")).firstMatch
         XCTAssertTrue(secondBody.waitForExistence(timeout: 8))
         capture("144-entry-paged-forward")
-        swipe144(from: 0.18, to: 0.84, at: 0.63)
+        swipe144(from: 0.18, to: 0.84, at: secondBody.frame.midY / app.frame.height)
         XCTAssertTrue(firstBody.waitForExistence(timeout: 8))
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(gallery.waitForExistence(timeout: 8))
