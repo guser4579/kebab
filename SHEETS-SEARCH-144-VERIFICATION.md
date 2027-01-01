@@ -104,11 +104,13 @@ debugger entitlement disabled.
 ## App Store Connect
 
 Xcode confirmed the exact archive upload at **19:22:41 ET on December 31,
-2026**. It reported that the uploaded package was processing. Safari
-requires Apple Account sign-in to read the Builds and group tables.
-See the release status for the latest verified group state.
+2026**. App Store Connect subsequently showed **Complete** for iOS
+1.0 (144) and **Testing** for that exact version on both group Builds tabs.
+The internal assignment already existed. The exact build was added to
+the external group and submitted for TestFlight beta review.
 [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/upload.log)
-· [Group release status](MULTIPLAYER-STATUS.md#client-144-rollout--shared-sheets-and-search)
+· [App Store Connect verification](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/testflight-verification.json)
+· [Release status](MULTIPLAYER-STATUS.md#client-144-rollout--shared-sheets-and-search)
 
 ## Verification limits
 

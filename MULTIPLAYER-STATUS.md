@@ -6,18 +6,17 @@ Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
 ## Client 144 rollout · Shared sheets and Search
 
-Version **1.0 (144)** signed from `9b36f0fbfc9d400a2b9dce01582b472f7cf055c7`
-on `codex/sheets-search-144`. Xcode reported upload success at **19:22:41 ET**
-on December 31, 2026, and App Store Connect accepted the package for
-processing. Safari returned the Apple Account sign-in page. Processing
-completion and group availability are pending authoritative verification.
-[Upload log](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/upload.log)
-· [App Store Connect iOS Builds](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios)
+Version **1.0 (144)** signed from `9b36f0fbfc9d400a2b9dce01582b472f7cf055c7` on
+`codex/sheets-search-144`. Xcode reported upload success at **19:22:41 ET** on
+December 31, 2026. App Store Connect showed the exact iOS build as
+**Complete** in Build Uploads and **Testing** on both group Builds tabs.
+[Upload log](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/upload.log) · [iOS Build Uploads](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios)
+· [Verification record](/Users/seanforquer/Documents/Codex/Kebab-Sheets-Search-144-Evidence/Delivery/testflight-verification.json)
 
-| TestFlight group | iOS 1.0 (144) |
-| --- | --- |
-| [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) | Internal availability unverified |
-| [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) | External assignment and beta review pending an authenticated session |
+| TestFlight group | iOS 1.0 (144) | Assignment |
+| --- | --- | --- |
+| [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) | **Testing** | Confirmed the existing internal assignment |
+| [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) | **Testing** | Added the exact build, submitted it for TestFlight beta review and verified availability |
 
 The shared sheet now establishes a stable height before entrance. Three
 paired native Share replays kept the prior settled height and showed no
