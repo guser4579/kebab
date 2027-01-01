@@ -7005,7 +7005,7 @@ extension NativeProbeTests {
         func openFacet(_ facet: (key: String, title: String, defaultOption: String),
                        towardEnd: Bool = true, record: Bool = false) {
             let chip = facet.key == "collection" ? scope : app.buttons["search-filter-" + facet.key]
-            revealChip144(chip, in: chips, towardEnd: towardEnd)
+            revealFacet145(chip, in: chips, towardEnd: towardEnd)
             tap(chip)
             XCTAssertTrue(apply.waitForExistence(timeout: 8))
             XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
@@ -7089,6 +7089,19 @@ extension NativeProbeTests {
         XCTAssertFalse(audience.isSelected)
         XCTAssertFalse(sort.isSelected)
         capture("145-search-fresh-from-child")
+    }
+
+    private func revealFacet145(_ chip: XCUIElement, in strip: XCUIElement, towardEnd: Bool) {
+        for _ in 0..<14 {
+            let viewport = strip.frame
+            let target = chip.exists ? chip.frame : .zero
+            if !target.isEmpty && viewport.contains(CGPoint(x: target.midX, y: target.midY)) { return }
+            let forward = target.isEmpty ? towardEnd : target.midX > viewport.midX
+            let from = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.68 : 0.32, dy: 0.5))
+            let to = strip.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.33 : 0.67, dy: 0.5))
+            from.press(forDuration: 0.04, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.08)
+        }
+        XCTFail("Could not bring \(chip.identifier) into the visible filter strip")
     }
 
     func testSearch145SpacingDark() throws {
