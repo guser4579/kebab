@@ -3112,13 +3112,13 @@ final class NativeProbeTests: XCTestCase {
         let clear = app.buttons["clear-search-refinements"]
         XCTAssertTrue(clear.waitForExistence(timeout: 8))
         let chips = app.scrollViews["search-filter-chips"]
-        for _ in 0..<4 where !clear.isHittable { chips.swipeLeft() }
+        revealChip144(clear, in: chips, towardEnd: true)
         capture("141-applied-sort")
         tap(clear)
         XCTAssertTrue(clear.waitForNonExistence(timeout: 8))
 
         let clearScope = app.buttons["clear-search-scope"]
-        for _ in 0..<4 where !clearScope.isHittable { chips.swipeRight() }
+        revealChip144(clearScope, in: chips, towardEnd: false)
         tap(clearScope)
         XCTAssertTrue(scope.label.contains("All"))
         search141("Team Notes", field: field)
@@ -3380,8 +3380,7 @@ final class NativeProbeTests: XCTestCase {
         let chips = app.scrollViews["search-filter-chips"]
         XCTAssertTrue(chips.exists)
         let sort = app.buttons["search-filter-sort"]
-        for _ in 0..<4 where !sort.isHittable { chips.swipeLeft() }
-        XCTAssertTrue(sort.isHittable)
+        revealChip144(sort, in: chips, towardEnd: true)
         tap(sort)
         tap(app.buttons["Sort"].firstMatch)
         tap(app.buttons["Oldest"].firstMatch)
@@ -3483,6 +3482,18 @@ final class NativeProbeTests: XCTestCase {
     private func recent144(_ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "search-recent-entry")
             .matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
+    }
+
+    private func revealChip144(_ chip: XCUIElement, in scroll: XCUIElement, towardEnd: Bool) {
+        func visible() -> Bool {
+            guard chip.exists else { return false }
+            let frame = chip.frame
+            return !frame.isEmpty && scroll.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+        for _ in 0..<5 where !visible() {
+            if towardEnd { scroll.swipeLeft() } else { scroll.swipeRight() }
+        }
+        XCTAssertTrue(visible())
     }
 
     private func swipe144(from: CGFloat, to: CGFloat, at y: CGFloat) {
