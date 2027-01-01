@@ -759,7 +759,7 @@ struct MainAppView: View {
         return Group {
             if showsPill, let visibleEntry {
                 Button {
-                    withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceEditorMotion)) {
+                    withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceEditorMotion)) {
                         feedExpansions[scope]?.remove(visibleEntry)
                     }
                 } label: {

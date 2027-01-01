@@ -207,10 +207,14 @@ struct EntryDetailView: View {
                         // The reminder's own words, kept where they are
                         // useful: below the entry, above the conversation.
                         // Never a comment, never auto-dismissed.
-                        if let note = reminderStore.pendingNote(for: displayedRootEntry.id) {
-                            ReminderNoteBannerView(note: note) {
-                                withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceEditorMotion)) {
-                                    reminderStore.dismissNote(entryId: displayedRootEntry.id)
+                        if !displayedRootEntry.isContentHidden, !displayedRootEntry.isTombstone,
+                           let reminder = reminderStore.reminder(for: displayedRootEntry.id),
+                           !reminder.isActive(), let note = reminder.trimmedNote {
+                            VerticalReveal(isExpanded: reminder.noteDismissedAt == nil) {
+                                ReminderNoteBannerView(note: note) {
+                                    withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceEditorMotion)) {
+                                        reminderStore.dismissNote(entryId: displayedRootEntry.id)
+                                    }
                                 }
                             }
                         }

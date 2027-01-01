@@ -296,16 +296,15 @@ struct EntryRowView: View {
                 if markup.hasLists { listContent(blocks) }
                 else { styledText }
             }
+        } else if isCollapseCandidate {
+            VerticalReveal(isExpanded: isBodyExpanded, collapsedHeight: cappedBodyHeight) {
+                styledText.lineLimit(Self.collapseLineLimit)
+            } content: {
+                styledText.lineLimit(nil)
+            }
+            .background { bodyMeasurementTwins }
         } else {
-            styledText
-                .lineLimit(isCollapseCandidate && !isBodyExpanded ? Self.collapseLineLimit : nil)
-                .background {
-                    // Measurement only for bodies that could plausibly exceed
-                    // the cap — every other row pays nothing.
-                    if isCollapseCandidate {
-                        bodyMeasurementTwins
-                    }
-                }
+            styledText.lineLimit(nil)
         }
     }
 
@@ -363,23 +362,28 @@ struct EntryRowView: View {
     /// Animate the layout beneath this row while keeping the feed offset fixed.
     @ViewBuilder
     private var bodyToggle: some View {
-        if !isBodyExpanded && bodyOverflowsCollapse || isBodyExpanded && feedExpansion == nil {
-            Button {
-                withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceMotion)) {
-                    if let feedExpansion { feedExpansion.expand() }
-                    else { locallyExpanded.toggle() }
-                }
-            } label: {
-                Text(isBodyExpanded ? "Show less" : "Show more")
-                    .font(Style.Typography.meta())
-                    .foregroundColor(Style.Color.secondary)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+        if isCollapseCandidate {
+            VerticalReveal(isExpanded: !isBodyExpanded && bodyOverflowsCollapse || isBodyExpanded && feedExpansion == nil) {
+                expansionButton
             }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
-            .transition(.opacity)
         }
+    }
+
+    private var expansionButton: some View {
+        Button {
+            withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceMotion)) {
+                if let feedExpansion { feedExpansion.expand() }
+                else { locallyExpanded.toggle() }
+            }
+        } label: {
+            Text(isBodyExpanded ? "Show less" : "Show more")
+                .font(Style.Typography.meta())
+                .foregroundColor(Style.Color.secondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
     }
 
     // List bodies render directly in the feed, with checklist items tappable —

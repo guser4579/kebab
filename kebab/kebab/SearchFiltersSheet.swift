@@ -23,13 +23,12 @@ struct SearchFiltersSheet: View {
     var body: some View {
         EntryPartialSheet(title: facet.label, contentHandlesScrolling: true, onDismiss: onDismiss) {
             VStack(spacing: Style.Spacing.x2) {
-                IntrinsicSheetScroll {
+                IntrinsicSheetScroll(maximumHeight: 428) {
                     VStack(alignment: .leading, spacing: 0) { options }
                         .padding(.horizontal, Style.Layout.entryContentPadding)
                         .padding(.top, Style.Spacing.x2)
                         .accessibilityIdentifier("search-facet-\(facet.rawValue)")
                 }
-                .frame(maxHeight: 428)
 
                 EntryPartialSheetPrimary(title: "Apply filter", disabled: invalidDateRange) {
                     apply(filters)

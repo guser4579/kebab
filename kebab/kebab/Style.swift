@@ -351,12 +351,6 @@ enum Style {
             return transaction
         }
 
-        static func feedExpansion(reduceMotion: Bool) -> Transaction {
-            var transaction = Transaction(animation: reduceMotion ? nil : .easeInOut(duration: 0.2))
-            transaction.scrollContentOffsetAdjustmentBehavior = .disabled
-            return transaction
-        }
-
         static func fullScreen(reduceMotion: Bool) -> SwiftUI.Animation? {
             reduceMotion ? nil : .easeOut(duration: 0.25)
         }

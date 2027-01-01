@@ -67,3 +67,26 @@ component registry, decision ledger, verification runbook and AGENTS.md.
 Native QA compares rendered reference, before and after motion, exercises
 both known phone widths, modes and larger type, then gates the signed
 TestFlight release on the exact archive and both group statuses.
+
+
+## Findings from rendered verification
+
+Build 144’s reminder reference moved the replies heading through
+intermediate positions from about 389pt to 249pt. The Activity Center
+accordion moved a following row approximately 250pt in one rendered
+sample. The new disclosure clips to its animated height and unmounts
+concealed controls at zero, after native accessibility exposed hidden
+buttons in the first candidate.
+
+The existing feed anchor stayed fixed on the long-entry replay. The
+crossfade between capped and full text briefly painted full text over the
+next row. Use the same height clip with the measured collapsed preview
+as its minimum while retaining the feed’s offset policy and floating
+controls. The delivered reminder uses the same clip to keep outgoing
+text from overlapping the replies it makes room for.
+
+Compact native verification found an unintended tall facet panel in an
+early candidate. A flexible frame outside the measured scroll viewport
+offered the full cap even when only three options were present, reducing
+the tappable area above the sheet. Apply the cap to the measured viewport
+itself so the shared presenter receives the correct resting height.

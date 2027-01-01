@@ -269,39 +269,54 @@ struct PostedRichBody<Content: View>: View {
 
     var body: some View {
         let previewBlocks = preview
-        let overflows = previewBlocks != document.blocks || fullHeight > previewHeight + 1
+        let overflows = previewHeight > 0 &&
+            (previewBlocks != document.blocks || shouldMeasure && fullHeight > previewHeight + 1)
         VStack(alignment: .leading, spacing: 0) {
-            render(expanded ? document.blocks : previewBlocks)
-                .lineLimit(expanded || !shouldMeasure ? nil : blockLineLimit)
+            if alwaysExpanded {
+                render(document.blocks).lineLimit(nil)
+            } else {
+                VerticalReveal(isExpanded: expanded, collapsedHeight: previewHeight) {
+                    previewBody(previewBlocks)
+                } content: {
+                    render(document.blocks).lineLimit(nil)
+                }
                 .background {
-                    if !alwaysExpanded, shouldMeasure, previewBlocks == document.blocks {
+                    if shouldMeasure || previewBlocks != document.blocks {
                         ZStack(alignment: .topLeading) {
-                            render(previewBlocks)
-                                .lineLimit(nil)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-                            render(previewBlocks)
-                                .lineLimit(blockLineLimit)
+                            previewBody(previewBlocks)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { previewHeight = $0 }
+                            if previewBlocks == document.blocks {
+                                render(previewBlocks)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                            }
                         }
                         .hidden()
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     }
                 }
-            if !alwaysExpanded && ((!expanded && overflows) || (expanded && feedExpansion == nil)) {
-                Button(expanded ? "Show less" : "Show more") {
-                    withTransaction(Style.Animation.feedExpansion(reduceMotion: reduceMotion)) {
-                        if let feedExpansion { feedExpansion.expand() }
-                        else { locallyExpanded.toggle() }
+
+                VerticalReveal(isExpanded: !expanded && overflows || expanded && feedExpansion == nil) {
+                    Button(expanded ? "Show less" : "Show more") {
+                        withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceMotion)) {
+                            if let feedExpansion { feedExpansion.expand() }
+                            else { locallyExpanded.toggle() }
+                        }
                     }
-                }
                     .font(Style.Typography.meta())
-                    .foregroundStyle(Style.Color.secondary)
+                    .foregroundColor(Style.Color.secondary)
                     .buttonStyle(.plain)
                     .frame(minHeight: 44, alignment: .leading)
+                }
             }
         }
     }
+
+    private func previewBody(_ blocks: [Markup.Block]) -> some View {
+        render(blocks).lineLimit(shouldMeasure ? blockLineLimit : nil)
+    }
+
 }

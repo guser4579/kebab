@@ -270,6 +270,7 @@ private struct SheetIntrinsicContentReady: PreferenceKey {
 /// Its first proposal is compact while the scroll content lays out, and its
 /// readiness prevents that provisional size becoming an entrance frame.
 struct IntrinsicSheetScroll<Content: View>: View {
+    var maximumHeight: CGFloat = .infinity
     @ViewBuilder let content: () -> Content
     @State private var contentHeight: CGFloat?
 
@@ -283,7 +284,7 @@ struct IntrinsicSheetScroll<Content: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
-        .frame(maxHeight: max(1, contentHeight ?? 1))
+        .frame(maxHeight: max(1, min(contentHeight ?? 1, maximumHeight)))
         .preference(key: SheetIntrinsicContentReady.self, value: contentHeight != nil)
     }
 }

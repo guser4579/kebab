@@ -37,8 +37,10 @@ state change immediately with no height animation or added fade.
   their existing owners. Removed or unauthorized content disappears with
   the authoritative state change, independent of any motion completion.
 - Preserve specialized owners when the interaction needs them. The feed
-  keeps its anchored Show More/Show Less transaction and floating
-  controls. Native navigation, contextual sheet slides, keyboard response,
+  keeps its anchored Show More/Show Less state and floating controls.
+  For measured text previews, the same layout clips the full content
+  between its collapsed line cap and natural height. Keep the rendered
+  truncated preview in the settled collapsed state. Native navigation, contextual sheet slides, keyboard response,
   media, and system transitions retain their own roles. Record the
   reference comparison when changing any specialized vertical reveal.
 - Scope the transaction to the user’s change. Hydration, empty/error
