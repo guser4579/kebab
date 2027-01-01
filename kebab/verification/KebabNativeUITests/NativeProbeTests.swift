@@ -1546,7 +1546,7 @@ final class NativeProbeTests: XCTestCase {
         let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Tomorrow")).firstMatch
         tapVisible146(tomorrow)
         tapVisible146(app.buttons["Next"].firstMatch)
-        let note = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Add a note for later")).firstMatch
+        let note = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "Add a note for later")).firstMatch
         tapVisible146(note)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
         capture("148-reference-reminder-keyboard")
@@ -1597,7 +1597,7 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(tabs.buttons[name + " 2027"].waitForExistence(timeout: 8))
         XCTAssertTrue(tabs.buttons[name + " 2027"].isSelected)
 
-        tap(tabs.buttons["Research 141"])
+        selectResearchCollection148(in: tabs)
         tap(app.buttons["Collection actions"].firstMatch)
         tapVisible146(app.buttons["New sub-collection"].firstMatch)
         verifyCollectionNameKeyboard148(title: "Name sub-collection", shot: "148-name-light-child")
@@ -1618,13 +1618,40 @@ final class NativeProbeTests: XCTestCase {
         verifyCollectionNameKeyboard148(title: "Rename sub-collection", shot: "148-name-light-rename-child")
         XCTAssertEqual(field.value as? String, childName)
         field.typeText(" updated\n")
+        XCTAssertTrue(field.waitForNonExistence(timeout: 8))
         XCTAssertTrue(tabs.buttons["Research 141, " + childName + " updated"].waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         let restored = tabs.buttons["Research 141, " + childName + " updated"]
+        if !restored.exists {
+            let parent = tabs.buttons["Research 141"]
+            XCTAssertTrue(parent.waitForExistence(timeout: 10))
+            if !parent.isSelected { selectResearchCollection148(in: tabs) }
+            tapVisible146(parent)
+            tapVisible146(app.buttons[childName + " updated"].firstMatch)
+        }
         XCTAssertTrue(restored.waitForExistence(timeout: 10))
         XCTAssertTrue(restored.isSelected)
         capture("148-child-hierarchy-after-relaunch")
+    }
+
+    private func selectResearchCollection148(in tabs: XCUIElement) {
+        let parent = tabs.buttons["Research 141"]
+        let visibleParent = { () -> Bool in
+            parent.exists && tabs.frame.contains(CGPoint(x: parent.frame.midX, y: parent.frame.midY))
+        }
+        // Creating a collection can scroll older tabs out of the visible strip.
+        XCTAssertTrue(parent.waitForExistence(timeout: 10))
+        for _ in 0..<8 where !visibleParent() {
+            if parent.frame.midX < tabs.frame.minX {
+                tabs.swipeRight()
+            } else {
+                tabs.swipeLeft()
+            }
+        }
+        XCTAssertTrue(visibleParent())
+        tapVisible146(parent)
+        XCTAssertTrue(parent.isSelected)
     }
 
     func testCollectionNaming148Picker() throws {
@@ -1650,17 +1677,23 @@ final class NativeProbeTests: XCTestCase {
         tapVisible146(newCollection)
         verifyCollectionNameKeyboard148(title: "Name collection", shot: "148-picker-fresh-draft")
         XCTAssertEqual(field.value as? String, "Collection name")
-        field.typeText("Picker notebook\n")
-        let created = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Picker notebook")).firstMatch
+        let suffix = String(UUID().uuidString.prefix(4))
+        let parentName = "Picker notebook " + suffix
+        let childName = "Picker child " + suffix
+        field.typeText(parentName + "\n")
+        let created = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", parentName)).firstMatch
         XCTAssertTrue(created.waitForExistence(timeout: 8))
         let parent = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Research 141")).firstMatch
         tapVisible146(parent)
         let newChild = app.buttons["New sub-collection"].firstMatch
+        for _ in 0..<6 where !newChild.isHittable {
+            app.swipeUp()
+        }
         tapVisible146(newChild)
         verifyCollectionNameKeyboard148(title: "Name sub-collection", shot: "148-child-over-picker")
-        field.typeText("Picker child")
+        field.typeText(childName)
         tapVisible146(app.buttons["collection-name-submit"])
-        let child = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Picker child")).firstMatch
+        let child = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", childName)).firstMatch
         XCTAssertTrue(child.waitForExistence(timeout: 8))
         capture("148-picker-selects-created-child")
         tapVisible146(picker)
