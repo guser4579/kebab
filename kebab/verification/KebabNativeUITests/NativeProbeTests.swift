@@ -6956,7 +6956,7 @@ extension NativeProbeTests {
         try setVisual103("reminder/rearm", port: 55593)
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
         let entry = app.staticTexts["145 Motion reference entry"]
-        scrollToBody(entry)
+        scrollToBody(entry, scrollWhileOffscreen: true)
         tap(entry)
         let dismiss = app.buttons["Dismiss reminder note"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 12))
