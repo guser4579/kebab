@@ -6936,8 +6936,7 @@ extension NativeProbeTests {
         tap(app.buttons["notifications-bell"])
         let group = app.buttons.matching(identifier: "multiplayer-activity-row")
             .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "replies", "141 Harbor planning")).firstMatch
-        XCTAssertTrue(group.waitForExistence(timeout: 12))
-        scrollToBody(group)
+        scrollToBody(group, scrollWhileOffscreen: true)
         let anchor = group.frame.minY
         let member = app.buttons.matching(identifier: "activity-group-item").firstMatch
         XCTAssertFalse(member.exists)
