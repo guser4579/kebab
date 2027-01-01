@@ -288,7 +288,7 @@ private struct SearchContentView: View {
         case .results: filters.object == .all ? nil : filters.object.rawValue
         case .access: filters.audience == .all ? nil : filters.audience.rawValue
         case .person:
-            filters.personID.flatMap { id in corpus.searchablePeople.first { $0.id == id }?.name }
+            filters.personID.map { id in corpus.searchablePeople.first { $0.id == id }?.name ?? "Selected person" }
         case .date: dateChipTitle(filters)
         case .sort: filters.sort == .match ? nil : filters.sort.rawValue
         }

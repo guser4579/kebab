@@ -19,6 +19,38 @@ struct RetrievalSearchTests {
         #expect(SearchGeometry.shortcutGap == 16)
     }
 
+    @Test @MainActor func freshSearchResultsStartAtArchiveDefaults() {
+        let results = SearchResultsModel()
+        #expect(results.filters == SearchFilters())
+        #expect(results.anchor == nil)
+        #expect(results.expanded.isEmpty)
+    }
+
+    @Test(arguments: SearchFilterFacet.allCases)
+    func applyingAndClearingOnlyChangesThatFacet(_ facet: SearchFilterFacet) {
+        let all = SearchFilters(collectionID: UUID(), object: .comments, audience: .shared,
+                                personID: UUID(), personRole: .participant, content: .checklist,
+                                dateField: .activity, from: Date(timeIntervalSince1970: 1),
+                                until: Date(timeIntervalSince1970: 90), sort: .active)
+        var cleared = all
+        switch facet {
+        case .collection: cleared.collectionID = nil
+        case .content: cleared.content = .any
+        case .results: cleared.object = .all
+        case .access: cleared.audience = .all
+        case .person:
+            cleared.personID = nil
+            cleared.personRole = .author
+        case .date:
+            cleared.dateField = .created
+            cleared.from = nil
+            cleared.until = nil
+        case .sort: cleared.sort = .match
+        }
+        #expect(all.applying(facet, from: .init()) == cleared)
+        #expect(cleared.applying(facet, from: all) == all)
+    }
+
     @Test func recentAttachmentOrderPreservesCanonicalNeighbors() {
         let image = EntryAttachment(type: "image", url: "editor:a/photo.jpg", title: nil, favicon_url: nil, image_url: nil)
         let link = EntryAttachment(type: "link", url: "https://example.com", title: "Article", favicon_url: nil, image_url: nil)

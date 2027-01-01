@@ -7,9 +7,10 @@ process.env.KEBAB_LOCAL_GATEWAY_PORT ??= "55540";
 const { call, createEntry, login } = await import("./multiplayer_live_test.mjs");
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT);
 const origin = "http://127.0.0.1:" + gateway;
+const searchMotion = process.argv.includes("--search-motion");
 const tag = randomUUID().slice(0, 8);
 const [avery, blake, casey] = await Promise.all(["avery", "blake", "casey"].map(
-  name => login(name + "-" + (process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
+  name => login(name + "-" + (searchMotion ? "motion-145" : process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
 ));
 for (const [person, name] of [[avery, "Avery Fixture"], [blake, "Blake Fixture"], [casey, "Casey Fixture"]]) {
   await call("/rest/v1/profiles", {
@@ -87,6 +88,25 @@ execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p",
   stdio: ["pipe", "ignore", "pipe"]
 });
 
+let reference;
+async function prepareReminderNote() {
+  await call("/rest/v1/rpc/write_entry_reminder_127", {
+    method: "POST", jwt: avery.jwt, body: {
+      p_entry_id: reference, p_changed_at: new Date().toISOString(), p_reminder: {
+        fire_at: new Date(Date.now() - 60_000).toISOString(), mode: "scheduled",
+        created_at: new Date(Date.now() - 600_000).toISOString(),
+        note: "Read the introduction again and compare the winding path with the original plan."
+      }
+    }
+  });
+}
+if (searchMotion) {
+  reference = await add(avery, "145 Motion reference entry");
+  await prepareReminderNote();
+  await append(blake, root, "The first update follows the northern path and the long stretch along the promenade.");
+  await append(casey, root, "The second update makes sure every line stays readable as the child rows appear.");
+}
+
 let offline = false;
 let delay = 0;
 const server = createServer(async (req, res) => {
@@ -94,6 +114,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin);
     if (url.pathname === "/__test/network/down" || url.pathname === "/__test/network/up") {
       offline = url.pathname.endsWith("/down");
+      return res.end("OK");
+    }
+    if (searchMotion && url.pathname === "/__test/reminder/rearm") {
+      await prepareReminderNote();
       return res.end("OK");
     }
     if (url.pathname === "/__test/delay") {
@@ -146,4 +170,4 @@ const server = createServer(async (req, res) => {
     res.writeHead(503).end();
   }
 });
-server.listen(55592, "127.0.0.1", () => console.log("Retrieval 141 native fixture ready on loopback."));
+server.listen(searchMotion ? 55593 : 55592, "127.0.0.1", () => console.log("Retrieval native fixture ready on loopback."));

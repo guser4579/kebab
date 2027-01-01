@@ -3092,28 +3092,34 @@ final class NativeProbeTests: XCTestCase {
         tap(research)
         let field = openSearch141()
         let scope = app.buttons["search-scope"]
-        XCTAssertTrue(scope.label.contains("Research 141"))
         search141("Foxen procedure independent tasks", field: field)
         XCTAssertTrue(match141("Foxen workflow").waitForExistence(timeout: 10))
+        XCTAssertTrue(scope.label.contains("All"))
+        tap(scope)
+        let parentScope = app.buttons["Research 141"].firstMatch
+        XCTAssertTrue(parentScope.waitForExistence(timeout: 8))
+        tap(parentScope)
+        let apply = app.buttons["apply-search-filters"]
+        tap(apply)
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(scope.label.contains("Research 141"))
         capture("141-collection-scope-conceptual")
 
-        tap(app.buttons["search-filter-content"])
-        XCTAssertTrue(app.staticTexts["Search filters"].waitForExistence(timeout: 8))
-        let apply = app.buttons["apply-search-filters"]
+        let chips = app.scrollViews["search-filter-chips"]
+        let sort = app.buttons["search-filter-sort"]
+        revealChip144(sort, in: chips, towardEnd: true)
+        tap(sort)
+        XCTAssertTrue(app.staticTexts["Sort"].waitForExistence(timeout: 8))
         XCTAssertTrue(apply.waitForExistence(timeout: 8))
         XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
         XCTAssertLessThan(apply.frame.height, 140)
         capture("141-filter-sheet")
-        let sort = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Sort")).firstMatch
-        if sort.exists { tap(sort) }
-        else { tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Best match")).firstMatch) }
         let oldest = app.buttons["Oldest"].firstMatch
         XCTAssertTrue(oldest.waitForExistence(timeout: 8))
         tap(oldest)
         tap(apply)
         let clear = app.buttons["clear-search-refinements"]
         XCTAssertTrue(clear.waitForExistence(timeout: 8))
-        let chips = app.scrollViews["search-filter-chips"]
         revealChip144(clear, in: chips, towardEnd: true)
         capture("141-applied-sort")
         tap(clear)
@@ -3278,7 +3284,11 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSheets144CompactAndKeyboard() throws {
-        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "dark")
+        try verifyCompactShareAndKeyboard(gateway: 55592, fixture: "retrieval-144")
+    }
+
+    private func verifyCompactShareAndKeyboard(gateway: Int, fixture: String) throws {
+        try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: "dark")
         try repeatShare144(name: "compact")
         let share = app.buttons["Share entry"].firstMatch
         tap(share)
@@ -3395,9 +3405,6 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(apply.waitForExistence(timeout: 8))
         XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
         XCTAssertLessThan(apply.frame.height, 140)
-        let sheetSort = app.buttons["Sort"].firstMatch
-        XCTAssertTrue(sheetSort.waitForExistence(timeout: 8))
-        tap(sheetSort)
         let oldest = app.buttons["Oldest"].firstMatch
         XCTAssertTrue(oldest.waitForExistence(timeout: 8))
         tap(oldest)
@@ -3420,7 +3427,11 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSearch144RecentsAndPaging() throws {
-        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "dark")
+        try verifySearchRecentsAndPaging(gateway: 55592, fixture: "retrieval-144")
+    }
+
+    private func verifySearchRecentsAndPaging(gateway: Int, fixture: String) throws {
+        try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: "dark")
         _ = openSearch141()
         tap(app.buttons["search-recent-images"])
         let photos = app.buttons.matching(identifier: "search-recent-photo-preview")
@@ -3478,13 +3489,17 @@ final class NativeProbeTests: XCTestCase {
     }
 
     func testSearch144RecentsOfflineRelaunch() throws {
-        try launch(as: "avery", gateway: 55592, fixture: "retrieval-144", appearance: "light")
+        try verifySearchRecentsOfflineRelaunch(gateway: 55592, fixture: "retrieval-144")
+    }
+
+    private func verifySearchRecentsOfflineRelaunch(gateway: Int, fixture: String) throws {
+        try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: "light")
         _ = openSearch141()
         tap(app.buttons["search-recent-files"])
         let file = recent144("Trail field notes.pdf")
         XCTAssertTrue(file.waitForExistence(timeout: 12))
-        try setVisual103("network/down", port: 55592)
-        defer { try? setVisual103("network/up", port: 55592) }
+        try setVisual103("network/down", port: gateway)
+        defer { try? setVisual103("network/up", port: gateway) }
         app.terminate()
         app.launch()
         _ = openSearch141()
@@ -6895,4 +6910,213 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(optionsPanel.waitForNonExistence(timeout: 5))
     }
 
+}
+
+extension NativeProbeTests {
+    func testMotion145Activity() throws {
+        try verifyMotion145Activity(appearance: "light")
+    }
+
+    func testMotion145ActivityDarkLarge() throws {
+        try verifyMotion145Activity(appearance: "dark")
+    }
+
+    func testMotion145ActivityReduceMotion() throws {
+        try withReduceMotion { try verifyMotion145Activity(appearance: "dark") }
+    }
+
+    private func verifyMotion145Activity(appearance: String) throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: appearance)
+        tap(app.buttons["notifications-bell"])
+        let group = app.buttons.matching(identifier: "multiplayer-activity-row")
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "replies", "141 Harbor planning")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 12))
+        scrollToBody(group)
+        let anchor = group.frame.minY
+        let member = app.buttons.matching(identifier: "activity-group-item").firstMatch
+        XCTAssertFalse(member.exists)
+        capture("145-activity-collapsed")
+        tap(group)
+        XCTAssertTrue(member.waitForExistence(timeout: 6))
+        XCTAssertEqual(group.frame.minY, anchor, accuracy: 2)
+        capture("145-activity-expanded")
+        tap(group)
+        XCTAssertTrue(member.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(group.frame.minY, anchor, accuracy: 2)
+        capture("145-activity-recollapsed")
+    }
+
+    func testMotion145Reference() throws {
+        try setVisual103("reminder/rearm", port: 55593)
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let entry = app.staticTexts["145 Motion reference entry"]
+        scrollToBody(entry)
+        tap(entry)
+        let dismiss = app.buttons["Dismiss reminder note"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 12))
+        let replies = app.staticTexts["Replies"].firstMatch
+        XCTAssertTrue(replies.exists)
+        let before = replies.frame.minY
+        capture("145-reminder-before")
+        tap(dismiss)
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
+        XCTAssertLessThan(replies.frame.minY, before - 25)
+        capture("145-reminder-after")
+    }
+
+    func testSearch145FacetsAndSession() throws {
+        try verifySearch145FacetsAndSession(appearance: "light")
+    }
+
+    func testSearch145FacetsAndSessionDark() throws {
+        try verifySearch145FacetsAndSession(appearance: "dark")
+    }
+
+    private func verifySearch145FacetsAndSession(appearance: String) throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: appearance)
+        let tabs = app.scrollViews["collection-navigation"]
+        let parent = tabs.buttons["Research 141"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 8))
+        if !parent.isSelected { tap(parent) }
+
+        var field = openSearch141()
+        XCTAssertTrue(app.buttons["search-recent-images"].exists)
+        XCTAssertFalse(app.buttons["search-scope"].exists)
+        search141("snowy evening", field: field)
+        XCTAssertTrue(match141("first snowy evening").waitForExistence(timeout: 12))
+        let scope = app.buttons["search-scope"]
+        XCTAssertTrue(scope.label.contains("All"))
+        XCTAssertFalse(scope.isSelected)
+        let chips = app.scrollViews["search-filter-chips"]
+        let apply = app.buttons["apply-search-filters"]
+
+        let facets: [(key: String, title: String, defaultOption: String)] = [
+            ("collection", "Collection", "All collections"), ("content", "Content", "Any content"),
+            ("results", "Results", "Entries and comments"), ("access", "Access", "Personal and shared"),
+            ("person", "Person", "Anyone"), ("date", "Date", "Choose from date"),
+            ("sort", "Sort", "Best match")
+        ]
+        func openFacet(_ facet: (key: String, title: String, defaultOption: String),
+                       towardEnd: Bool = true, record: Bool = false) {
+            let chip = facet.key == "collection" ? scope : app.buttons["search-filter-" + facet.key]
+            revealChip144(chip, in: chips, towardEnd: towardEnd)
+            tap(chip)
+            XCTAssertTrue(apply.waitForExistence(timeout: 8))
+            XCTAssertGreaterThanOrEqual(apply.frame.height, 44)
+            XCTAssertLessThan(apply.frame.height, 140)
+            XCTAssertTrue(app.staticTexts[facet.title].exists)
+            XCTAssertTrue(app.buttons[facet.defaultOption].exists)
+            for other in facets where other.key != facet.key {
+                XCTAssertFalse(app.buttons[other.defaultOption].exists)
+            }
+            if record { capture("145-facet-" + facet.key) }
+        }
+        func applyFacet() {
+            tap(apply)
+            XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
+        }
+
+        for facet in facets {
+            openFacet(facet, record: true)
+            switch facet.key {
+            case "results": tap(app.buttons["Entries"])
+            case "access": tap(app.buttons["Personal"])
+            case "sort": tap(app.buttons["Oldest"])
+            default: break
+            }
+            applyFacet()
+        }
+        let sort = app.buttons["search-filter-sort"]
+        XCTAssertTrue(sort.isSelected)
+        XCTAssertEqual(sort.value as? String, "Oldest")
+        let resultType = app.buttons["search-filter-results"]
+        let audience = app.buttons["search-filter-access"]
+        XCTAssertTrue(resultType.isSelected)
+        XCTAssertEqual(resultType.value as? String, "Entries")
+        XCTAssertTrue(audience.isSelected)
+        XCTAssertEqual(audience.value as? String, "Personal")
+
+        openFacet(facets[0], towardEnd: false)
+        tap(app.buttons["Research 141 / Team Notes 141"])
+        applyFacet()
+        XCTAssertTrue(scope.isSelected)
+        XCTAssertTrue(scope.label.contains("Team Notes 141"))
+        search141("Foxen", field: field)
+        let result = match141("Foxen workflow")
+        XCTAssertTrue(result.waitForExistence(timeout: 12))
+        let anchor = result.frame.minY
+        tap(result)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertEqual(field.value as? String, "Foxen")
+        XCTAssertEqual(result.frame.minY, anchor, accuracy: 12)
+        XCTAssertTrue(scope.isSelected)
+        XCTAssertEqual(sort.value as? String, "Oldest")
+        capture("145-search-restored")
+
+        openFacet(facets[0], towardEnd: false)
+        tap(app.buttons["All collections"])
+        tap(app.buttons["sheet-grabber"])
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(scope.isSelected)
+        openFacet(facets[0], towardEnd: false)
+        tap(app.buttons["All collections"])
+        applyFacet()
+        XCTAssertFalse(scope.isSelected)
+        XCTAssertTrue(sort.isSelected)
+
+        tap(app.buttons["search-back"])
+        XCTAssertTrue(parent.waitForExistence(timeout: 8))
+        XCTAssertTrue(parent.isSelected)
+        tap(parent)
+        let child = app.buttons["Team Notes 141"].firstMatch
+        XCTAssertTrue(child.waitForExistence(timeout: 8))
+        tap(child)
+        field = openSearch141()
+        XCTAssertTrue(app.buttons["search-recent-files"].exists)
+        XCTAssertFalse(app.buttons["search-scope"].exists)
+        search141("snowy evening", field: field)
+        XCTAssertTrue(match141("first snowy evening").waitForExistence(timeout: 12))
+        XCTAssertTrue(scope.label.contains("All"))
+        XCTAssertFalse(resultType.isSelected)
+        XCTAssertFalse(audience.isSelected)
+        XCTAssertFalse(sort.isSelected)
+        capture("145-search-fresh-from-child")
+    }
+
+    func testSearch145RecentsAndPaging() throws {
+        try verifySearchRecentsAndPaging(gateway: 55593, fixture: "motion-145")
+    }
+
+    func testSearch145RecentsOfflineRelaunch() throws {
+        try verifySearchRecentsOfflineRelaunch(gateway: 55593, fixture: "motion-145")
+    }
+
+    func testMotion145ShareAndKeyboard() throws {
+        try verifyCompactShareAndKeyboard(gateway: 55593, fixture: "motion-145")
+    }
+
+    func testMotion145LongFeedAnchor() throws {
+        try verifyFeedViewport(appearance: "light", lineCount: 42, gateway: 55593, fixture: "motion-145")
+    }
+
+    func testSearch145GroupedMatches() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let field = openSearch141()
+        search141("Baltimore marina", field: field)
+        let group = app.buttons["search-group-matches"].firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 12))
+        let alternate = match141("tide chart")
+        let primary = match141("footbridge plan")
+        XCTAssertNotEqual(alternate.exists, primary.exists)
+        capture("145-match-group-collapsed")
+        tap(group)
+        XCTAssertTrue(alternate.waitForExistence(timeout: 8))
+        XCTAssertTrue(primary.exists)
+        capture("145-match-group-expanded")
+        tap(group)
+        XCTAssertNotEqual(alternate.exists, primary.exists)
+        capture("145-match-group-recollapsed")
+    }
 }

@@ -15,6 +15,7 @@ struct VerticalReveal<Content: View>: View {
         }
         .clipped()
         .allowsHitTesting(isExpanded)
+        .accessibilityElement(children: .contain)
         .accessibilityHidden(!isExpanded)
     }
 }
