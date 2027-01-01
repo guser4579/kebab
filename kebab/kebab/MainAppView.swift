@@ -1612,6 +1612,10 @@ struct MainAppView: View {
         }
         .environment(\.ownEntryProfile, profileStore.entryProfile)
         .environment(\.profileAvatars, avatarRegistry)
+        .task(id: scenePhase == .active ? reminderStore.nextFeedOccurrence : nil) {
+            guard scenePhase == .active, let occurrence = reminderStore.nextFeedOccurrence else { return }
+            await reminderStore.waitForFeedOccurrence(occurrence)
+        }
         .onChange(of: reminderStore.feedOccurrences, initial: true) { _, dates in
             let all = scopeCoordinator.store(for: .all)
             if all.applyReminderOccurrences(dates), scenePhase == .active {

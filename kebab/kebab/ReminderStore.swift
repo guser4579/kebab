@@ -227,6 +227,26 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         persist()
     }
 
+    /// Feed chronology is independent of whether iOS can show a reminder.
+    /// Only an unobserved occurrence can request a wake.
+    var nextFeedOccurrence: ReminderOccurrence? {
+        reminders.values.filter {
+            $0.userId == userId && $0.fireAt > (feedOccurrences[$0.entryId] ?? .distantPast)
+        }.min {
+            $0.fireAt == $1.fireAt ? $0.entryId.uuidString < $1.entryId.uuidString : $0.fireAt < $1.fireAt
+        }.map(ReminderOccurrence.init)
+    }
+
+    func waitForFeedOccurrence(_ occurrence: ReminderOccurrence) async {
+        while occurrence.fireAt > now() {
+            do { try await Task.sleep(for: .seconds(occurrence.fireAt.timeIntervalSince(now()))) }
+            catch { return }
+        }
+        guard !Task.isCancelled, userId == occurrence.userId,
+              let reminder = reminders[occurrence.entryId], ReminderOccurrence(reminder) == occurrence else { return }
+        recordDueFeedOccurrences()
+    }
+
     // MARK: - Reads
 
     func reminder(for entryId: UUID) -> EntryReminder? {

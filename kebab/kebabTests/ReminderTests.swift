@@ -219,6 +219,30 @@ struct ReminderTests {
         for _ in 0..<20 { await Task.yield() }
     }
 
+    @Test func observedFeedOccurrenceSurvivesOfflineWithoutNotificationPermission() async throws {
+        let date = Self.baseDate()
+        let scheduler = FakeReminderScheduler()
+        scheduler.status = .denied
+        let repository = FakeReminderRepository()
+        let id = UUID()
+        let reminder = EntryReminder(entryId: id, userId: Self.user, fireAt: date.addingTimeInterval(30),
+                                     mode: .scheduled, note: nil, createdAt: date)
+        repository.rows[id] = reminder
+        let harness = Self.makeHarness(now: date, repository: repository, scheduler: scheduler)
+        await harness.initialRefresh?.value
+        let occurrence = try #require(harness.store.nextFeedOccurrence)
+        #expect(harness.store.feedOccurrences.isEmpty)
+        harness.clock.now = reminder.fireAt
+        await harness.store.waitForFeedOccurrence(occurrence)
+        #expect(harness.store.feedOccurrences[id] == reminder.fireAt)
+        #expect(harness.store.nextFeedOccurrence == nil)
+        #expect(harness.store.foregroundDelivery == nil)
+        repository.isOffline = true
+        let reopened = Self.makeHarness(now: reminder.fireAt, persistence: harness.persistence, repository: repository)
+        await reopened.initialRefresh?.value
+        #expect(reopened.store.feedOccurrences[id] == reminder.fireAt)
+    }
+
     // MARK: - Presets
 
     @Test
