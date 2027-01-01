@@ -8,7 +8,8 @@ nonisolated enum LatencyDiagnostics {
         case launch, sceneInitialized, authReady, authOffline, cacheReadStarted, cacheReadFinished
         case cachedFeed, firstCachedFeed, firstAuthorizedFeed, firstFeedLayout, feedInputAccepted
         case feedHydrationStarted, feedResponse, feedReconciled, realtimeSubscribed, realtimeCommitted
-        case activityApplied, exactExposure, readCommitted, badgeReconciled, wakeReceived
+        case activityOpenRequested, activityFirstContent, activityApplied, activityPreviewsApplied
+        case exactExposure, readCommitted, badgeReconciled, wakeReceived
         case reminderForeground, notificationTap
         case threadColdStart, threadSnapshotShown, coherentThreadApplied, activitySnapshotShown
         case searchEvaluated, searchTargetPrepared, searchResultsVisible

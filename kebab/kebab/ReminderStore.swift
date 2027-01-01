@@ -45,6 +45,7 @@ nonisolated struct ReminderMirror: Codable, Equatable {
     var pendingScheduleIds: [UUID]?
     var personalEntryIds: [UUID]?
     var occurrences: [ReminderOccurrence]?
+    var feedOccurrences: [UUID: Date]?
 }
 
 final class LocalStoreReminderPersistence: ReminderPersisting {
@@ -109,6 +110,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// Bumped whenever a reminder crosses its fire time (or state is
     /// otherwise re-derived) so time-derived UI re-renders without polling.
     @Published private(set) var clockTick: Int = 0
+    @Published private(set) var feedOccurrences: [UUID: Date] = [:]
 
     /// The entry on screen right now. A reminder for it fires silently —
     /// the user is already where the reminder wanted to take them.
@@ -162,13 +164,20 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     func configure(userId: UUID) -> Task<Void, Never>? {
         guard self.userId != userId else { return nil }
         self.userId = userId
+        refreshSequence += 1
+        foregroundDelivery = nil
+        deepLinkEntryId = nil
+        deepLinkOccurrence = nil
+        currentlyViewedEntryId = nil
         hydrate()
+        recordDueFeedOccurrences()
         ReminderNotificationBridge.shared.attach(self)
         return Task { await refresh() }
     }
 
     private func hydrate() {
-        guard let mirror = persistence.load(key: storageKey) else { return }
+        let mirror = persistence.load(key: storageKey) ?? ReminderMirror()
+        feedOccurrences = mirror.feedOccurrences ?? [:]
         reminders = Dictionary(
             mirror.reminders.map { ($0.entryId, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -198,9 +207,24 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             ),
             pendingDates: pendingDates,
             pendingScheduleIds: Array(pendingScheduleIds),
-            personalEntryIds: Array(personalEntries)
+            personalEntryIds: Array(personalEntries),
+            feedOccurrences: feedOccurrences
         )
         persistence.save(mirror, key: storageKey)
+    }
+
+    /// The occurrence instant drives ordering even after acknowledgement or
+    /// replacement. This is the account's offline mirror, never a resurface write.
+    private func recordDueFeedOccurrences() {
+        guard let userId else { return }
+        let instant = now()
+        var next = feedOccurrences
+        for reminder in reminders.values where reminder.userId == userId && reminder.fireAt <= instant {
+            next[reminder.entryId] = max(next[reminder.entryId] ?? .distantPast, reminder.fireAt)
+        }
+        guard next != feedOccurrences else { return }
+        feedOccurrences = next
+        persist()
     }
 
     // MARK: - Reads
@@ -279,6 +303,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             noteDismissedAt: nil
         )
 
+        recordDueFeedOccurrences()
         reminders[entry.id] = reminder
         personalEntries.remove(entry.id)
         if isPersonalReminderEntry(entry) { personalEntries.insert(entry.id) }
@@ -298,6 +323,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// every affordance gone. The entry itself is untouched.
     func removeReminder(entryId: UUID) async {
         guard reminders[entryId] != nil else { return }
+        recordDueFeedOccurrences()
         reminders[entryId] = nil
         bodies[entryId] = nil
         personalEntries.remove(entryId)
@@ -345,6 +371,8 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// the row and reschedule a delivery for an entry that no longer
     /// exists. Called only after a delete the server confirmed.
     func handleEntryDeleted(id: UUID) {
+        let removedFeedOccurrence = feedOccurrences.removeValue(forKey: id) != nil
+        if removedFeedOccurrence { persist() }
         guard reminders[id] != nil else { return }
         reminders[id] = nil
         bodies[id] = nil
@@ -394,6 +422,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             // reconciled below from whatever we hold.
         }
 
+        recordDueFeedOccurrences()
         clockTick += 1
         await reconcileScheduling()
     }
@@ -403,6 +432,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     }
 
     func handleAccessLoss(entryId: UUID) {
+        feedOccurrences[entryId] = nil
         refreshSequence += 1
         reminders[entryId] = nil
         bodies[entryId] = nil
@@ -567,6 +597,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             guard let reminder = reminders[entryId], ReminderOccurrence(reminder) == occurrence else { return true }
         }
         // Time-derived state just changed for this entry.
+        recordDueFeedOccurrences()
         clockTick += 1
         guard let reminder = reminders[entryId] else {
             // Delivery for something we no longer track (removed elsewhere,

@@ -187,7 +187,8 @@ struct ScopeFeedView: View {
                         onCollectionTapped: store.scope == .all
                             ? entry.collection_id.flatMap(collectionDestination) : nil,
                         unreadMeaningfulActivity: unreadCounts[entry.id] ?? 0,
-                        lastMeaningfulActivity: entry.share_context_id == nil ? nil : store.lastMeaningfulActivity(for: entry.id)
+                        lastMeaningfulActivity: entry.share_context_id == nil ? nil : store.lastMeaningfulActivity(for: entry.id),
+                        reminderResurfacedAt: store.scope == .all ? store.reminderResurfacedAt(for: entry.id) : nil
                     )
                     .overlay {
                         if isExpanded && tracksExpandedVisibility {

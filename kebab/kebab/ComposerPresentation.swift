@@ -1,6 +1,10 @@
 import SwiftUI
 
 enum FullScreenPresentation {
+    static func transition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .identity : .move(edge: .bottom)
+    }
+
     @MainActor
     static func dismiss<Item: Identifiable>(
         id: Item.ID,
@@ -21,6 +25,12 @@ enum FullScreenPresentation {
 }
 
 extension View {
+    func kebabFullScreenSurface() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Style.Color.background)
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
+    }
+
     /// Out of sight and out of reach behind a full-screen editor. It vanishes on
     /// the tap, inside that tap's slide animation, and only the return fades.
     func hiddenBehindFullScreen(_ hidden: Bool, accessibilityCovered: Bool = false) -> some View {

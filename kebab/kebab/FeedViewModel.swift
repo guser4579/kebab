@@ -1255,6 +1255,49 @@ final class FeedViewModel: ObservableObject {
         sharedEntryChanged.send(row)
     }
 
+    func deleteRoot(_ entry: Entry) async -> RootDeletionDisposition? {
+        guard entry.parent_id == nil, let owner = currentUserId, owner == entry.user_id,
+              !entry.isTombstone else { return nil }
+        if entry.share_context_id != nil {
+            return await deleteSharedEntry(entry) ? .tombstone : nil
+        }
+
+        let mutationID = UUID()
+        let current = (try? await repository.fetchEntry(id: entry.id)) ?? entry
+        guard currentUserId == owner else { return nil }
+        do {
+            let disposition = try await retrySharedMutation {
+                try await repository.deletePrivateRoot(id: entry.id, mutationID: mutationID)
+            }
+            guard currentUserId == owner else { return nil }
+            switch disposition {
+            case .removed:
+                noteEntriesDeleted([entry.id])
+                onEntryDeleteRequested?(entry.id)
+                onEntryDeleted?(entry.id)
+            case .tombstone:
+                if let row = try? await repository.fetchEntry(id: entry.id), row.isTombstone,
+                   currentUserId == owner {
+                    let tombstone = row.withCollection(id: entry.collection_id, name: entry.collection_name,
+                                                       parentId: entry.collection_parent_id,
+                                                       parentName: entry.collection_parent_name)
+                    publishSharedEntry(tombstone)
+                } else {
+                    let tombstone = current.privateRootTombstone().withCollection(
+                        id: entry.collection_id, name: entry.collection_name,
+                        parentId: entry.collection_parent_id, parentName: entry.collection_parent_name
+                    )
+                    if currentUserId == owner { publishSharedEntry(tombstone) }
+                }
+            }
+            let media = (current.attachments ?? []).filter { [.image, .file].contains($0.attachmentType) }
+            if !media.isEmpty { Task { await self.attachmentStorage.removeObjects(for: media) } }
+            return disposition
+        } catch {
+            return nil
+        }
+    }
+
     func deleteSharedEntry(_ entry: Entry) async -> Bool {
         guard let multiplayer, entry.user_id == currentUserId, entry.share_context_id != nil else { return false }
         let mutationID = UUID()

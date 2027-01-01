@@ -112,24 +112,9 @@ struct EntryActionSheetView: View {
         iconName: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: { action() }) {
-            HStack(spacing: Style.Spacing.x3) {
-                Icon(iconName)
-                    .foregroundColor(Style.Color.primaryText)
-
-                Text(title)
-                    .font(Style.Typography.body())
-                    .foregroundColor(Style.Color.primaryText)
-                    .lineLimit(1)
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Style.Layout.entryContentPadding)
-            .padding(.vertical, Style.Spacing.x4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        EntryPartialSheetRow(title: title, action: action) {
+            Icon(iconName)
+        } trailing: { EmptyView() }
     }
 
     // MARK: - Destructive section

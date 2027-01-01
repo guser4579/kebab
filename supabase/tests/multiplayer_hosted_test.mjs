@@ -23,6 +23,7 @@ import { runSharedFeedActivity130 } from "./shared_feed_activity_130_test.mjs";
 import { runShareLinkActivity136 } from "./share_link_activity_136_test.mjs";
 import { runAppIconBadge137 } from "./app_icon_badge_137_test.mjs";
 import { runReminderActivity128 } from "./reminder_activity_128_test.mjs";
+import { runReliability146 } from "./reminder_feed_and_private_root_146.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -866,6 +867,8 @@ try {
   } else if (process.argv.includes("--reactions-127-native")) {
     stage = "native live reaction delivery";
     await runReactionsNative127({ request, signIn, observeShare, origin, publishable: keys.publishable });
+  } else if (process.argv.includes("--reliability-146")) {
+    await runReliability146({ request, signIn, onStage: value => { stage = value; console.log(value); } });
   } else if (process.argv.includes("--activity-polish-128")) {
     await runReminderActivity128({ request, signIn, onStage: value => { stage = value; } });
   } else if (process.argv.includes("--reactions-127")) {

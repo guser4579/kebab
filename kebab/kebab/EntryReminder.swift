@@ -113,6 +113,14 @@ extension EntryReminder {
     }
 }
 
+nonisolated enum ReminderFeedCue {
+    static let duration: TimeInterval = 7 * 24 * 60 * 60
+
+    static func isVisible(dueAt: Date, now: Date) -> Bool {
+        now >= dueAt && now < dueAt.addingTimeInterval(duration)
+    }
+}
+
 // MARK: - Presets
 
 /// The five shortcuts on the reminder sheet. The first four only pre-fill

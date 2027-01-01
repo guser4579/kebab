@@ -91,6 +91,10 @@ final class RecentActivityStore: ObservableObject {
     }
 
     /// Drops items whose root no longer exists (deleted thoughts).
+    func remove(rootID: UUID) {
+        prune { $0 != rootID }
+    }
+
     func prune(existingRoot: (UUID) -> Bool) {
         let pruned = items.filter { existingRoot($0.rootId) }
         guard pruned.count != items.count else { return }

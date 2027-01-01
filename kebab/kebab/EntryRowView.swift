@@ -50,6 +50,7 @@ struct EntryRowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var unreadMeaningfulActivity = 0
     var lastMeaningfulActivity: Date?
+    var reminderResurfacedAt: Date?
 
     private var isBodyExpanded: Bool { feedExpansion?.isExpanded ?? locallyExpanded }
 
@@ -128,18 +129,21 @@ struct EntryRowView: View {
             }
 
             EntryProfileRail(entry: entry) { insets in
-                if entry.share_context_id != nil, !entry.isTombstone {
-                    if let lastMeaningfulActivity {
-                        TimelineView(.periodic(from: lastMeaningfulActivity, by: 60)) { timeline in
-                            let state = SharedActivityOverline.state(
-                                unread: unreadMeaningfulActivity, latest: lastMeaningfulActivity, now: timeline.date
-                            )
-                            if let state {
-                                SharedActivityOverlineView(state: state, now: timeline.date)
+                if !entry.isTombstone, !entry.isContentHidden {
+                    if let reminderResurfacedAt {
+                        TimelineView(.periodic(from: reminderResurfacedAt, by: 60)) { timeline in
+                            if ReminderFeedCue.isVisible(dueAt: reminderResurfacedAt, now: timeline.date) {
+                                SharedActivityOverlineView(state: .reminder, now: timeline.date)
+                            } else {
+                                sharedActivityOverline(now: timeline.date)
                             }
                         }
-                    } else if unreadMeaningfulActivity > 0 {
-                        SharedActivityOverlineView(state: .unread(unreadMeaningfulActivity))
+                    } else if let lastMeaningfulActivity {
+                        TimelineView(.periodic(from: lastMeaningfulActivity, by: 60)) { timeline in
+                            sharedActivityOverline(now: timeline.date)
+                        }
+                    } else {
+                        sharedActivityOverline(now: .now)
                     }
                 }
                 headerRow
@@ -216,6 +220,15 @@ struct EntryRowView: View {
             .fill(Style.Color.separator)
             .frame(height: 1)
             .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func sharedActivityOverline(now: Date) -> some View {
+        if entry.share_context_id != nil, let state = SharedActivityOverline.state(
+            unread: unreadMeaningfulActivity, latest: lastMeaningfulActivity, now: now
+        ) {
+            SharedActivityOverlineView(state: state, now: now)
+        }
     }
 
     private var headerRow: some View {
@@ -421,6 +434,7 @@ nonisolated enum SharedActivityOverline: Equatable {
     case unread(Int)
     case active(Date)
     case lastActive(Date)
+    case reminder
 
     static func state(unread: Int, latest: Date?, now: Date) -> Self? {
         if let latest {
@@ -439,6 +453,7 @@ private struct SharedActivityOverlineView: View {
 
     private var title: String {
         switch state {
+        case .reminder: "Reminder due"
         case .unread(let count): "New activity · \(count)"
         case .active(let date): "Active · \(Style.Timestamp.relative(for: date, relativeTo: now))"
         case .lastActive(let date): "Last active · \(Style.Timestamp.relative(for: date, relativeTo: now))"
@@ -447,13 +462,13 @@ private struct SharedActivityOverlineView: View {
 
     var body: some View {
         HStack(spacing: Style.Spacing.base) {
-            Icon("trending-up", glyphSize: 14, gridSize: 14)
+            Icon(state == .reminder ? "clock-01" : "trending-up", glyphSize: 14, gridSize: 14)
                 .accessibilityHidden(true)
             Text(title)
                 .font(Style.Typography.meta().weight(.medium))
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("shared-entry-activity-overline")
+        .accessibilityIdentifier(state == .reminder ? "reminder-feed-overline" : "shared-entry-activity-overline")
         .foregroundStyle(Style.Color.activityAccent)
         .padding(.bottom, 2)
     }

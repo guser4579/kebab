@@ -271,7 +271,7 @@ struct EntryDetailView: View {
                         retained: .constant([]), stagedLink: $replyEditor.link, selection: replyEditor.selection,
                         title: "New comment", actionLabel: "Send comment",
                         onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .overlay {
@@ -285,7 +285,7 @@ struct EntryDetailView: View {
                                                            item: $fullScreenEditEntry, reduceMotion: reduceEditorMotion)
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .overlay {
@@ -315,7 +315,7 @@ struct EntryDetailView: View {
                             }
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .background(Style.Color.background)
@@ -454,31 +454,12 @@ struct EntryDetailView: View {
         threadData = ThreadData(entries: entries)
     }
 
-    /// Optimistic root deletion, matching the feed's behavior: the entry
-    /// leaves every warm scope and this screen dismisses in the same beat;
-    /// the backend delete (with its own transport retries) runs invisibly.
-    /// A genuine failure restores the entry everywhere and surfaces a
-    /// transient notice from the feed, which is what's on screen by then.
     private func performRootDelete(_ entry: Entry) {
-        if entry.share_context_id != nil {
-            Task {
-                if await !feedViewModel.deleteSharedEntry(entry) { noticeCenter.show("Couldn’t delete shared entry") }
-            }
-            return
-        }
-        let removals = scopeCoordinator.removeForDelete(id: entry.id)
-        // The entry's whole thread dies with it (parent_id cascade). Tombstone
-        // it in the same beat so a Recent Activity item pointing into this
-        // thread can't push a comment screen onto a deleted object.
-        let doomed = Set([entry.id] + threadEntries.map(\.id))
-        feedViewModel.noteEntriesDeleted(doomed)
-        dismiss()
         Task {
-            let deleted = await feedViewModel.deleteEntry(id: entry.id)
-            if !deleted {
-                feedViewModel.retractEntriesDeleted(doomed)
-                scopeCoordinator.restoreAfterFailedDelete(removals)
-                noticeCenter.show("Failed to delete")
+            switch await feedViewModel.deleteRoot(entry) {
+            case .removed: dismiss()
+            case .tombstone: break
+            case nil: noticeCenter.show("Couldn’t delete entry")
             }
         }
     }

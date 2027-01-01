@@ -261,7 +261,7 @@ struct CommentDetailView: View {
                         retained: .constant([]), stagedLink: $replyEditor.link, selection: replyEditor.selection,
                         title: "Reply", actionLabel: "Send comment",
                         onClose: closeReplyEditor, onSubmit: { sendReply($0) }) { EmptyView() }
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .overlay {
@@ -275,7 +275,7 @@ struct CommentDetailView: View {
                                                            item: $fullScreenEditEntry, reduceMotion: reduceEditorMotion)
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .background(Style.Color.background)

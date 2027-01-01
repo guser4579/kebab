@@ -177,6 +177,17 @@ nonisolated struct Entry: Identifiable, Sendable, Equatable {
 
     var isTombstone: Bool { deleted_at != nil }
 
+    /// Use only after the root-deletion RPC confirms redaction, if the
+    /// response for the immediate readback was interrupted.
+    func privateRootTombstone() -> Entry {
+        Entry(id: id, user_id: user_id, parent_id: nil, root_id: root_id, depth: depth,
+              content: "", created_at: created_at, pinned_at: nil, isContentHidden: false,
+              comment_count: comment_count, resurface_count: resurface_count, fire_count: fire_count,
+              attachments: nil, collection_id: collection_id, collection_name: collection_name,
+              collection_parent_id: collection_parent_id, collection_parent_name: collection_parent_name,
+              revision: revision + 1, updated_at: .now, deleted_at: .now, deleted_by: user_id, identity: identity)
+    }
+
     var linkAttachment: EntryAttachment? {
         attachments?.first { $0.attachmentType == .link }
     }

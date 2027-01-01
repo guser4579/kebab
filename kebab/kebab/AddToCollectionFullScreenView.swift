@@ -14,9 +14,10 @@ struct AddToCollectionFullScreenView: View {
     /// Shared, already-loaded collections model (injected via environment) —
     /// the picker renders instantly instead of refetching on every open.
     @EnvironmentObject private var collectionsVM: CollectionsViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var selectedCollectionId: UUID?
-    @State private var initialCollectionId: UUID?
+    private let initialCollectionId: UUID?
     /// The parent collection currently expanded in the picker; nil = all collapsed.
     @State private var expandedCollectionId: UUID?
     @State private var isNewCollectionVisible = false
@@ -29,6 +30,9 @@ struct AddToCollectionFullScreenView: View {
         onConfirm: @escaping (UUID?, UUID?) -> Void
     ) {
         self.entry = entry
+        initialCollectionId = entry.collection_id
+        _selectedCollectionId = State(initialValue: entry.collection_id)
+        _expandedCollectionId = State(initialValue: entry.collection_parent_id ?? entry.collection_id)
         self.title = title
         self.onDismiss = onDismiss
         self.onConfirm = onConfirm
@@ -63,65 +67,64 @@ struct AddToCollectionFullScreenView: View {
     var body: some View {
         VStack(spacing: 0) {
             addToCollectionHeader
+                .simultaneousGesture(DragGesture(minimumDistance: Style.Icon.actionHit).onEnded { drag in
+                    if drag.translation.height > Style.Icon.actionHit,
+                       drag.translation.height > abs(drag.translation.width) * 1.5 {
+                        onDismiss()
+                    }
+                })
 
-            if collectionsVM.isLoading && !collectionsVM.hasCompletedInitialLoad {
-                Spacer()
-                ProgressView()
-                    .tint(Style.Color.secondary)
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        newCollectionRow
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    newCollectionRow
+
+                    Rectangle()
+                        .fill(Style.Color.separator)
+                        .frame(height: 1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, Style.Layout.entryContentPadding)
+
+                    if initialCollectionId != nil {
+                        noCollectionRow
 
                         Rectangle()
                             .fill(Style.Color.separator)
                             .frame(height: 1)
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal, Style.Layout.entryContentPadding)
+                    }
 
-                        if initialCollectionId != nil {
-                            noCollectionRow
+                    ForEach(parentCollections) { parent in
+                        parentRow(parent)
 
-                            Rectangle()
-                                .fill(Style.Color.separator)
-                                .frame(height: 1)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, Style.Layout.entryContentPadding)
-                        }
-
-                        ForEach(parentCollections) { parent in
-                            parentRow(parent)
-
-                            let subs = subCollections(for: parent.id)
-                            if expandedCollectionId == parent.id {
-                                VStack(spacing: 0) {
-                                    ForEach(subs) { sub in
-                                        subRow(sub)
-                                    }
-                                    newSubCollectionRow
+                        let subs = subCollections(for: parent.id)
+                        VerticalReveal(isExpanded: expandedCollectionId == parent.id) {
+                            VStack(spacing: 0) {
+                                ForEach(subs) { sub in
+                                    subRow(sub)
                                 }
+                                newSubCollectionRow
                             }
                         }
-
-                        // Breathing room so the last collection's expansion
-                        // never crowds the screen edge.
-                        Color.clear
-                            .frame(height: 64)
                     }
+
+                    // Breathing room so the last collection's expansion
+                    // never crowds the screen edge.
+                    Color.clear
+                        .frame(height: 64)
                 }
-                .defaultScrollAnchor(.top)
             }
+            .defaultScrollAnchor(.top)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Style.Color.background)
-        .ignoresSafeArea(edges: [.top, .bottom])
+        .kebabFullScreenSurface()
+        .accessibilityAction(.escape, onDismiss)
+        .accessibilityIdentifier("entry-collection-picker")
         .overlay {
             if isNewCollectionVisible {
                 NewCollectionFullScreenView(
                     collectionsViewModel: collectionsVM,
                     onDismiss: {
-                        withAnimation(.easeOut(duration: 0.25)) {
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion)) {
                             isNewCollectionVisible = false
                         }
                     },
@@ -131,7 +134,7 @@ struct AddToCollectionFullScreenView: View {
                         selectedCollectionId = created.id
                     }
                 )
-                .transition(.move(edge: .bottom))
+                .transition(FullScreenPresentation.transition(reduceMotion: reduceMotion))
             }
         }
         .overlay {
@@ -139,7 +142,7 @@ struct AddToCollectionFullScreenView: View {
                 NewCollectionFullScreenView(
                     collectionsViewModel: collectionsVM,
                     onDismiss: {
-                        withAnimation(.easeOut(duration: 0.25)) {
+                        withAnimation(Style.Animation.fullScreen(reduceMotion: reduceMotion)) {
                             isNewSubVisible = false
                         }
                     },
@@ -151,29 +154,10 @@ struct AddToCollectionFullScreenView: View {
                         selectedCollectionId = created.id
                     }
                 )
-                .transition(.move(edge: .bottom))
+                .transition(FullScreenPresentation.transition(reduceMotion: reduceMotion))
             }
         }
-        .task {
-            // Membership comes straight off the entry — no network round trip,
-            // so selection and expansion render on the first frame.
-            if initialCollectionId == nil, let id = entry.collection_id {
-                initialCollectionId = id
-                selectedCollectionId = id
-                if let current = collectionsVM.collections.first(where: { $0.id == id }) {
-                    if let parentId = current.parentId {
-                        // Sub-collection: expand its parent so the current sub is visible.
-                        expandedCollectionId = parentId
-                    } else {
-                        // Top-level collection: expand itself so its sub-collections
-                        // (and the "New sub-collection" row) are visible.
-                        expandedCollectionId = current.id
-                    }
-                }
-            }
-            // Background freshness pass; the UI is already populated.
-            await collectionsVM.loadCollections()
-        }
+        .onAppear { collectionsVM.refreshQuietly() }
     }
 
     // MARK: - Header
@@ -196,6 +180,7 @@ struct AddToCollectionFullScreenView: View {
                             .foregroundColor(Style.Color.secondary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Close collection picker")
 
                     Spacer(minLength: 0)
 
@@ -256,7 +241,6 @@ struct AddToCollectionFullScreenView: View {
     private var noCollectionRow: some View {
         let isSelected = selectedCollectionId == nil
         return Button {
-            // Deselecting collapses — instant snap, no animation.
             selectedCollectionId = nil
             expandedCollectionId = nil
         } label: {
@@ -293,14 +277,7 @@ struct AddToCollectionFullScreenView: View {
 
         return VStack(spacing: 0) {
             Button {
-                if selectedCollectionId == collection.id {
-                    // Collapse is an instant snap; only expansion animates.
-                    handleParentTap(collection)
-                } else {
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        handleParentTap(collection)
-                    }
-                }
+                handleParentTap(collection)
             } label: {
                 HStack(spacing: 0) {
                     Color.clear
@@ -352,10 +329,7 @@ struct AddToCollectionFullScreenView: View {
 
         return VStack(spacing: 0) {
             Button {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    selectedCollectionId = sub.id
-                    // Parent remains expanded (expandedCollectionId stays unchanged).
-                }
+                selectedCollectionId = sub.id
             } label: {
                 HStack(spacing: 0) {
                     Color.clear

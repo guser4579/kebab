@@ -51,7 +51,7 @@ struct RetrievalSearchTests {
         #expect(cleared.applying(facet, from: all) == all)
     }
 
-    @Test func recentAttachmentOrderPreservesCanonicalNeighbors() {
+    @Test func recentAttachmentListsKeepCanonicalEntriesInOrder() {
         let image = EntryAttachment(type: "image", url: "editor:a/photo.jpg", title: nil, favicon_url: nil, image_url: nil)
         let link = EntryAttachment(type: "link", url: "https://example.com", title: "Article", favicon_url: nil, image_url: nil)
         let previous = entry("Earlier photo", created: Date(timeIntervalSince1970: 30), attachments: [image])
@@ -61,10 +61,7 @@ struct RetrievalSearchTests {
         #expect(SearchRecentKind.images.entries(in: [text, previous, current]).map(\.id) == [current.id, previous.id])
         #expect(SearchRecentKind.links.entries(in: [previous, current, text]).map(\.id) == [current.id])
         #expect(SearchRecentKind.files.entries(in: [previous, current, text]).isEmpty)
-        let page = SearchRecentPage(id: current.id, orderedIDs: [current.id, previous.id])
-        #expect(page.neighbors(of: current.id, direction: 1) == [previous.id])
-        #expect(page.neighbors(of: previous.id, direction: -1) == [current.id])
-        #expect(page.neighbors(of: previous.id, direction: 1).isEmpty)
+
     }
 
     @Test func exactBeforeExpandedWithNoEngagementBoost() async {

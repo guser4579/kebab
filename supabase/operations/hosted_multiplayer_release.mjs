@@ -32,6 +32,7 @@ const directAlerts = mode?.startsWith("--direct-alerts-139-");
 const notificationLatency = mode?.startsWith("--notification-latency-138-");
 const appIconBadge = mode?.startsWith("--app-icon-badge-137-");
 const shareLinkActivity = mode?.startsWith("--share-link-activity-136-");
+const reliability146 = mode?.startsWith("--reliability-146-");
 const notificationDelivery = mode?.startsWith("--notification-delivery-");
 const activityPolish = mode?.startsWith("--activity-polish-128-");
 const reactionActivity = mode?.startsWith("--reaction-activity-");
@@ -82,6 +83,7 @@ async function migrationPlan() {
   if (shareLinkActivity) selected = ["20270101030000_shared_activity_136.sql"];
   if (notificationDelivery) selected = ["20270101020000_notification_delivery_135.sql"];
   if (activityPolish) selected = ["20270101000000_reminder_activity_cutover_128.sql"];
+  if (reliability146) selected = ["20270101070000_reminder_feed_and_private_root_146.sql"];
   if (reactionActivity) selected = ["20261231230000_reactions_activity_127.sql"];
   for (const name of selected) {
     const source = await readFile(new URL(`../migrations/${name}`, import.meta.url), "utf8");
@@ -115,6 +117,7 @@ async function migrationPlan() {
   if (shareLinkActivity) prefix = "kebab_share_link_activity_136";
   if (notificationDelivery) prefix = "kebab_notification_delivery_135";
   if (activityPolish) prefix = "kebab_reminder_activity_cutover_128";
+  if (reliability146) prefix = "kebab_reminder_feed_and_private_root_146";
   if (reactionActivity) prefix = "kebab_reactions_activity_127";
   return { query, sha256: digest, components, name: `${prefix}_${digest.slice(0, 12)}` };
 }
@@ -164,11 +167,11 @@ if (mode === "--maintenance") {
   console.log(JSON.stringify({ name: functionName, status: result.status, version: result.version, sha256 }));
 } else {
   const { query, name, sha256, components } = await migrationPlan();
-  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql", "--client-107-sql", "--client-113-sql", "--client-114-sql", "--client-118-sql", "--client-119-sql", "--activity-authorization-sql", "--activity-center-sql", "--reaction-activity-sql", "--activity-polish-128-sql", "--shared-activity-130-sql", "--notification-delivery-sql", "--share-link-activity-136-sql", "--app-icon-badge-137-sql", "--notification-latency-138-sql", "--direct-alerts-139-sql", "--direct-alert-activation-139-sql"].includes(mode)) {
+  if (["--sql", "--patch-sql", "--client-99-sql", "--client-100-sql", "--client-101-sql", "--client-102-sql", "--client-107-sql", "--client-113-sql", "--client-114-sql", "--client-118-sql", "--client-119-sql", "--activity-authorization-sql", "--activity-center-sql", "--reaction-activity-sql", "--activity-polish-128-sql", "--shared-activity-130-sql", "--notification-delivery-sql", "--share-link-activity-136-sql", "--app-icon-badge-137-sql", "--notification-latency-138-sql", "--direct-alerts-139-sql", "--direct-alert-activation-139-sql", "--reliability-146-sql"].includes(mode)) {
     process.stdout.write(query);
-  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan", "--client-107-plan", "--client-113-plan", "--client-114-plan", "--client-118-plan", "--client-119-plan", "--activity-authorization-plan", "--activity-center-plan", "--reaction-activity-plan", "--activity-polish-128-plan", "--shared-activity-130-plan", "--notification-delivery-plan", "--share-link-activity-136-plan", "--app-icon-badge-137-plan", "--notification-latency-138-plan", "--direct-alerts-139-plan", "--direct-alert-activation-139-plan"].includes(mode)) {
+  } else if (["--plan", "--patch-plan", "--client-99-plan", "--client-100-plan", "--client-101-plan", "--client-102-plan", "--client-107-plan", "--client-113-plan", "--client-114-plan", "--client-118-plan", "--client-119-plan", "--activity-authorization-plan", "--activity-center-plan", "--reaction-activity-plan", "--activity-polish-128-plan", "--shared-activity-130-plan", "--notification-delivery-plan", "--share-link-activity-136-plan", "--app-icon-badge-137-plan", "--notification-latency-138-plan", "--direct-alerts-139-plan", "--direct-alert-activation-139-plan", "--reliability-146-plan"].includes(mode)) {
     console.log(JSON.stringify({ name, sha256, components }, null, 2));
-  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply", "--client-107-apply", "--client-113-apply", "--client-114-apply", "--client-118-apply", "--client-119-apply", "--activity-authorization-apply", "--activity-center-apply", "--reaction-activity-apply", "--activity-polish-128-apply", "--shared-activity-130-apply", "--notification-delivery-apply", "--share-link-activity-136-apply", "--app-icon-badge-137-apply", "--notification-latency-138-apply", "--direct-alerts-139-apply", "--direct-alert-activation-139-apply"].includes(mode)) {
+  } else if (["--apply", "--patch-apply", "--client-99-apply", "--client-100-apply", "--client-101-apply", "--client-102-apply", "--client-107-apply", "--client-113-apply", "--client-114-apply", "--client-118-apply", "--client-119-apply", "--activity-authorization-apply", "--activity-center-apply", "--reaction-activity-apply", "--activity-polish-128-apply", "--shared-activity-130-apply", "--notification-delivery-apply", "--share-link-activity-136-apply", "--app-icon-badge-137-apply", "--notification-latency-138-apply", "--direct-alerts-139-apply", "--direct-alert-activation-139-apply", "--reliability-146-apply"].includes(mode)) {
     if (target !== project || reviewedHash !== sha256) throw new Error("Project and reviewed SQL hash must match.");
     const auth = token();
     if (!await verifyApplied(auth, name)) {

@@ -98,7 +98,7 @@ private struct EntryActionsHost: ViewModifier {
                                                            item: $editEntry, reduceMotion: reduceEditorMotion)
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .overlay {
@@ -124,7 +124,7 @@ private struct EntryActionsHost: ViewModifier {
                             }
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
     }
@@ -173,18 +173,14 @@ private struct EntryActionsHost: ViewModifier {
     }
 
     private func performDelete(_ entry: Entry) {
-        if entry.share_context_id != nil {
-            Task {
-                if await !feedViewModel.deleteSharedEntry(entry) { noticeCenter.show("Couldn’t delete shared entry") }
-            }
-            return
-        }
-        let removals = scopeCoordinator.removeForDelete(id: entry.id)
         Task {
-            let deleted = await feedViewModel.deleteEntry(id: entry.id)
-            if !deleted {
-                scopeCoordinator.restoreAfterFailedDelete(removals)
-                noticeCenter.show("Failed to delete")
+            if entry.parent_id == nil {
+                if await feedViewModel.deleteRoot(entry) == nil { noticeCenter.show("Couldn’t delete entry") }
+            } else {
+                let deleted = entry.share_context_id == nil
+                    ? await feedViewModel.deleteEntry(id: entry.id)
+                    : await feedViewModel.deleteSharedEntry(entry)
+                if !deleted { noticeCenter.show("Couldn’t delete comment") }
             }
         }
     }

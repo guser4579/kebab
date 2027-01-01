@@ -84,6 +84,30 @@ metadata, spoken assistive-technology checks and device evidence separately.
 | [SearchCorpusStore](kebab/kebab/SearchCorpusStore.swift), [LocalStore](kebab/kebab/LocalStore.swift), [AttachmentStorage](kebab/kebab/AttachmentStorage.swift), [EntryMarkdownExport](kebab/kebab/EntryMarkdownExport.swift) | Respect account generation and scoped caches on relaunch and sign-out. Preserve private/shared boundaries for Search, attachment delivery, links and exports. Send to AI uses fresh authorized owner reads, safe Markdown and user-directed native Share/Copy. Import and new external AI processing require a separate decision. |
 | [SearchEngine](kebab/kebab/SearchEngine.swift), [SearchWorkspace](kebab/kebab/SearchWorkspace.swift), [ArchiveRandom](kebab/kebab/ArchiveRandom.swift) | Best match prioritizes source relevance. Explicit sorts supply dates or recent activity. Canonical root and exact target IDs accompany every grouped hit. Preserve the workspace and anchor during navigation and stable revalidation. Fresh authorization precedes shared presentation. Random replaces one authorized target in one route. Drafts remain keyed to the normal parent. |
 
+## Reminder feed order and root deletion
+
+- `multiplayer_feed_page_146` applies the viewer's latest due reminder
+  instant to the existing keyed All ordering. Keep server cursor strings
+  unchanged. ReminderStore mirrors only that account's observed dates
+  for offline ordering of authorized cached rows. Alert delivery, read
+  state, badges and explicit resurface remain independent.
+- For an owned private root, `delete_private_root_146` locks and classifies
+  the current root and recovers an ambiguous result through the existing
+  idempotency receipt. The shared RPC retains its author and membership
+  checks. Confirmed leaf removal evicts warm scopes, Search, Recent,
+  Activity, reactions, and reminders. Redacted roots keep the surviving
+  thread.
+- The entry action and Search facet sheets share EntryPartialSheetRow
+  spacing and touch bounds. Search Collection options show parents and
+  retain the existing aggregate child scope. Collection pickers and Rich
+  Text share the full-screen surface and slide role. A collection picker
+  initializes membership before presentation and reveals children with
+  the standing inline motion contract.
+- ActivityCenterStore publishes authorized receipt metadata before exact
+  content lookup. Protected previews remain memory-only and obey the
+  authorization epoch. Measure first content and preview enrichment
+  separately, including with network delay or an offline snapshot.
+
 ## Decision record for a feature or maintenance pass
 
 Use the issue, task brief or implementation audit to record the baseline,

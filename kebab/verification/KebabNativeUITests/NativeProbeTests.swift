@@ -3441,7 +3441,7 @@ final class NativeProbeTests: XCTestCase {
         try verifySearchRecentsAndPaging(gateway: 55592, fixture: "retrieval-144")
     }
 
-    private func verifySearchRecentsAndPaging(gateway: Int, fixture: String) throws {
+    private func verifySearchRecentsAndPaging(gateway: Int, fixture: String, pagesEntries: Bool = true) throws {
         try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: "dark")
         _ = openSearch141()
         tap(app.buttons["search-recent-images"])
@@ -3468,11 +3468,17 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertTrue(firstBody.exists)
         }
         swipe144(from: 0.84, to: 0.18, at: firstBody.frame.midY / app.frame.height)
-        let secondBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 The folding bike")).firstMatch
-        XCTAssertTrue(secondBody.waitForExistence(timeout: 8))
-        capture("144-entry-paged-forward")
-        swipe144(from: 0.18, to: 0.84, at: secondBody.frame.midY / app.frame.height)
-        XCTAssertTrue(firstBody.waitForExistence(timeout: 8))
+        if pagesEntries {
+            let secondBody = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "141 The folding bike")).firstMatch
+            XCTAssertTrue(secondBody.waitForExistence(timeout: 8))
+            capture("144-entry-paged-forward")
+            swipe144(from: 0.18, to: 0.84, at: secondBody.frame.midY / app.frame.height)
+            XCTAssertTrue(firstBody.waitForExistence(timeout: 8))
+        } else {
+            XCTAssertTrue(firstBody.exists)
+            XCTAssertFalse(app.buttons["Next entry"].exists)
+            capture("146-recents-ordinary-detail")
+        }
         tap(app.buttons["Back"].firstMatch)
         XCTAssertTrue(gallery.waitForExistence(timeout: 8))
         capture("144-recent-images-restored")
@@ -6975,6 +6981,148 @@ extension NativeProbeTests {
         capture("145-reminder-after")
     }
 
+    func testReliability146ReminderWhileOpenAndAfterOfflineRelaunch() throws {
+        try setVisual103("reminder/arm", port: 55593)
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let title = app.staticTexts["146 Return to this route"]
+        let reminderCue = app.descendants(matching: .any).matching(identifier: "reminder-feed-overline")
+        let targetVisible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            title.exists && title.isHittable && reminderCue.allElementsBoundByIndex.contains {
+                $0.frame.maxY <= title.frame.minY && title.frame.minY - $0.frame.maxY < 100
+            }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [targetVisible], timeout: 28), .completed)
+        capture("146-reminder-resurfaced")
+        try setVisual103("network/down", port: 55593)
+        defer { try? setVisual103("network/up", port: 55593) }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(title.waitForExistence(timeout: 12))
+        XCTAssertTrue(reminderCue.firstMatch.waitForExistence(timeout: 12))
+        capture("146-reminder-offline-relaunch")
+    }
+
+    func testReliability146PrivateLeafAndThreadDeletion() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let leaf = app.staticTexts["146 Private leaf to remove"]
+        scrollToBody(leaf, scrollWhileOffscreen: true)
+        tap(leaf)
+        XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 10))
+        tap(try XCTUnwrap(moreAction(above: leaf)))
+        tap(app.buttons["Delete entry"])
+        XCTAssertTrue(leaf.waitForNonExistence(timeout: 10))
+        capture("146-leaf-removed")
+        let threaded = app.staticTexts["146 Threaded entry to redact"]
+        scrollToBody(threaded, scrollWhileOffscreen: true)
+        tap(threaded)
+        let reply = app.staticTexts["146 The surviving private reply"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 10))
+        tap(try XCTUnwrap(moreAction(above: threaded)))
+        tap(app.buttons["Delete entry"])
+        XCTAssertTrue(threaded.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(reply.exists)
+        capture("146-thread-tombstone")
+    }
+
+    func testReliability146CopyLinkAttachmentRecovery() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        let field = openSearch141()
+        search141("146 Legacy image to reattach", field: field)
+        let found = match141("146 Legacy image to reattach")
+        XCTAssertTrue(found.waitForExistence(timeout: 12))
+        tap(found)
+        tap(app.buttons["Share entry"].firstMatch)
+        tap(app.buttons["Copy Link"].firstMatch)
+        if app.buttons["Skip"].waitForExistence(timeout: 4) {
+            tap(app.buttons["Skip"])
+            tap(app.buttons["Copy Link"].firstMatch)
+        }
+        let recovery = app.staticTexts["share-attachment-block"]
+        XCTAssertTrue(recovery.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Copy Link"].exists)
+        XCTAssertFalse(app.staticTexts["Link copied"].exists)
+        capture("146-copy-link-recovery")
+        tap(app.buttons["Done"])
+        XCTAssertTrue(recovery.waitForNonExistence(timeout: 8))
+    }
+
+    func testReliability146CollectionAndRichTextSurface() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "dark")
+        tap(app.buttons["composer-options-toggle"].firstMatch)
+        tap(app.buttons["Rich text"].firstMatch)
+        let editor = app.textViews["full-screen-text-editor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        capture("146-rich-text-reference")
+        tap(app.buttons["Close editor"].firstMatch)
+        let body = app.staticTexts["146 Text-only link fixture"]
+        scrollToBody(body, scrollWhileOffscreen: true)
+        tap(try XCTUnwrap(moreAction(above: body)))
+        tap(app.buttons["Add to collection"])
+        let close = app.buttons["Close collection picker"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        capture("146-collection-rest")
+        tap(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Research 141")).firstMatch)
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch
+            .waitForExistence(timeout: 8))
+        capture("146-collection-child-reveal")
+        tap(close)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+    }
+
+    func testReliability146ActivityWarmColdOfflineAndSwitch() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        try setVisual103("activity/delay-previews?ms=1800", port: 55593)
+        defer { try? setVisual103("activity/delay-previews?ms=0", port: 55593) }
+        let bell = app.buttons["notifications-bell"]
+        let groups = app.buttons.matching(identifier: "multiplayer-activity-row")
+        func open(_ name: String) {
+            let start = ProcessInfo.processInfo.systemUptime
+            tap(bell)
+            XCTAssertTrue(app.staticTexts["Activity Center"].waitForExistence(timeout: 8))
+            XCTAssertTrue(groups.firstMatch.waitForExistence(timeout: 8))
+            print("146-activity-\(name) query_ms=\(Int((ProcessInfo.processInfo.systemUptime - start) * 1000))")
+            capture("146-activity-" + name)
+        }
+        open("cold")
+        tap(app.buttons["Back"].firstMatch)
+        open("warm")
+        tap(app.buttons["Back"].firstMatch)
+        try setVisual103("network/down", port: 55593)
+        defer { try? setVisual103("network/up", port: 55593) }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(bell.waitForExistence(timeout: 10))
+        open("offline")
+        try setVisual103("network/up", port: 55593)
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["Settings"])
+        tap(app.buttons["Manage account"])
+        tap(app.buttons["Sign out"])
+        XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 12))
+        try launch(as: "blake", gateway: 55593, fixture: "motion-145", appearance: "light")
+        open("switched")
+        XCTAssertFalse(app.staticTexts["146 Return to this route"].exists)
+
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["Settings"])
+        tap(app.buttons["Manage account"])
+        tap(app.buttons["Sign out"])
+        XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 12))
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+    }
+
+    func testSearch146ParentOnlyFacetsAndSession() throws {
+        try verifySearch145FacetsAndSession(appearance: "light", parentOnly: true)
+    }
+
+    func testSearch146ParentOnlyFacetsAndSessionDark() throws {
+        try verifySearch145FacetsAndSession(appearance: "dark", parentOnly: true)
+    }
+
+    func testSearch146RecentsUseOrdinaryDetail() throws {
+        try verifySearchRecentsAndPaging(gateway: 55593, fixture: "motion-145", pagesEntries: false)
+    }
+
     func testSearch145FacetsAndSession() throws {
         try verifySearch145FacetsAndSession(appearance: "light")
     }
@@ -6983,7 +7131,7 @@ extension NativeProbeTests {
         try verifySearch145FacetsAndSession(appearance: "dark")
     }
 
-    private func verifySearch145FacetsAndSession(appearance: String) throws {
+    private func verifySearch145FacetsAndSession(appearance: String, parentOnly: Bool = false) throws {
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: appearance)
         let tabs = app.scrollViews["collection-navigation"]
         let parent = tabs.buttons["Research 141"]
@@ -7048,10 +7196,18 @@ extension NativeProbeTests {
         XCTAssertEqual(audience.value as? String, "Personal")
 
         openFacet(facets[0], towardEnd: false)
-        tap(app.buttons["Research 141 / Team Notes 141"])
+        if parentOnly {
+            XCTAssertFalse(app.buttons["Research 141 / Team Notes 141"].exists)
+            XCTAssertFalse(app.buttons["Team Notes 141"].exists)
+            XCTAssertEqual(app.buttons["Research 141"].frame.height, app.buttons["All collections"].frame.height, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(app.buttons["Research 141"].frame.height, 44)
+            tap(app.buttons["Research 141"])
+        } else {
+            tap(app.buttons["Research 141 / Team Notes 141"])
+        }
         applyFacet()
         XCTAssertTrue(scope.isSelected)
-        XCTAssertTrue(scope.label.contains("Team Notes 141"))
+        XCTAssertTrue(scope.label.contains(parentOnly ? "Research 141" : "Team Notes 141"))
         search141("Foxen", field: field)
         let result = match141("Foxen workflow")
         XCTAssertTrue(result.waitForExistence(timeout: 12))

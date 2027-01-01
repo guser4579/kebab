@@ -41,7 +41,7 @@ struct SearchRecentsView: View {
     @State private var anchor: UUID?
     @State private var opening: Task<Void, Never>?
     @State private var issue: String?
-    @State private var page: SearchRecentPage?
+    @State private var openedEntryID: UUID?
     @State private var target: PreparedSearchTarget?
     @State private var photo: SearchRecentPhoto?
 
@@ -87,16 +87,16 @@ struct SearchRecentsView: View {
         .ignoresSafeArea(edges: .top)
         .navigationBarBackButtonHidden(true)
         .enablesSwipeBack()
-        .navigationDestination(item: $page) { origin in
-            if let target {
-                SearchRecentEntryPager(origin: origin, initial: target, workspace: workspace, corpus: corpus, feed: feed)
+        .navigationDestination(item: $openedEntryID) { id in
+            if let target, target.entry.id == id {
+                SearchResolvedView(target: target, corpus: corpus, feed: feed)
             }
         }
         .fullScreenCover(item: $photo) { photo in
             ImageViewerView(attachments: photo.attachments, initialIndex: 0)
         }
-        .onChange(of: page) { _, page in
-            if page == nil { target = nil }
+        .onChange(of: openedEntryID) { _, id in
+            if id == nil { target = nil }
         }
         .onReceive(corpus.withdrawn) { ids in
             if let photo, ids.contains(photo.id) || ids.contains(photo.rootID) { self.photo = nil }
@@ -114,7 +114,6 @@ struct SearchRecentsView: View {
 
     private func open(_ entry: Entry, asPhoto: Bool = false) {
         guard opening == nil else { return }
-        let ids = entries.map(\.id)
         issue = nil
         opening = Task {
             defer { opening = nil }
@@ -129,7 +128,7 @@ struct SearchRecentsView: View {
                     photo = SearchRecentPhoto(id: entry.id, rootID: rootID, attachments: attachments)
                 } else {
                     target = prepared
-                    page = SearchRecentPage(id: entry.id, orderedIDs: ids)
+                    openedEntryID = entry.id
                 }
             } catch {
                 if !Task.isCancelled { issue = "Couldn’t open the entry. Try again." }
@@ -237,154 +236,5 @@ private struct SearchRecentRow: View {
             }
             .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit)
             .clipShape(RoundedRectangle(cornerRadius: Style.Spacing.x2))
-    }
-}
-
-nonisolated struct SearchRecentPage: Identifiable, Hashable {
-    let id: UUID
-    let orderedIDs: [UUID]
-
-    func neighbors(of current: UUID, direction: Int) -> [UUID] {
-        guard let position = orderedIDs.firstIndex(of: current) else { return [] }
-        if direction > 0 { return Array(orderedIDs.dropFirst(position + 1)) }
-        return Array(orderedIDs.prefix(position).reversed())
-    }
-}
-
-private struct SearchRecentEntryPager: View {
-    let origin: SearchRecentPage
-    let workspace: SearchWorkspace
-    @ObservedObject var corpus: SearchCorpusStore
-    let feed: FeedViewModel
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.partialSheets) private var sheets
-    @State private var target: PreparedSearchTarget
-    @State private var loading: Task<Void, Never>?
-    @State private var failure = false
-    @State private var direction = 1
-
-    init(origin: SearchRecentPage, initial: PreparedSearchTarget, workspace: SearchWorkspace,
-         corpus: SearchCorpusStore, feed: FeedViewModel) {
-        self.origin = origin
-        self.workspace = workspace
-        self.corpus = corpus
-        self.feed = feed
-        _target = State(initialValue: initial)
-    }
-
-    private func neighbors(_ direction: Int) -> [Entry] {
-        origin.neighbors(of: target.entry.id, direction: direction).compactMap { id in
-            guard let entry = corpus.indexedEntry(id: id), corpus.canPresent(entryID: id, rootID: entry.root_id ?? id) else {
-                return nil
-            }
-            return entry
-        }
-    }
-
-    var body: some View {
-        let canPage = loading == nil && sheets?.isPresented != true
-        ZStack {
-            SearchResolvedView(target: target, corpus: corpus, feed: feed)
-                .id(target.entry.id)
-                .transition(reduceMotion ? .identity : .asymmetric(
-                    insertion: .move(edge: direction > 0 ? .trailing : .leading),
-                    removal: .move(edge: direction > 0 ? .leading : .trailing)
-                ))
-        }
-        .gesture(SearchNeighborPan(isEnabled: canPage, changePage: openNeighbor))
-            .accessibilityActions {
-                if !neighbors(-1).isEmpty { Button("Previous entry") { openNeighbor(-1) } }
-                if !neighbors(1).isEmpty { Button("Next entry") { openNeighbor(1) } }
-            }
-            .onDisappear {
-                loading?.cancel()
-                loading = nil
-            }
-            .alert("Couldn’t load the neighboring entry", isPresented: $failure) {
-                Button("Try again") { openNeighbor(direction) }
-                Button("Cancel", role: .cancel) {}
-            }
-    }
-
-    private func openNeighbor(_ step: Int) {
-        guard loading == nil, sheets?.isPresented != true else { return }
-        let candidates = neighbors(step)
-        guard !candidates.isEmpty else { return }
-        direction = step
-        loading = Task {
-            defer { loading = nil }
-            do {
-                for entry in candidates {
-                    guard !Task.isCancelled else { return }
-                    let next = try await workspace.prepare(entry: entry, rootID: entry.root_id ?? entry.id, feed: feed)
-                    guard !Task.isCancelled else { return }
-                    if let next {
-                        withAnimation(Style.Animation.feedback(reduceMotion: reduceMotion)) { target = next }
-                        return
-                    }
-                }
-            } catch {
-                if !Task.isCancelled { failure = true }
-            }
-        }
-    }
-}
-
-private struct SearchNeighborPan: UIGestureRecognizerRepresentable {
-    let isEnabled: Bool
-    let changePage: (Int) -> Void
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        pan.cancelsTouchesInView = false
-        pan.isEnabled = isEnabled
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
-        pan.isEnabled = isEnabled
-    }
-
-    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
-        guard pan.state == .ended else { return }
-        let distance = pan.translation(in: nil)
-        guard abs(distance.x) >= 44, abs(distance.x) > abs(distance.y) * 1.5 else { return }
-        changePage(distance.x < 0 ? 1 : -1)
-    }
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: nil)
-            return abs(velocity.x) > abs(velocity.y) * 1.5
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let window = touch.window else { return false }
-            let x = touch.location(in: window).x
-            guard x > 24, x < window.bounds.width - 24 else { return false }
-            var ancestor = touch.view
-            while let view = ancestor {
-                if view is UITextView || view is UITextField || view is UISlider { return false }
-                if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
-                   scroll.alwaysBounceHorizontal || scroll.contentSize.width > scroll.bounds.width + 1 {
-                    return false
-                }
-                ancestor = view.superview
-            }
-            return true
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            guard let scroll = other.view as? UIScrollView else { return false }
-            return other === scroll.panGestureRecognizer && !scroll.alwaysBounceHorizontal &&
-                scroll.contentSize.width <= scroll.bounds.width + 1
-        }
     }
 }

@@ -348,3 +348,29 @@ These notes record the initial rollout gates. Later Build entries and the
   return to Search landing with one Back action. Viewing a draw leaves
   feed ordering and resurface counts alone.
   [Discovery](RETRIEVAL-SEARCH-TECHNICAL-DISCOVERY.md) · [Visual direction](RETRIEVAL-SEARCH-VISUAL-DIRECTION.md)
+
+## Reminder resurfacing and owned-entry deletion
+
+- A due reminder advances the existing root in its owner's All feed at
+  the immutable occurrence time. The latest due occurrence wins for
+  that viewer. One root keeps one row. Its seven-day Reminder due
+  overline explains the move. Acknowledging, clearing or replacing a
+  delivered schedule leaves the earlier order intact. Future or cancelled
+  occurrences do not create a move. Other users' order and receipts stay
+  independent. Keep collection membership and authorized visibility.
+- Permanent removal applies to a private root with no saved comments.
+  A private root with comments becomes a redacted placeholder and keeps
+  its descendants. Shared entries retain the authorized tombstone
+  contract. The server decides from the current root and children in one
+  transaction. The native caches clear deleted content and keep
+  surviving context.
+- Recent Images, Links and Files use ordinary exact-entry detail. A
+  tap opens a row and Back restores the list position. The image viewer
+  retains image paging. Horizontal gestures no longer replace the whole
+  detail with a neighboring entry.
+- The Copy Link sheet distinguishes an unavailable attachment from a
+  retryable transport error. A definitive attachment error replaces the
+  copy control with editing and reattachment instructions and Done.
+  Clipboard and success feedback still follow confirmed invitation setup.
+
+[See the Build 146 audit](RELIABILITY-146-AUDIT.md).

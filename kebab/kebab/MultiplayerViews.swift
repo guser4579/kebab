@@ -3,6 +3,25 @@ import SwiftUI
 import Supabase
 import UniformTypeIdentifiers
 
+nonisolated enum InvitationAttachmentBlock: Equatable {
+    case legacy, unavailable
+
+    init?(serverCode: String?) {
+        switch serverCode {
+        case "K1181": self = .legacy
+        case "K1182": self = .unavailable
+        default: return nil
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .legacy: "This entry contains an older attachment. Edit the entry and reattach the original file or photo to share it."
+        case .unavailable: "An attachment is unavailable. Edit the entry and reattach the original file or photo to share it."
+        }
+    }
+}
+
 struct MultiplayerShareView: View {
     let entry: Entry
     let feedViewModel: FeedViewModel
@@ -18,6 +37,7 @@ struct MultiplayerShareView: View {
     @State private var loadingPhoto = false
     @State private var busy = false
     @State private var failure: String?
+    @State private var attachmentBlock: InvitationAttachmentBlock?
     @State private var task: Task<Void, Never>?
     @FocusState private var field: Field?
     @AccessibilityFocusState private var errorFocused: Bool
@@ -32,7 +52,8 @@ struct MultiplayerShareView: View {
         feedViewModel.currentUserId == owner && feedViewModel.multiplayer?.supabase.auth.currentSession?.user.id == owner
     }
     private var title: String? {
-        switch flow.step {
+        if attachmentBlock != nil { return "Entry can’t be shared" }
+        return switch flow.step {
         case .menu: nil
         case .email: "Share by email"
         case .confirmCopy: "Copy Link"
@@ -44,21 +65,29 @@ struct MultiplayerShareView: View {
         EntryPartialSheet(title: title, contentHandlesScrolling: true, onDismiss: onDismiss) {
             IntrinsicSheetScroll {
                 VStack(spacing: 0) {
-                    if let failure {
-                        explanation(failure)
+                    if let attachmentBlock {
+                        explanation(attachmentBlock.message)
+                            .accessibilityIdentifier("share-attachment-block")
                             .accessibilityFocused($errorFocused)
-                            .padding(.bottom, 12)
-                    }
-                    switch flow.step {
-                    case .menu: menu
-                    case .identity:
-                        if let original = flow.offeredProfile { identity(original) }
-                    case .email: emailForm
-                    case .confirmCopy:
-                        EntryPartialSheetPrimary(title: busy ? "Copying…" : "Copy Link") {
-                            perform { await finish(email: nil) }
+                            .padding(.bottom, Style.Spacing.x3)
+                        EntryPartialSheetPrimary(title: "Done", action: onDismiss)
+                    } else {
+                        if let failure {
+                            explanation(failure)
+                                .accessibilityFocused($errorFocused)
+                                .padding(.bottom, 12)
                         }
-                        back
+                        switch flow.step {
+                        case .menu: menu
+                        case .identity:
+                            if let original = flow.offeredProfile { identity(original) }
+                        case .email: emailForm
+                        case .confirmCopy:
+                            EntryPartialSheetPrimary(title: busy ? "Copying…" : "Copy Link") {
+                                perform { await finish(email: nil) }
+                            }
+                            back
+                        }
                     }
                 }
                 .disabled(busy)
@@ -69,6 +98,7 @@ struct MultiplayerShareView: View {
         }
         .onDisappear { task?.cancel() }
         .onChange(of: failure) { _, error in errorFocused = error != nil }
+        .onChange(of: attachmentBlock) { _, block in errorFocused = block != nil }
         .task(id: pickerItem) {
             guard let item = pickerItem else { return }
             loadingPhoto = true
@@ -336,10 +366,13 @@ struct MultiplayerShareView: View {
             await feedViewModel.refreshSharedEntry(entry.id)
         } catch {
             guard active else { return }
+            let code = (error as? PostgrestError)?.code
+            if let block = InvitationAttachmentBlock(serverCode: code) {
+                attachmentBlock = block
+                return
+            }
             let message: String
-            switch (error as? PostgrestError)?.code {
-            case "K1181": message = "Reattach the older file or photo, then try sharing again."
-            case "K1182": message = "An attachment is unavailable. Reattach it and try again."
+            switch code {
             case "54000": message = "Sharing limit reached. Try again later."
             case "42501": message = "Only the owner can share this entry."
             default:
@@ -416,6 +449,7 @@ struct MultiplayerActivityView: View {
     let repository: MultiplayerRepository
     @ObservedObject var activity: ActivityCenterStore
     var refreshRevision: Int = 0
+    var openedAt: ContinuousClock.Instant?
     let open: (UUID, Date?) async -> Bool
     var viewerDisplayName: String?
     var onRead: () async -> Void = {}
@@ -429,6 +463,7 @@ struct MultiplayerActivityView: View {
     @State private var refreshedRevision: Int?
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var restoredViewport = false
+    @State private var reportedFirstRows = false
     @State private var decision: MultiplayerActivity?
     @State private var showsDecision = false
     @Environment(\.scenePhase) private var scenePhase
@@ -441,20 +476,18 @@ struct MultiplayerActivityView: View {
                              pendingRequests: Set(accessRequests.map(\.id)))
     }
 
-    private var hasInboxContent: Bool {
-        !groups.isEmpty || activity.canLoadEarlier ||
-            !accessRequests.isEmpty || !linkRequests.isEmpty || savedInvitation != nil
-    }
-
     var body: some View {
+        let groups = self.groups
+        let hasInboxContent = !groups.isEmpty || activity.canLoadEarlier ||
+            !accessRequests.isEmpty || !linkRequests.isEmpty || savedInvitation != nil
         VStack(spacing: 0) {
             DetailHeaderBar(title: "Activity Center", onBack: { dismiss() })
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    inboxStatus
+                    inboxStatus(hasInboxContent: hasInboxContent)
                     requests
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        activityGroups
+                        activityGroups(groups)
                     }
                     .scrollTargetLayout()
                 }
@@ -468,12 +501,18 @@ struct MultiplayerActivityView: View {
                 // A first page has no previous row position to preserve.
                 if !hadContent && hasContent { scrollPosition.scrollTo(edge: .top) }
             }
+            .onChange(of: hasInboxContent, initial: true) { _, hasContent in
+                if hasContent && !reportedFirstRows {
+                    reportedFirstRows = true
+                    LatencyDiagnostics.mark(.activityFirstContent, since: openedAt, count: activity.rows.count)
+                }
+            }
             .refreshable { await refresh(retrying: true) }
             .onChange(of: scrollPosition.viewID(type: ActivityGroup.ID.self)) { _, anchor in
                 if let anchor { activity.viewportAnchor = anchor }
             }
             .onAppear {
-                LatencyDiagnostics.mark(.activitySnapshotShown, count: activity.rows.count)
+                LatencyDiagnostics.mark(.activitySnapshotShown, since: openedAt, count: activity.rows.count)
                 guard !restoredViewport else { return }
                 restoredViewport = true
                 if let anchor = activity.viewportAnchor, groups.contains(where: { $0.id == anchor }) {
@@ -546,7 +585,7 @@ struct MultiplayerActivityView: View {
         }
     }
 
-    @ViewBuilder private var activityGroups: some View {
+    @ViewBuilder private func activityGroups(_ groups: [ActivityGroup]) -> some View {
         let currentGroups = groups
         let firstNew = currentGroups.first(where: \.unread)?.id
         let firstEarlier = currentGroups.first { !$0.unread }?.id
@@ -640,11 +679,16 @@ struct MultiplayerActivityView: View {
                             .font(Style.Typography.meta())
                             .foregroundStyle(Style.Color.secondary)
                     }
-                    if !isReminder, let label = previewLabel(for: row, rootContext: disclosure != nil && !indented) {
-                        Text(label)
-                            .font(Style.Typography.meta())
-                            .foregroundStyle(Style.Color.secondary)
-                            .lineLimit(2)
+                    if !isReminder {
+                        let needsExactPreview = disclosure == nil && ActivityReplyPreview.Target(row) != nil
+                        let preview = previewLabel(for: row, rootContext: disclosure != nil && !indented)
+                        if preview != nil || needsExactPreview {
+                            Text(preview ?? " ")
+                                .font(Style.Typography.meta())
+                                .foregroundStyle(Style.Color.secondary)
+                                .lineLimit(2, reservesSpace: needsExactPreview)
+                                .accessibilityHidden(preview == nil)
+                        }
                     }
                 }
             }
@@ -731,7 +775,7 @@ struct MultiplayerActivityView: View {
 
     /// Keep status reachable on an unfilled viewport. Refreshing a loaded
     /// inbox leaves its rows and their positions undisturbed.
-    @ViewBuilder private var inboxStatus: some View {
+    @ViewBuilder private func inboxStatus(hasInboxContent: Bool) -> some View {
         let error = requestError ?? activity.actionError
         let failed = !hasInboxContent && (activity.state == .failed || activity.decisionsFailed)
         let loading = !hasInboxContent && !activity.hasAppliedPage &&

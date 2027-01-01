@@ -94,6 +94,7 @@ struct MainAppView: View {
     /// Local-only resume stack behind Search's resting state.
     @StateObject private var recentActivityStore = RecentActivityStore()
     @State private var activityStore: ActivityCenterStore
+    @State private var activityOpenedAt: ContinuousClock.Instant?
     @State private var reactionStore: EntryReactionStore
     @StateObject private var recentSearchesStore = RecentSearchesStore()
     @State private var avatarRegistry = ProfileAvatarRegistry()
@@ -650,6 +651,7 @@ struct MainAppView: View {
                     repository: repository,
                     activity: activityStore,
                     refreshRevision: multiplayerActivityRefreshRevision,
+                    openedAt: activityOpenedAt,
                     open: openActivityEntry,
                     viewerDisplayName: profileStore.displayName,
                     onRead: {
@@ -732,7 +734,7 @@ struct MainAppView: View {
                     scopeCoordinator.revalidateAllWarm()
                 }
             )
-            .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+            .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
         }
     }
 
@@ -837,7 +839,12 @@ struct MainAppView: View {
                             isSearchActive = true
                         },
                         onActivityTapped: feedViewModel.multiplayer == nil ? nil : {
-                            if activityPath.isEmpty { activityPath.append(.center) }
+                            if activityPath.isEmpty {
+                                activityOpenedAt = LatencyDiagnostics.clock.now
+                                LatencyDiagnostics.mark(.activityOpenRequested)
+                                activityPath.append(.center)
+                                Task { await activityStore.refresh() }
+                            }
                         },
                         notificationBell: hasUnreadActivity ? .unread : .standard,
                         showsBottomSeparator: false
@@ -1104,8 +1111,12 @@ struct MainAppView: View {
                         // For the feed's own optimistic path this is a no-op
                         // second removal.
                         feedViewModel.onEntryDeleted = { [weak scopeCoordinator, weak reminderStore, weak searchCorpusStore,
-                                                          expansions = $feedExpansions] id in
+                                                          weak activityStore, weak reactionStore,
+                                                          weak recentActivityStore, expansions = $feedExpansions] id in
                             searchCorpusStore?.finishDeletion(id: id)
+                            activityStore?.evict(root: id)
+                            reactionStore?.evict(root: id)
+                            recentActivityStore?.remove(rootID: id)
                             scopeCoordinator?.noteDeletedEverywhere(id: id)
                             // No orphan delivery, no dead deep link: the
                             // reminder dies with the entry. Deliberately on
@@ -1274,7 +1285,7 @@ struct MainAppView: View {
                             title: "New entry", actionLabel: "Send entry",
                             onClose: closeComposer, onSubmit: { sendDraft($0) }) { EmptyView() }
                     }
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             .entryActionsHost(
@@ -1308,7 +1319,7 @@ struct MainAppView: View {
                             feedViewModel.activeCollectionFilter = .all(parentId: created.id)
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             // Full-screen New Sub-collection launched from the contextual sheet.
@@ -1328,7 +1339,7 @@ struct MainAppView: View {
                             feedViewModel.activeCollectionFilter = .single(id: created.id)
                         }
                     )
-                    .transition(reduceEditorMotion ? .identity : .move(edge: .bottom))
+                    .transition(FullScreenPresentation.transition(reduceMotion: reduceEditorMotion))
                 }
             }
             // Full-screen Rename launched from the contextual sheet, with the
@@ -1601,6 +1612,12 @@ struct MainAppView: View {
         }
         .environment(\.ownEntryProfile, profileStore.entryProfile)
         .environment(\.profileAvatars, avatarRegistry)
+        .onChange(of: reminderStore.feedOccurrences, initial: true) { _, dates in
+            let all = scopeCoordinator.store(for: .all)
+            if all.applyReminderOccurrences(dates), scenePhase == .active {
+                Task { await all.revalidateNewest(followingChange: true) }
+            }
+        }
         .onChange(of: reminderStore.clockTick) { _, _ in
             guard scenePhase == .active else { return }
             if activityPath.last == .center { multiplayerActivityRefreshRevision &+= 1 }
@@ -1614,7 +1631,15 @@ struct MainAppView: View {
         .environment(\.acknowledgeVisibleReply, acknowledgeVisibleReply)
         .environment(\.discardReplyActivity, discardReplyActivity)
         .onReceive(feedViewModel.sharedEntryChanged) { entry in
-            if entry.isTombstone { discardReplyActivity(entry.id) }
+            if entry.isTombstone {
+                discardReplyActivity(entry.id)
+                if entry.parent_id == nil && entry.share_context_id == nil {
+                    reminderStore.handleEntryDeleted(id: entry.id)
+                    reactionStore.evict(root: entry.id)
+                    activityStore.evict(root: entry.id)
+                    recentActivityStore.remove(rootID: entry.id)
+                }
+            }
         }
         .environment(\.sharedPeopleRevision, sharedPeopleRevision)
         // Shared collections model for every screen in this stack (including

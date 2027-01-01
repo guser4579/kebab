@@ -73,9 +73,7 @@ struct FullScreenEntryEditor<Context: View>: View {
                 .padding(.horizontal, Style.Layout.entryContentPadding)
             actionRail
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Style.Color.background)
-        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        .kebabFullScreenSurface()
     }
 
     private var actionRail: some View {

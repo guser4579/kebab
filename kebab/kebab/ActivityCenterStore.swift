@@ -463,26 +463,34 @@ final class ActivityCenterStore: ObservableObject {
                 let activePreviews = Set(rows.compactMap(ActivityReplyPreview.Target.init))
                 let previewEpoch = previewAuthorization
                 let targets = cursor == nil ? activePreviews : activePreviews.subtracting(previews.keys)
-                let presentation = await loadPreviews(for: targets)
-                guard requestID == request, !Task.isCancelled, currentViewer() == viewer,
-                      generation == LocalStore.writeGeneration else { return }
-                guard expectedMutation == mutationRevision else { continue }
-                let canApplyPreviews = previewEpoch == previewAuthorization && presentation != nil
-                let retained = previews.filter {
-                    activePreviews.contains($0.key) && (!canApplyPreviews || !targets.contains($0.key))
-                }
-                let nextPreviews = canApplyPreviews
-                    ? retained.merging(presentation ?? [:]) { _, fresh in fresh } : retained
-                if rows == serverRows && nextPreviews != previews { objectWillChange.send() }
-                previews = nextPreviews
+                // Publish authorized receipt metadata before the secondary exact-body
+                // fetch. Cached previews stay memory-only and obey their own epoch.
+                let retained = previews.filter { activePreviews.contains($0.key) }
+                if rows == serverRows && retained != previews { objectWillChange.send() }
+                previews = retained
                 if rows != serverRows { serverRows = rows }
                 hasMore = canContinue
                 hasAppliedPage = true
                 hasSnapshot = true
-                state = serverRows.isEmpty ? .confirmedEmpty : .loaded
+                state = rows.isEmpty ? .confirmedEmpty : .loaded
+                LatencyDiagnostics.mark(.activityApplied, since: started, count: fetched.count)
+
+                if !targets.isEmpty {
+                    let presentation = await loadPreviews(for: targets)
+                    guard requestID == request, !Task.isCancelled, currentViewer() == viewer,
+                          generation == LocalStore.writeGeneration else { return }
+                    if previewEpoch == previewAuthorization, let presentation {
+                        let next = previews.filter { !targets.contains($0.key) }
+                            .merging(presentation) { _, fresh in fresh }
+                        if next != previews {
+                            objectWillChange.send()
+                            previews = next
+                        }
+                        LatencyDiagnostics.mark(.activityPreviewsApplied, since: started, count: presentation.count)
+                    }
+                }
                 persist(pending: pending)
                 Self.log.debug("Applied activity state, count=\(self.serverRows.count), more=\(canContinue)")
-                LatencyDiagnostics.mark(.activityApplied, since: started, count: fetched.count)
                 return
             }
             try Task.checkCancellation()

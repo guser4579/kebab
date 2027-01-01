@@ -25,8 +25,7 @@ struct SearchFiltersSheet: View {
             VStack(spacing: Style.Spacing.x2) {
                 IntrinsicSheetScroll(maximumHeight: 428) {
                     VStack(alignment: .leading, spacing: 0) { options }
-                        .padding(.horizontal, Style.Layout.entryContentPadding)
-                        .padding(.top, Style.Spacing.x2)
+                        .padding(.top, Style.Spacing.x3)
                         .accessibilityIdentifier("search-facet-\(facet.rawValue)")
                 }
 
@@ -49,8 +48,8 @@ struct SearchFiltersSheet: View {
         switch facet {
         case .collection:
             option("All collections", value: nil, selection: $filters.collectionID)
-            ForEach(collections) { collection in
-                option(collectionPath(collection), value: Optional(collection.id), selection: $filters.collectionID)
+            ForEach(collections.filter { $0.parentId == nil }) { collection in
+                option(collection.name, value: Optional(collection.id), selection: $filters.collectionID)
             }
         case .content:
             optionsList(selection: $filters.content)
@@ -70,10 +69,9 @@ struct SearchFiltersSheet: View {
             selector("Date field", selection: $filters.dateField)
             dateRow("From", date: $filters.from, exclusiveEnd: false)
             dateRow("Through", date: $filters.until, exclusiveEnd: true)
-            Button("Clear dates") { filters = filters.applying(.date, from: .init()) }
-                .font(Style.Typography.body())
-                .foregroundStyle(Style.Color.linkAccent)
-                .frame(minHeight: Style.Icon.actionHit)
+            EntryPartialSheetRow(title: "Clear dates", showsIcon: false, action: {
+                filters = filters.applying(.date, from: .init())
+            }) { EmptyView() } trailing: { EmptyView() }
                 .disabled(filters.from == nil && filters.until == nil && filters.dateField == .created)
         case .sort:
             optionsList(selection: $filters.sort)
@@ -90,22 +88,15 @@ struct SearchFiltersSheet: View {
 
     private func option<Value: Hashable>(_ title: String, value: Value, selection: Binding<Value>) -> some View {
         let selected = selection.wrappedValue == value
-        return Button { selection.wrappedValue = value } label: {
-            HStack(spacing: Style.Spacing.x3) {
-                label(title)
-                Spacer(minLength: 0)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Style.Color.linkAccent)
-                    .opacity(selected ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, Style.Spacing.base)
-            .frame(minHeight: Style.Icon.actionHit)
-            .contentShape(Rectangle())
+        return EntryPartialSheetRow(title: title, showsIcon: false, action: { selection.wrappedValue = value }) {
+            EmptyView()
+        } trailing: {
+            Image(systemName: "checkmark")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Style.Color.linkAccent)
+                .opacity(selected ? 1 : 0)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Divider() }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -154,8 +145,8 @@ struct SearchFiltersSheet: View {
             VStack(alignment: .leading, spacing: 0) { label(title); value() }
         }
         .frame(maxWidth: .infinity, minHeight: Style.Icon.actionHit, alignment: .leading)
-        .padding(.vertical, Style.Spacing.base)
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(.horizontal, Style.Layout.entryContentPadding)
+        .padding(.vertical, Style.Spacing.x4)
     }
 
     private func label(_ text: String) -> some View {
@@ -197,10 +188,5 @@ struct SearchFiltersSheet: View {
     private func dateBoundary(_ date: Date, exclusiveEnd: Bool) -> Date {
         let day = calendar.startOfDay(for: date)
         return exclusiveEnd ? calendar.date(byAdding: .day, value: 1, to: day) ?? day : day
-    }
-
-    private func collectionPath(_ collection: Collection) -> String {
-        let parent = collections.first { $0.id == collection.parentId }
-        return parent.map { $0.name + " / " + collection.name } ?? collection.name
     }
 }

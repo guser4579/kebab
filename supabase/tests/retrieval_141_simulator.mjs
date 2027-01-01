@@ -8,6 +8,7 @@ const { call, createEntry, login } = await import("./multiplayer_live_test.mjs")
 const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT);
 const origin = "http://127.0.0.1:" + gateway;
 const searchMotion = process.argv.includes("--search-motion");
+const reliability = process.argv.includes("--reliability-146");
 const tag = randomUUID().slice(0, 8);
 const [avery, blake, casey] = await Promise.all(["avery", "blake", "casey"].map(
   name => login(name + "-" + (searchMotion ? "motion-145" : process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
@@ -107,8 +108,22 @@ if (searchMotion) {
   await append(casey, root, "The second update makes sure every line stays readable as the child rows appear.");
 }
 
+let dueRoot;
+if (reliability) {
+  [dueRoot] = await call("/rest/v1/entries", { method: "POST", jwt: avery.jwt, body: {
+    user_id: avery.id, content: "146 Return to this route", created_at: new Date(Date.now() - 86400000).toISOString()
+  }});
+  await add(avery, "146 Private leaf to remove");
+  const threaded = await add(avery, "146 Threaded entry to redact");
+  await createEntry(call, avery, "146 The surviving private reply", threaded);
+  const legacy = await add(avery, "146 Legacy image to reattach");
+  await attach(legacy, [{ type: "image", url: "https://example.com/storage/v1/object/public/entry-images/old.jpg" }]);
+  await add(avery, "146 Text-only link fixture");
+}
+
 let offline = false;
 let delay = 0;
+let previewDelay = 0;
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, origin);
@@ -118,6 +133,21 @@ const server = createServer(async (req, res) => {
     }
     if (searchMotion && url.pathname === "/__test/reminder/rearm") {
       await prepareReminderNote();
+      return res.end("OK");
+    }
+    if (reliability && url.pathname === "/__test/reminder/arm") {
+      const now = new Date();
+      await call("/rest/v1/rpc/write_entry_reminder_127", {
+        method: "POST", jwt: avery.jwt, body: {
+          p_entry_id: dueRoot.id, p_changed_at: now.toISOString(),
+          p_reminder: { fire_at: new Date(now.getTime() + 18000).toISOString(), created_at: now.toISOString(),
+            mode: "scheduled", note: "Remember the turn by the lake." }
+        }
+      });
+      return res.end("OK");
+    }
+    if (reliability && url.pathname === "/__test/activity/delay-previews") {
+      previewDelay = Number(url.searchParams.get("ms") ?? 0);
       return res.end("OK");
     }
     if (url.pathname === "/__test/delay") {
@@ -146,6 +176,11 @@ const server = createServer(async (req, res) => {
       const token = url.pathname.slice(photoPrefix.length);
       const stored = [...storedPhotos.values()].find(object => object.token === token);
       if (stored) return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(stored.bytes);
+    }
+    if (previewDelay && url.pathname.endsWith("/multiplayer_entries_102")
+        && url.searchParams.get("id")?.startsWith("in.")) {
+      await new Promise(resolve => setTimeout(resolve, previewDelay));
+      if (res.destroyed) return;
     }
     if (url.pathname.endsWith("/multiplayer_search_page_118") && delay) {
       await new Promise(resolve => setTimeout(resolve, delay));

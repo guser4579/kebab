@@ -1233,6 +1233,22 @@ struct ReminderTests {
     }
 }
 
+@Test func reminderFeedCueLastsSevenDaysIndependentOfAgeOnScreen() {
+    let due = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(!ReminderFeedCue.isVisible(dueAt: due, now: due.addingTimeInterval(-1)))
+    #expect(ReminderFeedCue.isVisible(dueAt: due, now: due))
+    #expect(ReminderFeedCue.isVisible(dueAt: due, now: due.addingTimeInterval(604_799)))
+    #expect(!ReminderFeedCue.isVisible(dueAt: due, now: due.addingTimeInterval(604_800)))
+}
+
+@Test func invitationRecoveryIsOnlyForDefinitiveAttachmentFailures() {
+    #expect(InvitationAttachmentBlock(serverCode: "K1181") == .legacy)
+    #expect(InvitationAttachmentBlock(serverCode: "K1182") == .unavailable)
+    #expect(InvitationAttachmentBlock(serverCode: "54000") == nil)
+    #expect(InvitationAttachmentBlock(serverCode: "42501") == nil)
+    #expect(InvitationAttachmentBlock(serverCode: nil) == nil)
+}
+
 @Suite
 struct ReminderActivityPayloadTests {
     @Test func noteWinsAndTheEntrySuppliesContext() {

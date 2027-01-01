@@ -10,13 +10,16 @@ nonisolated struct FeedPageRow: Decodable {
     var entry: Entry
     let feedOrderAtRaw: String
     let meaningfulActivityAt: Date?
+    let reminderResurfacedAt: Date?
 
-    private enum RawKeys: String, CodingKey { case feed_order_at, meaningful_activity_at }
+    private enum RawKeys: String, CodingKey { case feed_order_at, meaningful_activity_at, reminder_resurfaced_at }
 
-    init(entry: Entry, feedOrderAtRaw: String, meaningfulActivityAt: Date? = nil) {
+    init(entry: Entry, feedOrderAtRaw: String, meaningfulActivityAt: Date? = nil,
+         reminderResurfacedAt: Date? = nil) {
         self.entry = entry
         self.feedOrderAtRaw = feedOrderAtRaw
         self.meaningfulActivityAt = meaningfulActivityAt
+        self.reminderResurfacedAt = reminderResurfacedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -24,6 +27,8 @@ nonisolated struct FeedPageRow: Decodable {
         let c = try decoder.container(keyedBy: RawKeys.self)
         feedOrderAtRaw = try c.decode(String.self, forKey: .feed_order_at)
         meaningfulActivityAt = try c.decodeIfPresent(String.self, forKey: .meaningful_activity_at)
+            .flatMap { try? DatabaseTimestamp.parse($0) }
+        reminderResurfacedAt = try c.decodeIfPresent(String.self, forKey: .reminder_resurfaced_at)
             .flatMap { try? DatabaseTimestamp.parse($0) }
     }
 }
@@ -113,6 +118,8 @@ final class FeedStore: ObservableObject {
 
     private var activityOrder: [UUID: ActivityOrder] = [:]
     @Published private var meaningfulActivity: [UUID: Date] = [:]
+    @Published private var reminderOrder: [UUID: Date] = [:]
+    @Published private var localReminderOrder: [UUID: Date] = [:]
     private var accessInvalidationRevision: [UUID: Int] = [:]
     private var provisionalReplies: [UUID: UUID] = [:]
     private var provisionalRoots: [UUID] = []
@@ -206,7 +213,7 @@ final class FeedStore: ObservableObject {
         let protect = entryWrites?.protectPage()
         let rows: [FeedPageRow]
         if multiplayerEnabled && scope == .all {
-            rows = try await supabase.rpc("multiplayer_feed_page_130", params: MultiplayerPageParams(
+            rows = try await supabase.rpc("multiplayer_feed_page_146", params: MultiplayerPageParams(
                 p_limit: limit, p_before_order_at: before?.raw, p_before_id: before?.id
             )).execute().value
         } else {
@@ -537,6 +544,7 @@ final class FeedStore: ObservableObject {
     func mergeActivityPage(_ rows: [FeedPageRow], isHistory: Bool) {
         var displayed = entries
         var currentActivity = meaningfulActivity
+        var currentReminders = reminderOrder
         var buffered = Dictionary(pendingArrivals.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var indices = Dictionary(uniqueKeysWithValues: displayed.enumerated().map { ($0.element.id, $0.offset) })
         let anchor = visibleAnchorID.flatMap { id in displayed.first { $0.id == id } } ?? displayed.first
@@ -545,9 +553,10 @@ final class FeedStore: ObservableObject {
             guard !deletedIds.contains(id) else { continue }
             let order = ActivityOrder(raw: row.feedOrderAtRaw, fallback: row.entry.created_at)
             let oldOrder = activityOrder[id]?.instant
-            if let oldOrder, oldOrder > order.instant { continue }
+            if let oldOrder, oldOrder > order.instant, !row.entry.isTombstone { continue }
             activityOrder[id] = order
             currentActivity[id] = row.meaningfulActivityAt
+            currentReminders[id] = row.reminderResurfacedAt
             if row.entry.isTombstone || row.entry.isContentHidden { newArrivalIDs.remove(id) }
             if let index = indices[id] {
                 displayed[index] = row.entry
@@ -568,6 +577,7 @@ final class FeedStore: ObservableObject {
         }
         loadedIds = Set(displayed.map(\.id))
         if meaningfulActivity != currentActivity { meaningfulActivity = currentActivity }
+        if reminderOrder != currentReminders { reminderOrder = currentReminders }
         if entries != displayed { entries = displayed }
         let staged = buffered.values.sorted { activityPrecedes($0, $1) }
         if pendingArrivals != staged { pendingArrivals = staged }
@@ -582,13 +592,35 @@ final class FeedStore: ObservableObject {
     }
 
     private func activityPrecedes(_ a: Entry, _ b: Entry) -> Bool {
-        let first = activityOrder[a.id]?.instant ?? a.created_at
-        let second = activityOrder[b.id]?.instant ?? b.created_at
+        let first = effectiveOrder(for: a)
+        let second = effectiveOrder(for: b)
         return first == second ? a.id.uuidString > b.id.uuidString : first > second
     }
 
+    private func effectiveOrder(for entry: Entry) -> Date {
+        let base = activityOrder[entry.id]?.instant ?? entry.created_at
+        guard !entry.isTombstone, !entry.isContentHidden else { return base }
+        return max(base, localReminderOrder[entry.id] ?? .distantPast)
+    }
+
+    func reminderResurfacedAt(for id: UUID) -> Date? {
+        switch (reminderOrder[id], localReminderOrder[id]) {
+        case let (remote?, local?): max(remote, local)
+        case let (remote, local): remote ?? local
+        }
+    }
+
+    @discardableResult
+    func applyReminderOccurrences(_ dates: [UUID: Date]) -> Bool {
+        guard usesActivityOrder, belongsToSession, localReminderOrder != dates else { return false }
+        let addedOccurrence = dates.contains { id, date in date > (localReminderOrder[id] ?? .distantPast) }
+        localReminderOrder = dates
+        if canSettleActivity { settleActivity() }
+        return addedOccurrence
+    }
+
     private func settleActivity() {
-        guard !activityOrder.isEmpty || !provisionalRoots.isEmpty else { return }
+        guard !activityOrder.isEmpty || !localReminderOrder.isEmpty || !provisionalRoots.isEmpty else { return }
         let provisional = Set(provisionalReplies.values).union(confirmedReplies.values)
         let byID = Dictionary((entries + pendingArrivals).map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         // A local reply can put its existing root at the front while offline.

@@ -76,21 +76,28 @@ struct ActivityCenterLoadTests {
         #expect(store.presentation(for: row) == nil)
     }
 
-    @Test func resolvedPreviewIsAvailableBeforeTheActivityPagePublishes() async {
+    @Test func authorizedPagePublishesWhileExactPreviewIsStillLoading() async {
         let viewer = UUID(), root = UUID(), shared = UUID()
         let row = MultiplayerActivity(id: UUID(), kind: "entry_shared", entry_id: root, created_at: .now,
                                       root_id: root, root_label: "Root context")
+        var preview: CheckedContinuation<[Entry], Never>?
         let transport = PageTransport()
         let store = ActivityCenterStore(repository: nil, viewer: viewer, currentViewer: { viewer },
                                         fetchPage: transport.load, fetchPreviewEntries: { _ in
-            [entry(id: root, root: root, owner: viewer, content: "Whole entry", shared: shared)]
+            await withCheckedContinuation { preview = $0 }
         })
         let fetching = Task { await store.refresh() }
         await transport.waitForRequests(1)
         #expect(store.rows.isEmpty)
         transport.respond(.success([row]))
-        await fetching.value
+        for _ in 0..<200 where preview == nil {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
         #expect(store.rows == [row])
+        #expect(store.state == .loaded)
+        #expect(store.presentation(for: row) == nil)
+        preview?.resume(returning: [entry(id: root, root: root, owner: viewer, content: "Whole entry", shared: shared)])
+        await fetching.value
         #expect(store.presentation(for: row)?.preview == "Whole entry")
     }
 

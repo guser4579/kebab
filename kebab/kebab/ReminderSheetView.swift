@@ -614,6 +614,7 @@ struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
     let title: String
     var role: ButtonRole? = nil
     var stackTrailingAtAccessibilitySize = false
+    var showsIcon = true
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let icon: () -> Glyph
@@ -623,10 +624,12 @@ struct EntryPartialSheetRow<Glyph: View, Trailing: View>: View {
         let foreground = role == .destructive ? Style.Color.destructive : Style.Color.primaryText
         Button(role: role, action: action) {
             HStack(alignment: .center, spacing: Style.Spacing.x3) {
-                icon()
-                    .foregroundColor(foreground)
-                    .frame(width: Style.Icon.grid, height: Style.Icon.grid)
-                    .accessibilityHidden(true)
+                if showsIcon {
+                    icon()
+                        .foregroundColor(foreground)
+                        .frame(width: Style.Icon.grid, height: Style.Icon.grid)
+                        .accessibilityHidden(true)
+                }
 
                 if typeSize.isAccessibilitySize && stackTrailingAtAccessibilitySize {
                     VStack(alignment: .leading, spacing: Style.Spacing.base) {

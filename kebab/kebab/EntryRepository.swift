@@ -1,6 +1,11 @@
 import Foundation
 import Supabase
 
+nonisolated enum RootDeletionDisposition: String, Decodable {
+    case removed
+    case tombstone
+}
+
 final class EntryRepository {
 
     private let supabase: SupabaseClient
@@ -191,6 +196,13 @@ final class EntryRepository {
             subtree += children[row.id] ?? []
         }
         return attachments
+    }
+
+    /// The author-only RPC decides from the current tree under the root lock.
+    func deletePrivateRoot(id: UUID, mutationID: UUID) async throws -> RootDeletionDisposition {
+        try await supabase.rpc("delete_private_root_146", params: [
+            "p_entry_id": id, "p_mutation_id": mutationID
+        ]).execute().value
     }
 
     func deleteEntry(id: UUID) async throws {
