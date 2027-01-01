@@ -198,16 +198,7 @@ struct MultiplayerRepository {
     }
 
     func markReminderOpened(_ occurrence: ReminderOccurrence) async throws -> UUID? {
-        nonisolated struct Arguments: Encodable, Sendable {
-            let p_entry_id: UUID
-            let p_schedule_created_at: Date
-            let p_fire_at: Date
-            let p_expected_user: UUID
-        }
-        return try await supabase.rpc("mark_reminder_activity_read_128", params: Arguments(
-            p_entry_id: occurrence.entryId, p_schedule_created_at: occurrence.createdAt,
-            p_fire_at: occurrence.fireAt, p_expected_user: occurrence.userId
-        )).execute().value
+        try await ReminderAcknowledgementResult.write(occurrence, dismissNote: false, using: supabase).receipt_id
     }
 
     func changeActivity(_ change: ActivityChange) async throws {

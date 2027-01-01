@@ -26,7 +26,7 @@ nonisolated enum ReminderAuthorization: Equatable, Sendable {
 }
 
 /// The same schedule key used by the server's reminder receipt.
-nonisolated struct ReminderOccurrence: Codable, Equatable, Sendable {
+nonisolated struct ReminderOccurrence: Codable, Hashable, Sendable {
     let entryId: UUID
     let userId: UUID
     // Keep subsecond identity through both the notification payload and the
@@ -35,6 +35,21 @@ nonisolated struct ReminderOccurrence: Codable, Equatable, Sendable {
     private let fireTime: TimeInterval
     var createdAt: Date { Date(timeIntervalSinceReferenceDate: creationTime) }
     var fireAt: Date { Date(timeIntervalSinceReferenceDate: fireTime) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.entryId == rhs.entryId && lhs.userId == rhs.userId &&
+        lhs.createdMicroseconds == rhs.createdMicroseconds && lhs.fireMicroseconds == rhs.fireMicroseconds
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(entryId)
+        hasher.combine(userId)
+        hasher.combine(createdMicroseconds)
+        hasher.combine(fireMicroseconds)
+    }
+
+    private var createdMicroseconds: TimeInterval { DatabaseTimestamp.microseconds(createdAt) }
+    private var fireMicroseconds: TimeInterval { DatabaseTimestamp.microseconds(fireAt) }
 
     init(_ reminder: EntryReminder) {
         self.init(entryId: reminder.entryId, userId: reminder.userId,

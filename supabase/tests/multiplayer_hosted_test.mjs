@@ -24,6 +24,7 @@ import { runShareLinkActivity136 } from "./share_link_activity_136_test.mjs";
 import { runAppIconBadge137 } from "./app_icon_badge_137_test.mjs";
 import { runReminderActivity128 } from "./reminder_activity_128_test.mjs";
 import { runReliability146 } from "./reminder_feed_and_private_root_146.mjs";
+import { verifyDeviceRefinement147 } from "./device_refinement_147.mjs";
 
 const project = "bjhyaqjimicxtgulvnrl";
 const origin = `https://${project}.supabase.co`;
@@ -867,6 +868,31 @@ try {
   } else if (process.argv.includes("--reactions-127-native")) {
     stage = "native live reaction delivery";
     await runReactionsNative127({ request, signIn, observeShare, origin, publishable: keys.publishable });
+  } else if (process.argv.includes("--device-refinement-147")) {
+    stage = "authorized web preview sharing and exact reminder acknowledgement";
+    const photo = await readFile(process.argv[process.argv.indexOf("--device-refinement-147") + 1]);
+    const pdf = Buffer.from("%PDF-1.4\n%Kebab disposable fixture\n%%EOF\n");
+    await verifyDeviceRefinement147({
+      request, signIn,
+      async upload(user, path, mime) {
+        const bytes = mime === "image/jpeg" ? photo : pdf;
+        await expectStatus(await storageObject(user, "entry-files", path, {
+          method: "POST", type: mime, bytes
+        }), 200);
+        return bytes.length;
+      },
+      async canRead(user, path) {
+        // A fresh signing request checks Storage authorization after mutation
+        // without reusing an authenticated download's cached response.
+        const key = path.split("/").map(encodeURIComponent).join("/");
+        const response = await fetch(`${origin}/storage/v1/object/sign/entry-files/${key}`, {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(20_000), body: JSON.stringify({ expiresIn: 30 }),
+          headers: { apikey: keys.publishable, Authorization: `Bearer ${user.jwt}`, "Content-Type": "application/json" }
+        });
+        await response.body?.cancel();
+        return response.ok;
+      }
+    });
   } else if (process.argv.includes("--reliability-146")) {
     await runReliability146({ request, signIn, onStage: value => { stage = value; console.log(value); } });
   } else if (process.argv.includes("--activity-polish-128")) {
@@ -883,7 +909,7 @@ try {
   const message = error instanceof Error ? error.message : "";
   const details = message.match(/^(?:Unexpected HTTP \d{3}(?: \([a-z0-9_]+\))?\.|Signed download content mismatch|Realtime (?:subscription timed out|connection failed|removed the subscription|Postgres Changes unavailable))$/i)?.[0];
   const testFrame = error instanceof Error
-    ? error.stack?.split("\n").map(line => line.match(/multiplayer_(?:activity_(?:authorization|center)|client_100|client_102|invitation_11[34]|hosted)_test[.]mjs:\d+/)?.[0]).find(Boolean)
+    ? error.stack?.split("\n").map(line => line.match(/(?:multiplayer_(?:activity_(?:authorization|center)|client_100|client_102|invitation_11[34]|hosted)_test|device_refinement_147)[.]mjs:\d+/)?.[0]).find(Boolean)
     : undefined;
   console.error(`Hosted verification failed during ${stage}.${details ? ` ${details}` : ""}${testFrame ? ` Check ${testFrame}.` : ""}`);
 } finally {

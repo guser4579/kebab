@@ -1,25 +1,21 @@
+import OSLog
 import PhotosUI
 import SwiftUI
 import Supabase
 import UniformTypeIdentifiers
 
-nonisolated enum InvitationAttachmentBlock: Equatable {
-    case legacy, unavailable
+nonisolated enum InvitationShareBlock: Equatable {
+    case unsupportedAttachment, unavailableAttachment, unavailableEntry
 
     init?(serverCode: String?) {
         switch serverCode {
-        case "K1181": self = .legacy
-        case "K1182": self = .unavailable
+        case "K1181", "55000": self = .unsupportedAttachment
+        case "K1182": self = .unavailableAttachment
+        case "42501", "22023": self = .unavailableEntry
         default: return nil
         }
     }
 
-    var message: String {
-        switch self {
-        case .legacy: "This entry contains an older attachment. Edit the entry and reattach the original file or photo to share it."
-        case .unavailable: "An attachment is unavailable. Edit the entry and reattach the original file or photo to share it."
-        }
-    }
 }
 
 struct MultiplayerShareView: View {
@@ -37,13 +33,14 @@ struct MultiplayerShareView: View {
     @State private var loadingPhoto = false
     @State private var busy = false
     @State private var failure: String?
-    @State private var attachmentBlock: InvitationAttachmentBlock?
+    @State private var shareBlock: InvitationShareBlock?
     @State private var task: Task<Void, Never>?
     @FocusState private var field: Field?
     @AccessibilityFocusState private var errorFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var notices: TransientNoticeCenter
     private enum Field { case name, email }
+    private static let sharingLog = Logger(subsystem: "com.sean.kebab", category: "Sharing")
 
     private var owner: UUID { entry.user_id }
     private var key: String { "\(owner).\(entry.id).reusable-invitation" }
@@ -52,7 +49,7 @@ struct MultiplayerShareView: View {
         feedViewModel.currentUserId == owner && feedViewModel.multiplayer?.supabase.auth.currentSession?.user.id == owner
     }
     private var title: String? {
-        if attachmentBlock != nil { return "Entry can’t be shared" }
+        if shareBlock != nil { return "Entry can’t be shared" }
         return switch flow.step {
         case .menu: nil
         case .email: "Share by email"
@@ -65,12 +62,9 @@ struct MultiplayerShareView: View {
         EntryPartialSheet(title: title, contentHandlesScrolling: true, onDismiss: onDismiss) {
             IntrinsicSheetScroll {
                 VStack(spacing: 0) {
-                    if let attachmentBlock {
-                        explanation(attachmentBlock.message)
-                            .accessibilityIdentifier("share-attachment-block")
-                            .accessibilityFocused($errorFocused)
-                            .padding(.bottom, Style.Spacing.x3)
+                    if shareBlock != nil {
                         EntryPartialSheetPrimary(title: "Done", action: onDismiss)
+                            .accessibilityFocused($errorFocused)
                     } else {
                         if let failure {
                             explanation(failure)
@@ -98,7 +92,7 @@ struct MultiplayerShareView: View {
         }
         .onDisappear { task?.cancel() }
         .onChange(of: failure) { _, error in errorFocused = error != nil }
-        .onChange(of: attachmentBlock) { _, block in errorFocused = block != nil }
+        .onChange(of: shareBlock) { _, block in errorFocused = block != nil }
         .task(id: pickerItem) {
             guard let item = pickerItem else { return }
             loadingPhoto = true
@@ -367,14 +361,14 @@ struct MultiplayerShareView: View {
         } catch {
             guard active else { return }
             let code = (error as? PostgrestError)?.code
-            if let block = InvitationAttachmentBlock(serverCode: code) {
-                attachmentBlock = block
+            if let block = InvitationShareBlock(serverCode: code) {
+                Self.sharingLog.notice("Invitation rejected by sharing validation (\(code ?? "unknown", privacy: .public))")
+                shareBlock = block
                 return
             }
             let message: String
             switch code {
             case "54000": message = "Sharing limit reached. Try again later."
-            case "42501": message = "Only the owner can share this entry."
             default:
                 if case FunctionsError.httpError(400, _) = error, address != nil {
                     message = "Check the email address and try again."
@@ -680,13 +674,13 @@ struct MultiplayerActivityView: View {
                             .foregroundStyle(Style.Color.secondary)
                     }
                     if !isReminder {
-                        let needsExactPreview = disclosure == nil && ActivityReplyPreview.Target(row) != nil
                         let preview = previewLabel(for: row, rootContext: disclosure != nil && !indented)
-                        if preview != nil || needsExactPreview {
+                        let reservesChildPreview = indented && ActivityReplyPreview.Target(row) != nil
+                        if preview != nil || reservesChildPreview {
                             Text(preview ?? " ")
                                 .font(Style.Typography.meta())
                                 .foregroundStyle(Style.Color.secondary)
-                                .lineLimit(2, reservesSpace: needsExactPreview)
+                                .lineLimit(2, reservesSpace: reservesChildPreview)
                                 .accessibilityHidden(preview == nil)
                         }
                     }

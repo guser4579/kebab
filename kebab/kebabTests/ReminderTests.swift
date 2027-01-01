@@ -41,6 +41,15 @@ final class FakeReminderRepository: ReminderSyncing, @unchecked Sendable {
         deletedIds.append(entryId)
         rows[entryId] = nil
     }
+
+    func acknowledge(_ acknowledgement: ReminderAcknowledgement) async throws -> Bool {
+        if isOffline { throw Offline() }
+        let identity = acknowledgement.occurrence
+        guard var reminder = rows[identity.entryId], ReminderOccurrence(reminder) == identity else { return false }
+        acknowledgement.apply(to: &reminder)
+        rows[identity.entryId] = reminder
+        return true
+    }
 }
 
 /// Stand-in for the notification centre. Keyed by entry id, which is how
@@ -241,6 +250,64 @@ struct ReminderTests {
         let reopened = Self.makeHarness(now: reminder.fireAt, persistence: harness.persistence, repository: repository)
         await reopened.initialRefresh?.value
         #expect(reopened.store.feedOccurrences[id] == reminder.fireAt)
+    }
+
+    @Test func legacyAcknowledgementSurvivesOfflineAndKeepsFeedChronology() async throws {
+        let fire = try DatabaseTimestamp.parse("2026-02-02T10:05:00.654321Z")
+        let creation = try DatabaseTimestamp.parse("2026-01-01T10:05:00.987654Z")
+        #expect(DatabaseTimestamp.microsecondString(fire) == "2026-02-02T10:05:00.654321Z")
+        #expect(DatabaseTimestamp.microsecondString(creation) == "2026-01-01T10:05:00.987654Z")
+        let entry = UUID()
+        let legacy = EntryReminder(entryId: entry, userId: Self.user, fireAt: fire, mode: .scheduled,
+                                   note: "Return to the original", createdAt: creation)
+        let now = fire.addingTimeInterval(86_400)
+        let repository = FakeReminderRepository()
+        repository.rows[entry] = legacy
+        let first = Self.makeHarness(now: now, repository: repository)
+        await first.initialRefresh?.value
+        #expect(first.store.lifecycle(for: entry) == .firedUnread)
+        repository.isOffline = true
+        first.store.dismissNote(ReminderOccurrence(legacy))
+        #expect(first.store.lifecycle(for: entry) == .opened)
+        #expect(first.store.pendingNote(for: entry) == nil)
+        let reopened = Self.makeHarness(now: now, persistence: first.persistence, repository: repository)
+        await reopened.initialRefresh?.value
+        #expect(reopened.store.lifecycle(for: entry) == .opened)
+        #expect(reopened.store.pendingNote(for: entry) == nil)
+        #expect(reopened.store.feedOccurrences[entry] == fire)
+        #expect(ReminderFeedCue.isVisible(dueAt: fire, now: now))
+        #expect(!ReminderFeedCue.isVisible(dueAt: fire, now: fire.addingTimeInterval(ReminderFeedCue.duration)))
+        repository.isOffline = false
+        await reopened.store.refresh()
+        #expect(repository.rows[entry]?.acknowledgedAt != nil)
+        #expect(repository.rows[entry]?.noteDismissedAt != nil)
+    }
+
+    @Test func oldAcknowledgementCannotDismissANewOccurrenceEvenInTheSameMillisecond() async throws {
+        let fire = try DatabaseTimestamp.parse("2026-02-02T10:05:00.654321Z")
+        let nextFire = try DatabaseTimestamp.parse("2026-02-02T10:05:00.654322Z")
+        let now = fire.addingTimeInterval(1)
+        let entry = UUID()
+        let old = EntryReminder(entryId: entry, userId: Self.user, fireAt: fire, mode: .scheduled,
+                                note: "Old note", createdAt: fire.addingTimeInterval(-60))
+        var new = old
+        new.note = "New note"
+        new.fireAt = nextFire
+        #expect(ReminderOccurrence(old) != ReminderOccurrence(new))
+        let repository = FakeReminderRepository()
+        repository.rows[entry] = old
+        let harness = Self.makeHarness(now: now, repository: repository)
+        await harness.initialRefresh?.value
+        repository.isOffline = true
+        harness.store.dismissNote(ReminderOccurrence(old))
+        await harness.store.retryPendingActivityWrites()
+        repository.rows[entry] = new
+        repository.isOffline = false
+        await harness.store.refresh()
+        #expect(harness.store.lifecycle(for: entry) == .firedUnread)
+        #expect(harness.store.pendingNote(for: entry) == "New note")
+        harness.store.dismissNote(ReminderOccurrence(old))
+        #expect(harness.store.pendingNote(for: entry) == "New note")
     }
 
     // MARK: - Presets
@@ -781,7 +848,7 @@ struct ReminderTests {
     }
 
     @Test
-    func theNoteSurvivesDeliveryAndOpeningUntilItIsDismissed() async {
+    func theNoteSurvivesDeliveryAndOpeningUntilItIsDismissed() async throws {
         let harness = Self.makeHarness()
         let entry = Self.entry()
         let fireAt = harness.clock.now.addingTimeInterval(3600)
@@ -799,7 +866,8 @@ struct ReminderTests {
         // Opening ends unread — it does NOT take the note away.
         #expect(harness.store.pendingNote(for: entry.id) == "See if this still feels true.")
 
-        harness.store.dismissNote(entryId: entry.id)
+        let delivered = try #require(harness.store.reminder(for: entry.id))
+        harness.store.dismissNote(ReminderOccurrence(delivered))
         #expect(harness.store.pendingNote(for: entry.id) == nil)
         #expect(harness.store.reminder(for: entry.id)?.note == "See if this still feels true.")
     }
@@ -1266,11 +1334,11 @@ struct ReminderTests {
 }
 
 @Test func invitationRecoveryIsOnlyForDefinitiveAttachmentFailures() {
-    #expect(InvitationAttachmentBlock(serverCode: "K1181") == .legacy)
-    #expect(InvitationAttachmentBlock(serverCode: "K1182") == .unavailable)
-    #expect(InvitationAttachmentBlock(serverCode: "54000") == nil)
-    #expect(InvitationAttachmentBlock(serverCode: "42501") == nil)
-    #expect(InvitationAttachmentBlock(serverCode: nil) == nil)
+    #expect(InvitationShareBlock(serverCode: "K1181") == .unsupportedAttachment)
+    #expect(InvitationShareBlock(serverCode: "K1182") == .unavailableAttachment)
+    #expect(InvitationShareBlock(serverCode: "54000") == nil)
+    #expect(InvitationShareBlock(serverCode: "42501") == .unavailableEntry)
+    #expect(InvitationShareBlock(serverCode: nil) == nil)
 }
 
 @Suite

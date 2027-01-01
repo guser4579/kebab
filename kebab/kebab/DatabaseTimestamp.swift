@@ -11,6 +11,21 @@ nonisolated enum DatabaseTimestamp {
         return try utc.parse(value + "Z")
     }
 
+    /// Occurrence keys are compared to PostgreSQL timestamptz values, whose
+    /// precision exceeds the general ISO formatter's three fractional digits.
+    static func microsecondString(_ value: Date) -> String {
+        let microsPerSecond: TimeInterval = 1_000_000
+        let total = microseconds(value)
+        let seconds = floor(total / microsPerSecond)
+        let instant = Date(timeIntervalSince1970: seconds)
+        let fraction = Int(total - seconds * microsPerSecond)
+        return String(instant.ISO8601Format().dropLast()) + String(format: ".%06dZ", fraction)
+    }
+
+    static func microseconds(_ value: Date) -> TimeInterval {
+        (value.timeIntervalSince1970 * 1_000_000).rounded()
+    }
+
     static func options() -> SupabaseClientOptions {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in

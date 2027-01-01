@@ -443,15 +443,15 @@ struct MainAppView: View {
 
     private func presentReminderDeepLink(_ entry: Entry, occurrence: ReminderOccurrence?) {
         if let occurrence {
-            activityStore.markReminderOpened(occurrence)
-            Task {
-                await activityStore.sync()
-                await refreshActivityBell()
+            if let schedule = reminderStore.reminder(for: entry.id), ReminderOccurrence(schedule) == occurrence {
+                reminderStore.markOpened(entryId: entry.id)
+            } else {
+                activityStore.markReminderOpened(occurrence)
+                Task {
+                    await activityStore.sync()
+                    await refreshActivityBell()
+                }
             }
-        }
-        if let occurrence, let schedule = reminderStore.reminder(for: entry.id),
-           ReminderOccurrence(schedule) == occurrence {
-            reminderStore.markOpened(entryId: entry.id)
         }
         reminderDeepLinkEntry = entry
         isReminderDeepLinkActive = true
@@ -577,7 +577,7 @@ struct MainAppView: View {
               let entry = await authorizedActivityEntry(id),
               activityPath.last == .center else { return false }
         if let reminderFireAt, let schedule = reminderStore.reminder(for: id),
-           abs(schedule.fireAt.timeIntervalSince(reminderFireAt)) < 0.001 {
+           DatabaseTimestamp.microseconds(schedule.fireAt) == DatabaseTimestamp.microseconds(reminderFireAt) {
             reminderStore.markOpened(entryId: id)
         }
         pushActivityEntry(entry, openedReminder: reminderFireAt != nil)
@@ -1437,6 +1437,10 @@ struct MainAppView: View {
                     await replayInvitationAccessChanges()
                     await scopeCoordinator.store(for: .all).revalidateNewest(followingChange: false)
                 }
+            }
+            .onChange(of: reminderStore.acknowledgementRevision) { _, _ in
+                Task { await refreshActivityBell() }
+                if activityPath.contains(.center) { multiplayerActivityRefreshRevision &+= 1 }
             }
             // Child destinations and sheets suspend Search. Popping Search
             // itself discards the query, filters and viewport for this push.

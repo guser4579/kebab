@@ -9,9 +9,10 @@ const gateway = Number(process.env.KEBAB_LOCAL_GATEWAY_PORT);
 const origin = "http://127.0.0.1:" + gateway;
 const searchMotion = process.argv.includes("--search-motion");
 const reliability = process.argv.includes("--reliability-146");
+const deviceRefinement = process.argv.includes("--device-refinement-147");
 const tag = randomUUID().slice(0, 8);
 const [avery, blake, casey] = await Promise.all(["avery", "blake", "casey"].map(
-  name => login(name + "-" + (searchMotion ? "motion-145" : process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
+  name => login(name + "-" + (deviceRefinement ? "device-147" : searchMotion ? "motion-145" : process.argv.includes("--attachment-browse") ? "retrieval-144" : "retrieval-141") + "-" + tag + "@kebab.example")
 ));
 for (const [person, name] of [[avery, "Avery Fixture"], [blake, "Blake Fixture"], [casey, "Casey Fixture"]]) {
   await call("/rest/v1/profiles", {
@@ -121,6 +122,45 @@ if (reliability) {
   await add(avery, "146 Text-only link fixture");
 }
 
+let link147, reminder147;
+const avatar147 = deviceRefinement && process.env.KEBAB_RETRIEVAL_FIXTURE_JPEG
+  ? `${blake.id}/avatar-${randomUUID()}.jpg` : null;
+if (deviceRefinement) {
+  if (avatar147) await call("/rest/v1/profiles?id=eq." + blake.id, {
+    method: "PATCH", jwt: blake.jwt, body: { avatar_url: avatar147 }
+  });
+  link147 = await add(avery, "147 Public link with a preview");
+  await attach(link147, [{ type: "link", url: "https://example.org/archive", title: "Garden archive field guide",
+    image_url: "https://example.org/guide.jpg" }]);
+  const single = await add(avery, "147 Standalone activity context");
+  const sharing = await rpc(avery, "share_with_email", {
+    p_entry_id: single, p_email: blake.email, p_mutation_id: randomUUID(),
+    p_opaque_token: randomBytes(32).toString("base64url")
+  });
+  const replyID = randomUUID();
+  await rpc(blake, "append_reply", {
+    p_context_id: sharing.context_id, p_entry_id: replyID, p_parent_id: single,
+    p_mutation_id: replyID, p_content: "147 The garden opens again after the rain. The second path is much quieter in the evening."
+  });
+  const other = await add(avery, "147 One-line activity context");
+  const otherShare = await rpc(avery, "share_with_email", {
+    p_entry_id: other, p_email: blake.email, p_mutation_id: randomUUID(),
+    p_opaque_token: randomBytes(32).toString("base64url")
+  });
+  const shortReply = randomUUID();
+  await rpc(blake, "append_reply", { p_context_id: otherShare.context_id, p_entry_id: shortReply,
+    p_parent_id: other, p_mutation_id: shortReply, p_content: "147 Short reply." });
+
+  reminder147 = await add(avery, "147 Older reminded entry");
+  execFileSync("psql", ["-XAtq", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", String(gateway - 2),
+    "-U", "postgres", "-d", "postgres", "-v", "owner=" + avery.id, "-v", "entry=" + reminder147], {
+    input: `insert into public.entry_reminders(entry_id,user_id,fire_at,mode,note,created_at)
+      values (:'entry', :'owner', '2026-12-30T08:15:00.654321Z', 'scheduled',
+        '147 Read this original note again.', '2026-12-14T10:30:00.987654Z');`,
+    stdio: ["pipe", "ignore", "pipe"]
+  });
+}
+
 let offline = false;
 let delay = 0;
 let previewDelay = 0;
@@ -150,6 +190,25 @@ const server = createServer(async (req, res) => {
       previewDelay = Number(url.searchParams.get("ms") ?? 0);
       return res.end("OK");
     }
+    if (deviceRefinement && url.pathname === "/__test/reminder/147-state") {
+      const rows = await call("/rest/v1/rpc/entry_reminders_127", { method: "POST", jwt: avery.jwt, body: {} });
+      const row = rows.find(item => item.entry_id === reminder147);
+      return res.end(row?.note_dismissed_at && row?.acknowledged_at ? "acknowledged" : "unacknowledged");
+    }
+    if (deviceRefinement && url.pathname === "/__test/reminder/147-renew") {
+      const now = new Date();
+      await call("/rest/v1/rpc/write_entry_reminder_127", { method: "POST", jwt: avery.jwt, body: {
+        p_entry_id: reminder147, p_changed_at: now.toISOString(), p_reminder: {
+          fire_at: new Date(now.getTime() - 2000).toISOString(), created_at: now.toISOString(),
+          mode: "scheduled", note: "147 A different reminder occurrence."
+        }
+      } });
+      return res.end("OK");
+    }
+    if (deviceRefinement && url.pathname === "/__test/share/147-capability") {
+      // Record the exact Copy Link request from the owner’s local fixture.
+      return res.end(recipientInvitation ?? "");
+    }
     if (url.pathname === "/__test/delay") {
       delay = Math.min(4000, Math.max(0, parseInt(url.searchParams.get("ms") ?? 0, 10)));
       return res.end("OK");
@@ -160,6 +219,10 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
+    if (avatar147 && req.method === "GET" &&
+        url.pathname.startsWith("/storage/v1/object/") && url.pathname.endsWith("/entry-images/" + avatar147)) {
+      return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(photo);
+    }
     const signPrefix = "/storage/v1/object/sign/entry-files/";
     const signPhoto = storedPhotos.get(url.pathname.slice(signPrefix.length));
     if (url.pathname.startsWith(signPrefix) && signPhoto && req.method === "POST") {
@@ -195,7 +258,15 @@ const server = createServer(async (req, res) => {
         { id: childID, name: "Team Notes 141", parent_id: parentID, item_count: 1, updated_at: now }
       ] : []));
     }
+    const captureInvite = deviceRefinement && req.method === "POST" &&
+      url.pathname.endsWith("/multiplayer_create_invitation_114");
+    const chunks = [];
+    if (captureInvite) req.on("data", chunk => chunks.push(chunk));
     const upstream = proxy(url, { method: req.method, headers: req.headers }, response => {
+      if (captureInvite && response.statusCode === 200) {
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (body.p_entry_id === link147) recipientInvitation = body.p_opaque_token;
+      }
       res.writeHead(response.statusCode, response.headers);
       response.pipe(res);
     });
@@ -205,4 +276,5 @@ const server = createServer(async (req, res) => {
     res.writeHead(503).end();
   }
 });
+let recipientInvitation;
 server.listen(searchMotion ? 55593 : 55592, "127.0.0.1", () => console.log("Retrieval native fixture ready on loopback."));

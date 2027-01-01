@@ -453,7 +453,7 @@ private struct SharedActivityOverlineView: View {
 
     private var title: String {
         switch state {
-        case .reminder: "Reminder due"
+        case .reminder: "Reminded"
         case .unread(let count): "New activity · \(count)"
         case .active(let date): "Active · \(Style.Timestamp.relative(for: date, relativeTo: now))"
         case .lastActive(let date): "Last active · \(Style.Timestamp.relative(for: date, relativeTo: now))"

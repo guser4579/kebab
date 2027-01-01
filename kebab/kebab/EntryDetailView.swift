@@ -215,7 +215,7 @@ struct EntryDetailView: View {
                                            animationTrigger: reminderDismissIntent) {
                                 ReminderNoteBannerView(note: note) {
                                     reminderDismissIntent.toggle()
-                                    reminderStore.dismissNote(entryId: displayedRootEntry.id)
+                                    reminderStore.dismissNote(ReminderOccurrence(reminder))
                                 }
                             }
                         }
@@ -432,6 +432,12 @@ struct EntryDetailView: View {
         .onDisappear {
             if reminderStore.currentlyViewedEntryId == displayedRootEntry.id {
                 reminderStore.currentlyViewedEntryId = nil
+            }
+        }
+        .onChange(of: reminderStore.lifecycle(for: displayedRootEntry.id)) { _, state in
+            if state == .firedUnread, !activityOwnsReminderAcknowledgement,
+               reminderStore.currentlyViewedEntryId == displayedRootEntry.id {
+                reminderStore.markOpened(entryId: displayedRootEntry.id)
             }
         }
     }

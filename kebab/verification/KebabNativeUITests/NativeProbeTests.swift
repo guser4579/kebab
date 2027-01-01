@@ -7030,6 +7030,178 @@ extension NativeProbeTests {
         capture("145-before-collection-picker")
     }
 
+    func testDevice147Before() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        try captureDevice147Activity(name: "147-before-activity")
+        try openDevice147Share("147 Public link with a preview")
+        let failure = app.staticTexts["share-attachment-block"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        XCTAssertTrue(failure.label.contains("older attachment"))
+        capture("147-before-link-failure")
+    }
+
+    func testDevice147BeforeReminder() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        let root = app.staticTexts["147 Older reminded entry"]
+        scrollToBody(root, scrollWhileOffscreen: true)
+        let cue = app.descendants(matching: .any).matching(identifier: "reminder-feed-overline").firstMatch
+        XCTAssertTrue(cue.exists)
+        XCTAssertEqual(cue.label, "Reminder due")
+        capture("147-before-reminder")
+        tap(root)
+        tapVisible146(app.buttons["Dismiss reminder note"])
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertEqual(try device147Fixture("reminder/147-state"), "unacknowledged")
+        app.terminate()
+        app.launch()
+        scrollToBody(root, scrollWhileOffscreen: true)
+        tap(root)
+        XCTAssertTrue(app.buttons["Dismiss reminder note"].waitForExistence(timeout: 10))
+        capture("147-before-note-resurrected")
+    }
+
+    func testDevice147ActivityLight() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        try captureDevice147Activity(name: "147-activity-light", verifyHeight: true)
+    }
+
+    func testDevice147ActivityDarkLarge() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "dark")
+        try captureDevice147Activity(name: "147-activity-dark-large")
+    }
+
+    func testDevice147UnavailableAttachment() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        try openDevice147Share("146 Legacy image to reattach")
+        let heading = app.staticTexts["Entry can’t be shared"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Copy Link"].exists)
+        XCTAssertFalse(app.staticTexts["share-attachment-block"].exists)
+        XCTAssertFalse(app.staticTexts["Link copied"].exists)
+        capture("147-unavailable-done-only")
+        tapVisible146(app.buttons["Done"])
+        XCTAssertTrue(heading.waitForNonExistence(timeout: 8))
+    }
+
+    func testDevice147CopyLinkAndRecipient() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        try openDevice147Share("147 Public link with a preview")
+        XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 10))
+        capture("147-sender-link-copied")
+        let token = try device147Fixture("share/147-capability")
+        XCTAssertEqual(token.count, 43)
+        app.terminate()
+        app.launch()
+        tap(app.buttons["Settings"])
+        tap(app.buttons["Manage account"])
+        tap(app.buttons["Sign out"])
+        XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 10))
+        try launch(as: "blake", gateway: 55593, fixture: "device-147", appearance: "light")
+        XCTAssertFalse(app.staticTexts["147 Public link with a preview"].exists)
+        app.open(try XCTUnwrap(URL(string: "kebab-multiplayer://invite/" + token)))
+        let accept = app.buttons["invitation-accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 12))
+        capture("147-invitation-before-access")
+        tap(accept)
+        XCTAssertTrue(app.staticTexts["147 Public link with a preview"].waitForExistence(timeout: 12))
+        let card = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Garden archive field guide"
+        )).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        capture("147-recipient-web-preview")
+    }
+
+    func testDevice147ReminderOfflineReconnectAndNewOccurrence() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        let root = app.staticTexts["147 Older reminded entry"]
+        scrollToBody(root, scrollWhileOffscreen: true)
+        let cue = app.descendants(matching: .any).matching(identifier: "reminder-feed-overline").firstMatch
+        XCTAssertEqual(cue.label, "Reminded")
+        let dot = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@", "Came back for you")).firstMatch
+        XCTAssertTrue(dot.exists)
+        capture("147-old-reminded-unread")
+
+        try setVisual103("network/down", port: 55593)
+        defer { try? setVisual103("network/up", port: 55593) }
+        tap(root)
+        let dismiss = app.buttons["Dismiss reminder note"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
+        capture("147-note-before-dismissal")
+        tapVisible146(dismiss)
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 8))
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertFalse(dot.exists)
+        XCTAssertEqual(cue.label, "Reminded")
+        capture("147-acknowledged-overline")
+
+        app.terminate()
+        app.launch()
+        scrollToBody(root, scrollWhileOffscreen: true)
+        XCTAssertFalse(dot.exists)
+        tap(root)
+        XCTAssertFalse(dismiss.exists)
+        capture("147-offline-no-returning-note")
+        try setVisual103("network/up", port: 55593)
+        app.terminate()
+        app.launch()
+        let synced = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (try? self.device147Fixture("reminder/147-state")) == "acknowledged"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [synced], timeout: 16), .completed)
+        scrollToBody(root, scrollWhileOffscreen: true)
+        XCTAssertFalse(dot.exists)
+        tap(root)
+        XCTAssertFalse(dismiss.exists)
+        tap(app.buttons["Back"].firstMatch)
+
+        try setVisual103("reminder/147-renew", port: 55593)
+        app.terminate()
+        app.launch()
+        scrollToBody(root, scrollWhileOffscreen: true)
+        XCTAssertTrue(dot.waitForExistence(timeout: 12))
+        tap(root)
+        XCTAssertTrue(app.staticTexts["147 A different reminder occurrence."].waitForExistence(timeout: 8))
+        capture("147-new-occurrence")
+    }
+
+    private func device147Fixture(_ action: String) throws -> String {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:55593/__test/" + action))
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    private func captureDevice147Activity(name: String, verifyHeight: Bool = false) throws {
+        tap(app.buttons["notifications-bell"])
+        let rows = app.buttons.matching(identifier: "multiplayer-activity-row")
+        let short = rows.matching(NSPredicate(format: "label CONTAINS %@", "147 Short reply.")).firstMatch
+        let long = rows.matching(NSPredicate(format: "label CONTAINS %@", "147 The garden opens")).firstMatch
+        XCTAssertTrue(short.waitForExistence(timeout: 10))
+        XCTAssertTrue(long.waitForExistence(timeout: 10))
+        if verifyHeight { XCTAssertLessThan(short.frame.height, long.frame.height) }
+        print("\(name): single-line row height \(short.frame.height), multiline row height \(long.frame.height)")
+        capture(name)
+        let group = rows.matching(NSPredicate(format: "label CONTAINS %@", "replies on a shared entry")).firstMatch
+        if !group.isHittable { app.swipeUp() }
+        tapVisible146(group)
+        XCTAssertTrue(app.buttons.matching(identifier: "activity-group-item").firstMatch.waitForExistence(timeout: 8))
+        capture(name + "-expanded")
+        tap(app.buttons["Back"].firstMatch)
+    }
+
+    private func openDevice147Share(_ title: String) throws {
+        let field = openSearch141()
+        search141(title, field: field)
+        let result = match141(title)
+        XCTAssertTrue(result.waitForExistence(timeout: 12))
+        tap(result)
+        tapVisible146(app.buttons["Share entry"].firstMatch)
+        tapVisible146(app.buttons["Copy Link"].firstMatch)
+        if app.buttons["Skip"].waitForExistence(timeout: 4) {
+            tapVisible146(app.buttons["Skip"])
+            tapVisible146(app.buttons["Copy Link"].firstMatch)
+        }
+    }
+
     func testReliability146ReminderWhileOpenAndAfterOfflineRelaunch() throws {
         try setVisual103("reminder/arm", port: 55593)
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")

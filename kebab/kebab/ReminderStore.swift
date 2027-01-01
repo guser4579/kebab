@@ -15,6 +15,18 @@ protocol ReminderSyncing: AnyObject {
     func delete(entryId: UUID) async throws
     func upsert(_ reminder: EntryReminder, changedAt: Date, scheduleChange: Bool) async throws
     func delete(entryId: UUID, changedAt: Date) async throws
+    func acknowledge(_ acknowledgement: ReminderAcknowledgement) async throws -> Bool
+}
+
+nonisolated struct ReminderAcknowledgement: Codable, Equatable, Sendable {
+    let occurrence: ReminderOccurrence
+    let openedAt: Date
+    var dismissedAt: Date?
+
+    func apply(to reminder: inout EntryReminder) {
+        reminder.acknowledgedAt = reminder.acknowledgedAt ?? openedAt
+        reminder.noteDismissedAt = reminder.noteDismissedAt ?? dismissedAt
+    }
 }
 
 extension ReminderSyncing {
@@ -46,6 +58,7 @@ nonisolated struct ReminderMirror: Codable, Equatable {
     var personalEntryIds: [UUID]?
     var occurrences: [ReminderOccurrence]?
     var feedOccurrences: [UUID: Date]?
+    var pendingAcknowledgements: [ReminderAcknowledgement]?
 }
 
 final class LocalStoreReminderPersistence: ReminderPersisting {
@@ -111,6 +124,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// otherwise re-derived) so time-derived UI re-renders without polling.
     @Published private(set) var clockTick: Int = 0
     @Published private(set) var feedOccurrences: [UUID: Date] = [:]
+    @Published private(set) var acknowledgementRevision = 0
 
     /// The entry on screen right now. A reminder for it fires silently —
     /// the user is already where the reminder wanted to take them.
@@ -134,6 +148,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     private var pendingDates: [UUID: Date] = [:]
     private var pendingScheduleIds: Set<UUID> = []
     private var pendingRevisions: [UUID: UUID] = [:]
+    private var pendingAcknowledgements: [ReminderOccurrence: ReminderAcknowledgement] = [:]
     private var flushTask: Task<Void, Never>?
     private var refreshSequence = 0
     private var bodies: [UUID: String] = [:]
@@ -187,6 +202,25 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         pendingDates = mirror.pendingDates ?? [:]
         pendingScheduleIds = Set(mirror.pendingScheduleIds ?? mirror.pendingSyncIds)
         pendingRevisions = Dictionary(uniqueKeysWithValues: pendingSyncIds.union(pendingDeleteIds).map { ($0, UUID()) })
+        pendingAcknowledgements = Dictionary((mirror.pendingAcknowledgements ?? [])
+            .filter { $0.occurrence.userId == userId }.map { ($0.occurrence, $0) },
+            uniquingKeysWith: { $1.dismissedAt == nil ? $0 : $1 })
+        // Earlier builds queued acknowledgements as edits to the schedule.
+        // Recover those edits with the exact occurrence stored in the mirror.
+        for id in pendingSyncIds.subtracting(pendingScheduleIds) {
+            guard let reminder = reminders[id], let opened = reminder.acknowledgedAt ?? reminder.noteDismissedAt else { continue }
+            let occurrence = ReminderOccurrence(reminder)
+            pendingAcknowledgements[occurrence] = ReminderAcknowledgement(
+                occurrence: occurrence, openedAt: opened, dismissedAt: reminder.noteDismissedAt)
+            pendingSyncIds.remove(id)
+            pendingDates.removeValue(forKey: id)
+            pendingRevisions.removeValue(forKey: id)
+        }
+        for (occurrence, acknowledgement) in pendingAcknowledgements {
+            guard var current = reminders[occurrence.entryId], ReminderOccurrence(current) == occurrence else { continue }
+            acknowledgement.apply(to: &current)
+            reminders[occurrence.entryId] = current
+        }
         personalEntries = Set(mirror.personalEntryIds ?? [])
         bodies = Dictionary(
             mirror.bodies.compactMap { key, value in
@@ -208,7 +242,8 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             pendingDates: pendingDates,
             pendingScheduleIds: Array(pendingScheduleIds),
             personalEntryIds: Array(personalEntries),
-            feedOccurrences: feedOccurrences
+            feedOccurrences: feedOccurrences,
+            pendingAcknowledgements: Array(pendingAcknowledgements.values)
         )
         persistence.save(mirror, key: storageKey)
     }
@@ -245,6 +280,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         guard !Task.isCancelled, userId == occurrence.userId,
               let reminder = reminders[occurrence.entryId], ReminderOccurrence(reminder) == occurrence else { return }
         recordDueFeedOccurrences()
+        if currentlyViewedEntryId == occurrence.entryId { markOpened(entryId: occurrence.entryId) }
     }
 
     // MARK: - Reads
@@ -360,25 +396,29 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
 
     /// The user revisited a delivered entry — the unread state ends here.
     func markOpened(entryId: UUID) {
-        guard var reminder = reminders[entryId] else { return }
-        guard reminder.fireAt <= now(), reminder.acknowledgedAt == nil else { return }
-        reminder.acknowledgedAt = now()
-        reminders[entryId] = reminder
-        pendingSyncIds.insert(entryId)
-        markWrite(for: entryId)
-        if foregroundDelivery?.entryId == entryId { foregroundDelivery = nil }
-        persist()
-        Task { await flushPendingWrites() }
+        guard let reminder = reminders[entryId] else { return }
+        acknowledge(ReminderOccurrence(reminder), dismissNote: false)
     }
 
     /// The user dismissed the delivered note banner — the last piece of
     /// reminder UI for this entry goes away.
-    func dismissNote(entryId: UUID) {
-        guard var reminder = reminders[entryId], reminder.noteDismissedAt == nil else { return }
-        reminder.noteDismissedAt = now()
-        reminders[entryId] = reminder
-        pendingSyncIds.insert(entryId)
-        markWrite(for: entryId)
+    func dismissNote(_ occurrence: ReminderOccurrence) {
+        acknowledge(occurrence, dismissNote: true)
+    }
+
+    private func acknowledge(_ occurrence: ReminderOccurrence, dismissNote: Bool) {
+        guard userId == occurrence.userId, var reminder = reminders[occurrence.entryId],
+              ReminderOccurrence(reminder) == occurrence, reminder.fireAt <= now(),
+              reminder.acknowledgedAt == nil || (dismissNote && reminder.noteDismissedAt == nil) else { return }
+        let instant = now()
+        let acknowledgement = ReminderAcknowledgement(
+            occurrence: occurrence, openedAt: reminder.acknowledgedAt ?? instant,
+            dismissedAt: dismissNote ? instant : reminder.noteDismissedAt)
+        acknowledgement.apply(to: &reminder)
+        reminders[occurrence.entryId] = reminder
+        pendingAcknowledgements[occurrence] = acknowledgement
+        refreshSequence += 1
+        if foregroundDelivery?.occurrence == occurrence { foregroundDelivery = nil }
         persist()
         Task { await flushPendingWrites() }
     }
@@ -392,7 +432,9 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
     /// exists. Called only after a delete the server confirmed.
     func handleEntryDeleted(id: UUID) {
         let removedFeedOccurrence = feedOccurrences.removeValue(forKey: id) != nil
-        if removedFeedOccurrence { persist() }
+        let hadAcknowledgements = pendingAcknowledgements.count
+        pendingAcknowledgements = pendingAcknowledgements.filter { $0.key.entryId != id }
+        if removedFeedOccurrence || pendingAcknowledgements.count != hadAcknowledgements { persist() }
         guard reminders[id] != nil else { return }
         reminders[id] = nil
         bodies[id] = nil
@@ -425,7 +467,19 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             let serverRows = try await repository.fetchAll()
             guard request == refreshSequence else { return }
             var merged: [UUID: EntryReminder] = [:]
-            for row in serverRows where !pendingDeleteIds.contains(row.entryId) {
+            for var row in serverRows where row.userId == userId && !pendingDeleteIds.contains(row.entryId) {
+                let occurrence = ReminderOccurrence(row)
+                if let local = reminders[row.entryId], ReminderOccurrence(local) == occurrence {
+                    if pendingAcknowledgements[occurrence] == nil,
+                       let opened = local.acknowledgedAt ?? local.noteDismissedAt,
+                       row.acknowledgedAt == nil || (row.noteDismissedAt == nil && local.noteDismissedAt != nil) {
+                        pendingAcknowledgements[occurrence] = ReminderAcknowledgement(
+                            occurrence: occurrence, openedAt: opened, dismissedAt: local.noteDismissedAt)
+                    }
+                    row.acknowledgedAt = row.acknowledgedAt ?? local.acknowledgedAt
+                    row.noteDismissedAt = row.noteDismissedAt ?? local.noteDismissedAt
+                }
+                pendingAcknowledgements[occurrence]?.apply(to: &row)
                 merged[row.entryId] = row
             }
             // Local writes that haven't reached the server yet outrank the
@@ -437,6 +491,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             bodies = bodies.filter { merged[$0.key] != nil }
             personalEntries.formIntersection(merged.keys)
             persist()
+            if !pendingAcknowledgements.isEmpty { Task { await flushPendingWrites() } }
         } catch {
             // Offline: the mirror remains the truth. Scheduling still gets
             // reconciled below from whatever we hold.
@@ -462,6 +517,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         pendingDeleteIds.remove(entryId)
         pendingDates.removeValue(forKey: entryId)
         pendingRevisions.removeValue(forKey: entryId)
+        pendingAcknowledgements = pendingAcknowledgements.filter { $0.key.entryId != entryId }
         if deepLinkEntryId == entryId { deepLinkEntryId = nil }
         if foregroundDelivery?.entryId == entryId { foregroundDelivery = nil }
         persist()
@@ -480,11 +536,39 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
             return
         }
         let task = Task { [weak self] in
-            if let self { await self.processWrites() }
+            if let self {
+                await self.processWrites()
+                await self.processAcknowledgements()
+            }
         }
         flushTask = task
         await task.value
         flushTask = nil
+    }
+
+    private func processAcknowledgements() async {
+        var attempted = Set<ReminderOccurrence>()
+        var committed = false
+        while let (occurrence, acknowledgement) = pendingAcknowledgements.first(where: {
+            $0.key.userId == userId && !pendingSyncIds.contains($0.key.entryId) && !attempted.contains($0.key)
+        }) {
+            attempted.insert(occurrence)
+            do {
+                let matched = try await repository.acknowledge(acknowledgement)
+                guard occurrence.userId == userId else { return }
+                committed = matched || committed
+                if pendingAcknowledgements[occurrence] != acknowledgement { attempted.remove(occurrence) }
+            } catch {
+                if (error as? PostgrestError)?.code == "PT404", pendingAcknowledgements[occurrence] == acknowledgement {
+                    handleAccessLoss(entryId: occurrence.entryId)
+                }
+                continue
+            }
+            guard pendingAcknowledgements[occurrence] == acknowledgement else { continue }
+            pendingAcknowledgements.removeValue(forKey: occurrence)
+            persist()
+        }
+        if committed { acknowledgementRevision += 1 }
     }
 
     private func processWrites() async {
@@ -619,7 +703,7 @@ final class ReminderStore: ObservableObject, ReminderEventReceiving {
         // Time-derived state just changed for this entry.
         recordDueFeedOccurrences()
         clockTick += 1
-        guard let reminder = reminders[entryId] else {
+        guard let reminder = reminders[entryId], reminder.acknowledgedAt == nil else {
             // Delivery for something we no longer track (removed elsewhere,
             // entry deleted): swallow it rather than show a dead banner.
             return true
