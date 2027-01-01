@@ -7081,6 +7081,10 @@ extension NativeProbeTests {
         let child = app.buttons["Team Notes 141"].firstMatch
         XCTAssertTrue(child.waitForExistence(timeout: 8))
         tap(child)
+        let childBreadcrumb = tabs.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch
+        XCTAssertTrue(childBreadcrumb.waitForExistence(timeout: 8))
+        XCTAssertTrue(childBreadcrumb.isSelected)
+        XCTAssertTrue(app.buttons["sheet-grabber"].waitForNonExistence(timeout: 8))
         field = openSearch141()
         XCTAssertTrue(app.buttons["search-recent-files"].exists)
         XCTAssertFalse(app.buttons["search-scope"].exists)
@@ -7165,13 +7169,20 @@ extension NativeProbeTests {
     func testMotion145RichFeedAnchor() throws {
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
         let title = "Rich motion " + UUID().uuidString.prefix(6)
-        let lines = [String(title), "", "**Strong reading cue**", ""] +
-            (1...12).map { "- [ ] Step \($0) in the checklist" }
-        let editor = app.textViews["composer-editor"].firstMatch
-        clearComposerFixtureIfNeeded(editor)
-        tap(editor)
-        editor.typeText(lines.joined(separator: "\n"))
-        tap(app.buttons["Send entry"].firstMatch)
+        let steps = (1...12).map { "Step \($0) in the checklist" }.joined(separator: "\n")
+        let draft = app.textViews["composer-editor"].firstMatch
+        clearComposerFixtureIfNeeded(draft)
+        tap(draft)
+        draft.typeText(String(title))
+        openRichText()
+        let editor = app.textViews["full-screen-text-editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        editor.typeText("\n")
+        let checklist = app.buttons["Checklist"]
+        tap(checklist)
+        XCTAssertTrue(checklist.isSelected)
+        editor.typeText(steps)
+        tap(app.buttons["full-screen-editor-submit"])
         let top = app.staticTexts[String(title)].firstMatch
         let jump = app.buttons["Jump to newest entry"]
         if !top.waitForExistence(timeout: 3), jump.isHittable { tap(jump) }
@@ -7190,7 +7201,7 @@ extension NativeProbeTests {
         XCTAssertTrue(pill.waitForExistence(timeout: 8))
         XCTAssertEqual(top.frame.minY, topY, accuracy: 1)
         let lastItem = app.buttons["Step 12 in the checklist"].firstMatch
-        XCTAssertTrue(lastItem.exists)
+        XCTAssertTrue(lastItem.waitForExistence(timeout: 8))
         capture("145-rich-expanded")
         tap(pill)
         XCTAssertTrue(pill.waitForNonExistence(timeout: 8))
