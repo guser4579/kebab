@@ -3289,6 +3289,12 @@ final class NativeProbeTests: XCTestCase {
 
     private func verifyCompactShareAndKeyboard(gateway: Int, fixture: String) throws {
         try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: "dark")
+        if fixture == "motion-145" {
+            let personal = app.staticTexts["145 Motion reference entry"]
+            scrollToBody(personal, scrollWhileOffscreen: true)
+            tap(personal)
+            XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
+        }
         try repeatShare144(name: "compact")
         let share = app.buttons["Share entry"].firstMatch
         tap(share)
@@ -7083,6 +7089,46 @@ extension NativeProbeTests {
         XCTAssertFalse(audience.isSelected)
         XCTAssertFalse(sort.isSelected)
         capture("145-search-fresh-from-child")
+    }
+
+    func testSearch145SpacingDark() throws {
+        try verifySearch145Spacing(appearance: "dark")
+    }
+
+    func testSearch145SpacingLight() throws {
+        try verifySearch145Spacing(appearance: "light")
+    }
+
+    private func verifySearch145Spacing(appearance: String) throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: appearance)
+        let field = openSearch141()
+        search141("Foxen", field: field)
+        let result = match141("Foxen workflow")
+        XCTAssertTrue(result.waitForExistence(timeout: 12))
+        tap(result)
+        tap(app.buttons["Back"].firstMatch)
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        tap(app.buttons["Clear search"])
+        XCTAssertTrue(app.buttons["Clear recent searches"].waitForExistence(timeout: 8))
+        let random = app.buttons["search-random"]
+        let collections = app.buttons["search-collections"]
+        let history = app.staticTexts["Recent searches"]
+        XCTAssertEqual(collections.frame.minY - random.frame.maxY, 16, accuracy: 1)
+        XCTAssertGreaterThan(history.frame.minY - collections.frame.maxY, 16)
+        capture("145-landing-spacing")
+        tap(collections)
+        let parent = app.buttons["Research 141"]
+        let child = app.buttons["Team Notes 141"]
+        XCTAssertTrue(parent.waitForExistence(timeout: 8))
+        XCTAssertTrue(child.exists)
+        XCTAssertGreaterThanOrEqual(parent.frame.height, 47.5)
+        XCTAssertEqual(parent.frame.height, child.frame.height, accuracy: 1)
+        XCTAssertEqual(parent.frame.maxY, child.frame.minY, accuracy: 1)
+        XCTAssertEqual(child.frame.minX - parent.frame.minX, 16, accuracy: 1)
+        capture("145-collection-spacing")
+        tap(child)
+        XCTAssertTrue(app.scrollViews["collection-navigation"].buttons
+            .matching(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch.waitForExistence(timeout: 8))
     }
 
     func testSearch145RecentsAndPaging() throws {
