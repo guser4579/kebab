@@ -127,6 +127,13 @@ deferred decisions in the audit and keep the approved implementation.
 
 ## Notification design and delivery standards
 
+Standalone Activity rows use the accordion parent's symmetric row inset.
+Center the avatar or reminder symbol and unread dot on the complete
+visible byline, action and preview. Limit previews to two lines and
+measure the lines that actually render. Accordion children retain their
+indented layout. Keep first receipt presentation independent of exact
+preview reads and use the existing disclosure for parent expansion.
+
 Use the established Activity byline for actor and time, the body role for the
 action, and the secondary preview role for the exact readable target. Group
 rows retain their existing entry context, avatar, disclosure, unread rail and
@@ -140,6 +147,27 @@ content in memory from authorized client reads. `ActivityTargetExposure`
 keeps the read threshold consistent for exact visible targets. Preview,
 system delivery and receipt acknowledgement each have their own lifecycle.
 [Notification discovery](NOTIFICATION-DISCOVERY.md)
+
+### Durable reminder acknowledgement
+
+An occurrence uses the viewer, entry and exact scheduled and creation
+instants. Encode the PostgreSQL key at microsecond precision. The
+account-scoped acknowledgement outbox retains the occurrence independently
+of the current schedule. The server writes read and dismissal monotonically
+and updates the matching eligible Activity receipt. The canonical
+reminder-note conceal still uses the existing 200 ms ease-out. “Reminded”
+retains its seven-day feed context and chronology after the unread state
+and note clear.
+
+### Sharing saved web previews
+
+Keep ordinary web destinations and their authorized preview metadata in
+the protected entry projection. Keep Kebab references on the existing
+reference path. Storage objects use the existing authorized media
+contract. Drop protected storage URLs from optional preview metadata.
+Terminal validation shows “Entry can’t be shared” and Done on the
+existing contextual sheet. Record the error code internally without
+logging URLs, tokens or attachment names.
 
 ## Larger text and aligned controls
 

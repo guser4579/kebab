@@ -219,8 +219,15 @@ const server = createServer(async (req, res) => {
       return res.end("OK");
     }
     if (offline) return req.socket.destroy();
-    if (avatar147 && req.method === "GET" &&
-        url.pathname.startsWith("/storage/v1/object/") && url.pathname.endsWith("/entry-images/" + avatar147)) {
+    if (avatar147 && req.method === "POST" && url.pathname === "/storage/v1/object/sign/entry-images/" + avatar147) {
+      const jwt = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
+      if (!jwt) return res.writeHead(401).end();
+      const viewer = await call("/auth/v1/user", { jwt });
+      if (![avery.id, blake.id, casey.id].includes(viewer.id)) return res.writeHead(403).end();
+      return res.writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ signedURL: "/object/sign/device-avatar/" + avatar147 }));
+    }
+    if (avatar147 && req.method === "GET" && url.pathname === "/storage/v1/object/sign/device-avatar/" + avatar147) {
       return res.writeHead(200, { "Content-Type": "image/jpeg" }).end(photo);
     }
     const signPrefix = "/storage/v1/object/sign/entry-files/";
@@ -263,9 +270,9 @@ const server = createServer(async (req, res) => {
     const chunks = [];
     if (captureInvite) req.on("data", chunk => chunks.push(chunk));
     const upstream = proxy(url, { method: req.method, headers: req.headers }, response => {
-      if (captureInvite && response.statusCode === 200) {
+      if (captureInvite && response.statusCode >= 200 && response.statusCode < 300) {
         const body = JSON.parse(Buffer.concat(chunks).toString());
-        if (body.p_entry_id === link147) recipientInvitation = body.p_opaque_token;
+        if (body.p_entry_id?.toLowerCase() === link147) recipientInvitation = body.p_opaque_token;
       }
       res.writeHead(response.statusCode, response.headers);
       response.pipe(res);

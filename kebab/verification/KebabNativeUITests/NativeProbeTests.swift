@@ -7062,6 +7062,8 @@ extension NativeProbeTests {
 
     func testDevice147ActivityLight() throws {
         try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        try setVisual103("activity/delay-previews?ms=1800", port: 55593)
+        defer { try? setVisual103("activity/delay-previews?ms=0", port: 55593) }
         try captureDevice147Activity(name: "147-activity-light", verifyHeight: true)
     }
 
@@ -7071,19 +7073,27 @@ extension NativeProbeTests {
     }
 
     func testDevice147UnavailableAttachment() throws {
-        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
+        try verifyDevice147UnavailableAttachment(appearance: "light")
+    }
+
+    func testDevice147UnavailableAttachmentDark() throws {
+        try verifyDevice147UnavailableAttachment(appearance: "dark")
+    }
+
+    private func verifyDevice147UnavailableAttachment(appearance: String) throws {
+        try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: appearance)
         try openDevice147Share("146 Legacy image to reattach")
         let heading = app.staticTexts["Entry can’t be shared"]
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Copy Link"].exists)
         XCTAssertFalse(app.staticTexts["share-attachment-block"].exists)
         XCTAssertFalse(app.staticTexts["Link copied"].exists)
-        capture("147-unavailable-done-only")
+        capture("147-unavailable-done-only-" + appearance)
         tapVisible146(app.buttons["Done"])
         XCTAssertTrue(heading.waitForNonExistence(timeout: 8))
     }
 
-    func testDevice147CopyLinkAndRecipient() throws {
+    func testDevice147ZCopyLinkAndRecipient() throws {
         try launch(as: "avery", gateway: 55593, fixture: "device-147", appearance: "light")
         try openDevice147Share("147 Public link with a preview")
         XCTAssertTrue(app.staticTexts["Link copied"].waitForExistence(timeout: 10))

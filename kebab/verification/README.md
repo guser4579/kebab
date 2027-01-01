@@ -154,6 +154,19 @@ The hosted release harness has the matching `--reliability-146` mode.
 
 ## Release and handoff
 
+For the Build 147 refinement, seed the local retrieval simulator with
+`--search-motion --reliability-146 --device-refinement-147`. Compare
+short and multiline standalone receipts with an expanded parent and
+indented children. Record the actual top and bottom gaps and the dot
+and avatar centers from the rendered screen. Run the legacy reminder
+relaunch test and confirm that the same occurrence stays dismissed after
+reconnect, that “Reminded” remains, and that a replacement occurrence
+can arrive independently.
+
+Use `device_refinement_147.mjs` for the separate-account link and reminder
+contract. Hosted validation verifies actual recipient reads through the
+entry projection and requests fresh private Storage authorization.
+
 1. Check approved scope, clean source, current version/build and any existing
    Apple build before allocating a number. Documentation and test-harness
    work carries forward the signed runtime source. Record the source diff.

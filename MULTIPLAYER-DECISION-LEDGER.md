@@ -1,6 +1,22 @@
 # Kebab multiplayer v1 decision ledger
 
-**Updated:** December 31, 2026
+**Updated:** January 1, 2027
+
+## Physical-device refinement · Build 147
+
+- Standalone Activity rows match the accordion parent inset and center
+  their avatar and unread dot on the visible text block. The existing
+  parent and child hierarchy and asynchronous preview path remain in use.
+- An attached web preview may travel with a shared entry and its replies.
+  Private entry references and uploaded objects keep their existing
+  authorization. Ineligible shares show a single Done action, and
+  internal diagnostics retain the validation reason.
+- A reminder acknowledgement and note dismissal are durable per viewer
+  and exact occurrence. The “Reminded” overline and feed position retain
+  the original seven-day context. Historical receipt eligibility and the
+  canonical note dismissal motion apply.
+
+[Build 147 audit](DEVICE-REFINEMENT-147-AUDIT.md)
 
 ## 143 · First Experience refinement
 
