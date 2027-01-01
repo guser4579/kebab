@@ -3313,7 +3313,7 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertTrue(add.waitForExistence(timeout: 8))
             capture("144-entry-actions")
             tap(add)
-            let picker = app.buttons["New collection"].firstMatch
+            let picker = app.staticTexts["Add to collection"].firstMatch
             XCTAssertTrue(picker.waitForExistence(timeout: 8))
             capture("144-add-to-collection")
             tap(app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "xmark", "close"])).firstMatch)
