@@ -759,9 +759,7 @@ struct MainAppView: View {
         return Group {
             if showsPill, let visibleEntry {
                 Button {
-                    withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceEditorMotion)) {
-                        feedExpansions[scope]?.remove(visibleEntry)
-                    }
+                    feedExpansions[scope]?.remove(visibleEntry)
                 } label: {
                     Label("Show less", systemImage: "chevron.up")
                         .font(Style.Typography.meta())

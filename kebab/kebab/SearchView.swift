@@ -135,7 +135,6 @@ private struct SearchContentView: View {
     let onDismissKeyboard: () -> Void
 
     @EnvironmentObject private var collections: CollectionsViewModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.partialSheets) private var sheets
     @State private var route: SearchRoute?
     @State private var target: PreparedSearchTarget?
@@ -396,10 +395,8 @@ private struct SearchContentView: View {
                         }
                     }
                     Button(expanded ? "Show fewer matches" : (other.count == 1 ? "1 more match" : "\(other.count) more matches")) {
-                        withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceMotion)) {
-                            if expanded { results.expanded.remove(group.id) }
-                            else { results.expanded.insert(group.id) }
-                        }
+                        if expanded { results.expanded.remove(group.id) }
+                        else { results.expanded.insert(group.id) }
                     }
                     .font(Style.Typography.meta())
                     .foregroundStyle(Style.Color.linkAccent)

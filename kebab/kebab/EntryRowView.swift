@@ -363,7 +363,8 @@ struct EntryRowView: View {
     @ViewBuilder
     private var bodyToggle: some View {
         if isCollapseCandidate {
-            VerticalReveal(isExpanded: !isBodyExpanded && bodyOverflowsCollapse || isBodyExpanded && feedExpansion == nil) {
+            VerticalReveal(isExpanded: !isBodyExpanded && bodyOverflowsCollapse || isBodyExpanded && feedExpansion == nil,
+                           animationTrigger: isBodyExpanded) {
                 expansionButton
             }
         }
@@ -371,10 +372,8 @@ struct EntryRowView: View {
 
     private var expansionButton: some View {
         Button {
-            withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceMotion)) {
-                if let feedExpansion { feedExpansion.expand() }
-                else { locallyExpanded.toggle() }
-            }
+            if let feedExpansion { feedExpansion.expand() }
+            else { locallyExpanded.toggle() }
         } label: {
             Text(isBodyExpanded ? "Show less" : "Show more")
                 .font(Style.Typography.meta())

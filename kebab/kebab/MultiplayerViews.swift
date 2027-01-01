@@ -422,7 +422,6 @@ struct MultiplayerActivityView: View {
     var openInvitation: (PendingInvitation) -> Void = { _ in }
     @State private var savedInvitation: PendingInvitation?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceDisclosureMotion
     @State private var isOpeningEntry = false
     @State private var requestDecisions: [UUID: (approve: Bool, mutationID: UUID)] = [:]
     @State private var resolvingRequest: UUID?
@@ -560,9 +559,7 @@ struct MultiplayerActivityView: View {
                 let isExpanded = activity.expandedGroups.contains(group.id)
                 Button {
                     if canExpand {
-                        withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceDisclosureMotion)) {
-                            activity.toggleExpanded(group.id)
-                        }
+                        activity.toggleExpanded(group.id)
                     } else {
                         Task { await openActivity(row, group: group.rows) }
                     }

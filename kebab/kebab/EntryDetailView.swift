@@ -41,6 +41,7 @@ struct EntryDetailView: View {
     /// Reminder truth for this entry: the affordance, the delivered-note
     /// banner, and the editor all read from here.
     @EnvironmentObject private var reminderStore: ReminderStore
+    @State private var reminderDismissIntent = false
 
     @State private var didRecordOpen = false
     @State private var displayedRootEntry: Entry
@@ -210,11 +211,11 @@ struct EntryDetailView: View {
                         if !displayedRootEntry.isContentHidden, !displayedRootEntry.isTombstone,
                            let reminder = reminderStore.reminder(for: displayedRootEntry.id),
                            !reminder.isActive(), let note = reminder.trimmedNote {
-                            VerticalReveal(isExpanded: reminder.noteDismissedAt == nil) {
+                            VerticalReveal(isExpanded: reminder.noteDismissedAt == nil,
+                                           animationTrigger: reminderDismissIntent) {
                                 ReminderNoteBannerView(note: note) {
-                                    withTransaction(Style.Animation.verticalReveal(reduceMotion: reduceEditorMotion)) {
-                                        reminderStore.dismissNote(entryId: displayedRootEntry.id)
-                                    }
+                                    reminderDismissIntent.toggle()
+                                    reminderStore.dismissNote(entryId: displayedRootEntry.id)
                                 }
                             }
                         }

@@ -27,8 +27,10 @@ state change immediately with no height animation or added fade.
   column width with an unconstrained vertical proposal. It consumes only
   the revealed height and clips at that edge while retaining the final
   layout of the children.
-- Start a single transaction at the deliberate toggle. Neighboring rows
-  follow the same moving edge. Preserve the initiating control, scroll
+- Drive the component from the deliberate toggle. It owns the single
+  layout transaction. When the same presentation flag can change during
+  hydration or synchronization, pass the user-intent trigger so those
+  updates apply directly. Neighboring rows follow the same moving edge. Preserve the initiating control, scroll
   anchor, available width, line breaks and alignment. Rapid reversal
   should continue from the current presentation.
 - A concealed control leaves touch and accessibility traversal. Preserve
