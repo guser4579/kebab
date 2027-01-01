@@ -3288,6 +3288,12 @@ final class NativeProbeTests: XCTestCase {
         XCTAssertTrue(recipient.waitForExistence(timeout: 8))
         tap(recipient)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        recipient.typeText("fixture@example.com")
+        let keyboard = app.keyboards.firstMatch
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            keyboard.exists && keyboard.frame.height > 100 && recipient.frame.maxY < keyboard.frame.minY + 2
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
         capture("144-share-keyboard")
         dragSheet(distance: 155)
         XCTAssertTrue(recipient.waitForNonExistence(timeout: 8))
@@ -3305,11 +3311,11 @@ final class NativeProbeTests: XCTestCase {
             XCTAssertTrue(add.waitForExistence(timeout: 8))
             capture("144-entry-actions")
             tap(add)
-            let none = app.buttons["No collection"].firstMatch
-            XCTAssertTrue(none.waitForExistence(timeout: 8))
+            let picker = app.buttons["New collection"].firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 8))
             capture("144-add-to-collection")
             tap(app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "xmark", "close"])).firstMatch)
-            XCTAssertTrue(none.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(picker.waitForNonExistence(timeout: 8))
             scrollToBody(body)
             tap(try XCTUnwrap(moreAction(above: body)))
             tap(app.buttons["Remind me"].firstMatch)
@@ -3382,9 +3388,16 @@ final class NativeProbeTests: XCTestCase {
         let sort = app.buttons["search-filter-sort"]
         revealChip144(sort, in: chips, towardEnd: true)
         tap(sort)
-        tap(app.buttons["Sort"].firstMatch)
-        tap(app.buttons["Oldest"].firstMatch)
-        tap(app.buttons["apply-search-filters"])
+        let apply = app.buttons["apply-search-filters"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        let sheetSort = app.buttons["Sort"].firstMatch
+        XCTAssertTrue(sheetSort.waitForExistence(timeout: 8))
+        tap(sheetSort)
+        let oldest = app.buttons["Oldest"].firstMatch
+        XCTAssertTrue(oldest.waitForExistence(timeout: 8))
+        tap(oldest)
+        tap(apply)
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
         XCTAssertTrue(sort.waitForExistence(timeout: 8))
         XCTAssertEqual(sort.value as? String, "Oldest")
         XCTAssertTrue(sort.isSelected)
