@@ -4,6 +4,42 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 145 rollout · Search and vertical motion
+
+Version **1.0 (145)** was signed from
+`8ad514cd7b0c609c05dc4c5da09782b403cee7ba` on `codex/search-motion-145`.
+Xcode reported upload success at **23:25:48 ET on December 31, 2026**.
+App Store Connect marked the exact iOS upload **Complete** and showed
+the following statuses on the individual group Builds tabs.
+[Upload log](/Users/seanforquer/Documents/Codex/Kebab-Search-Motion-145-Evidence/Delivery/upload.log) · [Apple verification record](/Users/seanforquer/Documents/Codex/Kebab-Search-Motion-145-Evidence/Delivery/testflight-verification.json)
+
+| TestFlight group | iOS 1.0 (145) | Assignment |
+| --- | --- | --- |
+| [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) | **Testing** | Confirmed the existing internal assignment |
+| [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) | **Testing** | Added the exact build, submitted it for TestFlight beta review and verified availability |
+
+Search starts each new session across the authorized archive, opens an
+independent sheet for each of its seven filters and restores state and
+scroll position when returning from detail. The Collections shortcut
+has a measured 16pt gap below its row, and browser rows use symmetric
+vertical insets. Activity groups, Search disclosures, long entries and
+reminder notes share the standing 200ms ease-out motion contract. Each
+new or changed inline vertical transition requires a rendered comparison
+to reminder-note dismissal before release.
+
+**385 Debug**, **384 Release** and **14 distinct native scenarios** passed.
+Coverage includes iPhone 17 and iPhone SE, light and dark mode,
+Accessibility Large, Reduce Motion, sheet keyboard and drag dismissal,
+feed anchoring, attachment paging and offline relaunch. Physical
+installation, spoken VoiceOver and physical haptic quality remain
+unverified for Build 145. The hosted backend and production
+configuration have zero changes. The release was distributed via TestFlight.
+
+[Pre-edit audit](SEARCH-MOTION-145-AUDIT.md) · [Standing motion standard](VERTICAL-MOTION-STANDARD.md)
+· [Verification and recordings](SEARCH-MOTION-145-VERIFICATION.md)
+· [Signed Release archive](/Users/seanforquer/Documents/Codex/Kebab-Search-Motion-145-Evidence/Delivery/Kebab-1.0-145.xcarchive)
+· [Signed distribution artifact and SHA-256](/Users/seanforquer/Documents/Codex/Kebab-Search-Motion-145-Evidence/Delivery/signed-build.json)
+
 ## Client 144 rollout · Shared sheets and Search
 
 Version **1.0 (144)** signed from `9b36f0fbfc9d400a2b9dce01582b472f7cf055c7` on
