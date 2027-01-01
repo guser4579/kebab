@@ -225,7 +225,7 @@ private struct SearchContentView: View {
                             }
                             .buttonStyle(.plain)
                             Button { history.delete(id: item.id) } label: {
-                                Icon("close", glyphSize: Style.Icon.glyphSmall)
+                                Icon("close", glyphSize: Style.Icon.glyphSmall, gridSize: Style.Icon.glyphSmall)
                                     .foregroundStyle(Style.Color.secondary)
                                     .frame(width: 44, height: 44, alignment: .trailing)
                                     .contentShape(Rectangle())

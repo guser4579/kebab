@@ -16,7 +16,7 @@ struct ArchiveRandomControl: View {
         Button(action: advance) {
             Group {
                 if isPreparing { ProgressView().controlSize(.small) }
-                else { Icon("shuffle", glyphSize: Style.Icon.glyphSmall) }
+                else { Icon("shuffle", glyphSize: Style.Icon.glyphSmall, gridSize: Style.Icon.glyphSmall) }
             }
             .foregroundStyle(Style.Color.primaryText)
             .frame(width: Style.Icon.actionHit, height: Style.Icon.actionHit, alignment: .trailing)
