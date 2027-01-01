@@ -4,6 +4,48 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 146 rollout · Reminder order and reliability
+
+Version **1.0 (146)** was signed from
+`0cbd1a9a54cde359c4c6f9c3ebd07cbb27484e27` on `codex/reliability-146`.
+Apple accepted the upload at **10:29:55 a.m. ET on January 1, 2027**.
+App Store Connect marked the iOS upload **Complete** and each group's
+Builds tab marked the exact version **Testing**.
+[Apple verification](/Users/seanforquer/Documents/Codex/Kebab-Reliability-146-Evidence/Delivery/testflight-verification.json)
+· [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Reliability-146-Evidence/Delivery/upload.log)
+
+| TestFlight group | iOS 1.0 (146) |
+| --- | --- |
+| [kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) | **Testing** |
+| [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) | **Testing** |
+
+Due reminders advance one entry in the reminder owner's All feed and
+show a seven-day explanation. Search has flat, parent-only Collection
+options and independent session filters. Activity receipt rows can
+appear before protected previews. Recent attachment lists use ordinary
+detail and retain image paging. Copy Link shows a recovery state for
+unavailable attachments. Private leaf deletion removes the row. An
+owned root with comments keeps its redacted thread.
+
+Hosted migration `20270101151434` applied
+`20270101070000_reminder_feed_and_private_root_146.sql`.
+Local and hosted reminder/deletion regression passed and both hosted
+synthetic accounts were cleaned up. The change was distributed through TestFlight. The existing notification settings and delivery paths remain in service.
+
+**388 Debug tests, 387 Release tests, and 11 native scenarios passed.**
+Ten native scenarios used the exact signed source. Coverage used
+iPhone 17 and iPhone SE across light, dark, Accessibility Large,
+Reduce Motion, relaunch, and a real account switch. The activity first
+content callbacks in the final-source replay were 282 ms cold, 70 ms
+warm with revalidation, 122 ms offline, and 169 ms after switching.
+Physical installation, spoken VoiceOver, haptics and APNs delivery on
+hardware were not verified with this build.
+
+[Audit](RELIABILITY-146-AUDIT.md) · [Verification and recordings](RELIABILITY-146-VERIFICATION.md)
+· [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Reliability-146-Evidence/Delivery/Kebab-1.0-146.xcarchive)
+· [Signed IPA identity](/Users/seanforquer/Documents/Codex/Kebab-Reliability-146-Evidence/Delivery/signed-build.json)
+· [Hosted migration receipt](/Users/seanforquer/Documents/Codex/Kebab-Reliability-146-Evidence/Hosted-Migration-Applied.json)
+
 ## Client 145 rollout · Search and vertical motion
 
 Version **1.0 (145)** was signed from

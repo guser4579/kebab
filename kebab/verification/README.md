@@ -135,6 +135,23 @@ standard-motion capture and verify restoration after a reduced-motion
 scenario. Preserve the time series or comparison frames and full
 recordings in the release evidence.
 
+## Reminder feed and Search reliability
+
+Use `retrieval_141_simulator.mjs --attachment-browse --search-motion
+--reliability-146` for the native reminder, deletion, Copy Link, Search,
+and collection-picker scenarios. Use a fresh simulator session for each
+fixture family or explicitly sign out before switching accounts.
+Allow contextual actions to enter the visible viewport before tapping.
+Keep the activity latencies from the app's `Latency` category separate
+from elapsed XCTest queries. Exercise preview delay and verify that the
+initial receipt layout is already available.
+
+Run `reminder_feed_and_private_root_146.mjs` against disposable GoTrue
+and PostgREST after applying the versioned migration. It checks the
+server cursor, account isolation, cleared schedules, an authorization
+failure, idempotent removal, root redaction and a surviving reply.
+The hosted release harness has the matching `--reliability-146` mode.
+
 ## Release and handoff
 
 1. Check approved scope, clean source, current version/build and any existing
