@@ -7057,7 +7057,7 @@ extension NativeProbeTests {
 
         openFacet(facets[0], towardEnd: false)
         tap(app.buttons["All collections"])
-        tap(app.buttons["sheet-grabber"])
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.16)).tap()
         XCTAssertTrue(apply.waitForNonExistence(timeout: 8))
         XCTAssertTrue(scope.isSelected)
         openFacet(facets[0], towardEnd: false)
