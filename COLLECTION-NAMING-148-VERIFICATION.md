@@ -102,7 +102,13 @@ Version **1.0 (148)** was archived from
 `codex/collection-naming-148`. The exported distribution app verified as
 `com.sean.kebab` for team `CPAS7LJ7Q5` with a valid signature.
 Apple accepted the archive upload at **1:02:59 p.m. ET on January 1, 2027**.
+App Store Connect shows the exact iOS build as **Testing** in both groups.
+
+[Build 148 in App Store Connect](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/ios/36e3b413-74ff-4b2f-8195-9e1556029808) ·
+[kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+[kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
 
 [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/Kebab-1.0-148.xcarchive) ·
 [Export identity and checksum](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/signed-build.json) ·
-[Upload log](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/upload.log)
+[Upload log](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/upload.log) ·
+[Distribution verification](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/testflight-verification.json)

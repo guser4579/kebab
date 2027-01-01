@@ -4,6 +4,32 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 148 rollout · Collection naming
+
+Version **1.0 (148)** was signed from
+`bc18a689a45c290fa0b36dab544c2e7addb8aa55` on `codex/collection-naming-148`.
+Apple accepted the upload at **1:02:59 p.m. ET on January 1, 2027**.
+App Store Connect verified the exact iOS build is **Testing** in both groups.
+[kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds) ·
+[kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds) ·
+[Distribution verification](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/testflight-verification.json)
+
+Creating or renaming collections and sub-collections uses the compact
+Remind me sheet. It focuses the name field after entrance, validates the
+same name for keyboard Done and the primary action, and retains the
+full-screen entry picker and its pending selection on cancellation.
+Production schema and data were untouched.
+
+**390 Debug tests, 389 Release tests, and three Build 148 native cases
+passed.** A fourth native case captured the Build 147 reference. The
+iPhone 17 and iPhone SE recordings cover light and dark appearances,
+Accessibility Large, Reduce Motion, keyboard and dismissal, long names,
+validation, and saved hierarchy after relaunch. Physical installation,
+haptic feel and spoken VoiceOver remain unverified.
+
+[Verification and recordings](COLLECTION-NAMING-148-VERIFICATION.md) ·
+[Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Collection-Naming-148-Evidence/Delivery/Kebab-1.0-148.xcarchive)
+
 ## Client 147 rollout · Activity, sharing and reminders
 
 Version **1.0 (147)** was signed from
