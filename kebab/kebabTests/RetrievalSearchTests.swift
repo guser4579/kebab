@@ -51,15 +51,6 @@ struct RetrievalSearchTests {
         #expect(cleared.applying(facet, from: all) == all)
     }
 
-    @Test func theSharedRevealCurveRisesMonotonicallyAndEasesOut() {
-        let positions = (0...20).map { Style.Animation.verticalRevealProgress(Double($0) / 20) }
-        #expect(Style.Animation.verticalRevealDuration == 0.2)
-        #expect(positions.first == 0)
-        #expect(positions.last == 1)
-        #expect(zip(positions, positions.dropFirst()).allSatisfy { $0.0 < $0.1 })
-        #expect(positions[10] > 0.5)
-    }
-
     @Test func recentAttachmentOrderPreservesCanonicalNeighbors() {
         let image = EntryAttachment(type: "image", url: "editor:a/photo.jpg", title: nil, favicon_url: nil, image_url: nil)
         let link = EntryAttachment(type: "link", url: "https://example.com", title: "Article", favicon_url: nil, image_url: nil)

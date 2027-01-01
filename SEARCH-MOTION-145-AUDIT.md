@@ -90,3 +90,12 @@ early candidate. A flexible frame outside the measured scroll viewport
 offered the full cap even when only three options were present, reducing
 the tappable area above the sheet. Apply the cap to the measured viewport
 itself so the shared presenter receives the correct resting height.
+
+
+
+Verify the simulator’s actual Reduce Motion setting before comparing
+recordings. A native Settings helper left it enabled after a reduced
+motion run, producing the expected immediate transition during a
+nominal standard-motion replay. The harness now verifies restoration.
+The release retains the native 200ms transaction rather than a
+separate frame clock.

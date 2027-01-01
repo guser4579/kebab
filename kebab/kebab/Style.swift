@@ -345,21 +345,10 @@ enum Style {
 
         static let verticalRevealDuration: Double = 0.2
 
-        /// The native ease-out timing curve sampled by the inline reveal's
-        /// frame clock. Apple defines ease-out as cubic Bézier (0, 0, 0.58, 1).
-        static func verticalRevealProgress(_ time: Double) -> CGFloat {
-            if time <= 0 { return 0 }
-            if time >= 1 { return 1 }
-            var lower = 0.0
-            var upper = 1.0
-            for _ in 0..<14 {
-                let t = (lower + upper) / 2
-                let x = 3 * (1 - t) * t * t * 0.58 + t * t * t
-                if x < time { lower = t }
-                else { upper = t }
-            }
-            let t = (lower + upper) / 2
-            return t * t * (3 - 2 * t)
+        static func verticalReveal(reduceMotion: Bool) -> Transaction {
+            var transaction = Transaction(animation: reduceMotion ? nil : .easeOut(duration: verticalRevealDuration))
+            transaction.scrollContentOffsetAdjustmentBehavior = .disabled
+            return transaction
         }
 
         static func fullScreen(reduceMotion: Bool) -> SwiftUI.Animation? {

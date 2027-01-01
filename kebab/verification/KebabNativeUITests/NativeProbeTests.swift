@@ -1780,7 +1780,10 @@ final class NativeProbeTests: XCTestCase {
         defer {
             if !originallyEnabled {
                 settings.activate()
-                if reduceMotion.value as? String == "1" { toggle.tap() }
+                if reduceMotion.waitForExistence(timeout: 6), reduceMotion.value as? String == "1" {
+                    toggle.tap()
+                }
+                waitFor(reduceMotion, value: "0", timeout: 6)
             }
         }
         waitFor(reduceMotion, value: "1", timeout: 6)
@@ -6922,6 +6925,7 @@ final class NativeProbeTests: XCTestCase {
 
 extension NativeProbeTests {
     func testMotion145Activity() throws {
+        XCTAssertFalse(UIAccessibility.isReduceMotionEnabled)
         try verifyMotion145Activity(appearance: "light")
     }
 

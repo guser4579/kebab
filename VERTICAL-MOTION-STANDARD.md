@@ -13,10 +13,10 @@ tapped, and persistence continues in the reminder store.
 
 The reference lives in [EntryDetailView](kebab/kebab/EntryDetailView.swift)
 and [ReminderNoteBannerView](kebab/kebab/ReminderAffordanceView.swift).
-[Style.Animation.verticalReveal](kebab/kebab/Style.swift) owns the **200ms
-native ease-out** transaction for both directions. It disables automatic
-scroll-offset correction during layout. Reduce Motion applies the same
-state change immediately with no height animation or added fade.
+[Style.Animation.verticalReveal](kebab/kebab/Style.swift) owns the
+**200ms native ease-out** transaction in both directions and keeps
+automatic scroll-offset adjustment disabled during layout. Reduce Motion applies the same state change immediately
+with no added movement or fade.
 
 ## Component contract
 

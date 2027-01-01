@@ -1,9 +1,7 @@
 import SwiftUI
-import Combine
-import QuartzCore
 
-/// An inline disclosure with a fixed content width and an interpolated
-/// visible height. A frame clock runs only while the edge is moving.
+/// A stable-width disclosure with a clipped, animated height. The expanded
+/// content remains mounted through concealment and is released at completion.
 struct VerticalReveal<Content: View, Preview: View>: View {
     let isExpanded: Bool
     private let collapsedHeight: CGFloat
@@ -12,7 +10,9 @@ struct VerticalReveal<Content: View, Preview: View>: View {
     private let content: () -> Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var motion: RevealMotion
+    @State private var showsExpandedHeight: Bool
+    @State private var rendersExpandedContent: Bool
+    @State private var transitionRevision = 0
 
     init(isExpanded: Bool, collapsedHeight: CGFloat, animationTrigger: Bool? = nil,
          @ViewBuilder preview: @escaping () -> Preview,
@@ -22,7 +22,8 @@ struct VerticalReveal<Content: View, Preview: View>: View {
         self.animationTrigger = animationTrigger
         self.preview = preview
         self.content = content
-        _motion = StateObject(wrappedValue: RevealMotion(progress: isExpanded ? 1 : 0))
+        _showsExpandedHeight = State(initialValue: isExpanded)
+        _rendersExpandedContent = State(initialValue: isExpanded)
     }
 
     init(isExpanded: Bool, animationTrigger: Bool? = nil,
@@ -32,101 +33,70 @@ struct VerticalReveal<Content: View, Preview: View>: View {
     }
 
     var body: some View {
-        let progress = motion.progress
-        RevealLayout(progress: progress, collapsedHeight: collapsedHeight) {
-            if progress > 0 {
+        RevealLayout(progress: showsExpandedHeight ? 1 : 0, collapsedHeight: collapsedHeight,
+                     rendersExpandedContent: rendersExpandedContent) {
+            if rendersExpandedContent {
                 content()
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transaction { $0.animation = nil }
+                    .transition(.identity)
                     .accessibilityElement(children: .contain)
-                    .accessibilityHidden(!isExpanded || progress < 1)
+                    .accessibilityHidden(!isExpanded)
             } else {
                 preview()
+                    .transaction { $0.animation = nil }
+                    .transition(.identity)
             }
         }
         .clipped()
         .contentShape(Rectangle())
-        .allowsHitTesting(progress == 0 || isExpanded)
-        .transaction {
-            $0.animation = nil
-            $0.scrollContentOffsetAdjustmentBehavior = .disabled
-        }
+        .allowsHitTesting(isExpanded || !rendersExpandedContent)
         .onChange(of: Target(expanded: isExpanded, trigger: animationTrigger)) { before, target in
             guard before.expanded != target.expanded else { return }
-            let animate = target.trigger == nil || before.trigger != target.trigger
-            motion.move(to: target.expanded ? 1 : 0, animated: animate && !reduceMotion)
+            update(expanded: target.expanded, animate: target.trigger == nil || before.trigger != target.trigger)
         }
-        .onChange(of: reduceMotion) { _, reduced in
-            if reduced { motion.move(to: isExpanded ? 1 : 0, animated: false) }
-        }
-        .onDisappear { motion.move(to: isExpanded ? 1 : 0, animated: false) }
     }
 
     private struct Target: Equatable {
         let expanded: Bool
         let trigger: Bool?
     }
-}
 
-/// Layout alone owns the measured size. The link only supplies a progress
-/// value and is invalidated at the endpoint or when the view disappears.
-@MainActor
-private final class RevealMotion: NSObject, ObservableObject {
-    @Published private(set) var progress: CGFloat
-    private var displayLink: CADisplayLink?
-    private var startedAt: CFTimeInterval = 0
-    private var origin: CGFloat = 0
-    private var destination: CGFloat = 0
-
-    init(progress: CGFloat) {
-        self.progress = progress
-        super.init()
-    }
-
-    func move(to destination: CGFloat, animated: Bool) {
-        displayLink?.invalidate()
-        displayLink = nil
-        guard animated, progress != destination else {
-            setProgress(destination)
-            return
+    private func update(expanded: Bool, animate: Bool) {
+        transitionRevision += 1
+        let revision = transitionRevision
+        let instant = reduceMotion || !animate
+        var transaction = Style.Animation.verticalReveal(reduceMotion: instant)
+        if !expanded && !instant {
+            transaction.addAnimationCompletion(criteria: .logicallyComplete) {
+                guard revision == transitionRevision else { return }
+                rendersExpandedContent = false
+            }
         }
-        origin = progress
-        self.destination = destination
-        startedAt = CACurrentMediaTime()
-        let link = CADisplayLink(target: self, selector: #selector(advance(_:)))
-        link.add(to: .main, forMode: .common)
-        displayLink = link
-    }
-
-    @objc private func advance(_ link: CADisplayLink) {
-        let elapsed = (link.timestamp - startedAt) / Style.Animation.verticalRevealDuration
-        if elapsed >= 1 {
-            setProgress(destination)
-            link.invalidate()
-            displayLink = nil
-        } else {
-            let fraction = Style.Animation.verticalRevealProgress(elapsed)
-            setProgress(origin + (destination - origin) * fraction)
+        withTransaction(transaction) {
+            if expanded || instant { rendersExpandedContent = expanded }
+            showsExpandedHeight = expanded
         }
-    }
-
-    private func setProgress(_ value: CGFloat) {
-        guard progress != value else { return }
-        var transaction = Transaction(animation: nil)
-        transaction.scrollContentOffsetAdjustmentBehavior = .disabled
-        withTransaction(transaction) { progress = value }
     }
 }
 
 private struct RevealLayout: Layout {
-    let progress: CGFloat
+    var progress: CGFloat
     let collapsedHeight: CGFloat
+    let rendersExpandedContent: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
         let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        guard progress > 0 else { return natural }
+        guard rendersExpandedContent else { return natural }
+        let fraction = min(max(progress, 0), 1)
         let minimum = min(collapsedHeight, natural.height)
-        return CGSize(width: natural.width, height: minimum + (natural.height - minimum) * progress)
+        return CGSize(width: natural.width, height: minimum + (natural.height - minimum) * fraction)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
