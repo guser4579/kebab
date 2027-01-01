@@ -4,6 +4,41 @@ December 28, 2026 · `codex/multiplayer-v1` · Supabase `bjhyaqjimicxtgulvnrl`
 
 Implementation commit `50df3d58eb36cf762a32f6d476dd6605f6df36dc`.
 
+## Client 147 rollout · Activity, sharing and reminders
+
+Version **1.0 (147)** was signed from
+`26f5af66c6ad1cb8e0e38d99997332ef378fdfc5` on `codex/device-refinement-147`.
+Apple accepted the upload at **11:34:01 a.m. ET on January 1, 2027**.
+App Store Connect finished processing the build. The exact iOS build
+is **Testing** in both groups.
+[kebab-beta](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/4e24d245-7fea-4171-800a-45b5a6e98a6b/builds)
+· [kebab-beta-ext](https://appstoreconnect.apple.com/teams/bac57de8-15c9-4e49-a501-eb98556b2659/apps/6760504777/testflight/groups/5e55bb70-692c-45d9-a4f2-8569f27131d7/builds)
+· [Apple verification](/Users/seanforquer/Documents/Codex/Kebab-Device-Refinement-147-Evidence/Delivery/testflight-verification.json)
+· [Upload log](/Users/seanforquer/Documents/Codex/Kebab-Device-Refinement-147-Evidence/Delivery/upload.log)
+
+Activity Center uses balanced standalone rows with the avatar and unread
+dot centered on the visible text. Authorized recipients can open
+entries with web previews and attached media. Terminal sharing failures
+offer Done. Reminder acknowledgement and dismissal are durable for the
+exact private occurrence. “Reminded” keeps the seven-day feed context
+after the unread treatment clears.
+
+The hosted release applied `20270101162020` from
+`20270101080000_share_links_and_reminder_ack_147.sql`.
+The separate owner, recipient and outsider checks passed. Hosted
+fixture cleanup verified all three accounts.
+
+**390 Debug tests, 389 Release tests and six native scenarios passed.**
+Evidence covers the iPhone 17 and iPhone SE, light and dark appearances,
+Accessibility Large, exact invitation acceptance, and legacy reminder
+acknowledgement through an offline relaunch and reconnect. Physical
+installation, spoken VoiceOver, haptics and hardware APNs delivery
+remain unverified in this pass.
+
+[Audit](DEVICE-REFINEMENT-147-AUDIT.md) · [Verification and recordings](DEVICE-REFINEMENT-147-VERIFICATION.md)
+· [Signed archive](/Users/seanforquer/Documents/Codex/Kebab-Device-Refinement-147-Evidence/Delivery/Kebab-1.0-147.xcarchive)
+· [Signed export identity](/Users/seanforquer/Documents/Codex/Kebab-Device-Refinement-147-Evidence/Delivery/signed-build.json)
+
 ## Client 146 rollout · Reminder order and reliability
 
 Version **1.0 (146)** was signed from
