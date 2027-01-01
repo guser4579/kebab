@@ -49,6 +49,7 @@ struct VerticalReveal<Content: View, Preview: View>: View {
             }
         }
         .clipped()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .allowsHitTesting(isExpanded || !rendersExpandedContent)
         .onChange(of: Target(expanded: isExpanded, trigger: animationTrigger)) { before, target in
@@ -91,12 +92,16 @@ private struct RevealLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        guard rendersExpandedContent else { return natural }
+        let proposedWidth = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        guard let content = subviews.first else {
+            return CGSize(width: proposedWidth ?? 0, height: 0)
+        }
+        let natural = content.sizeThatFits(ProposedViewSize(width: proposedWidth, height: nil))
+        let width = proposedWidth ?? natural.width
+        guard rendersExpandedContent else { return CGSize(width: width, height: natural.height) }
         let fraction = min(max(progress, 0), 1)
         let minimum = min(collapsedHeight, natural.height)
-        return CGSize(width: natural.width, height: minimum + (natural.height - minimum) * fraction)
+        return CGSize(width: width, height: minimum + (natural.height - minimum) * fraction)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
