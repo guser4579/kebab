@@ -3290,9 +3290,11 @@ final class NativeProbeTests: XCTestCase {
     private func verifyCompactShareAndKeyboard(gateway: Int, fixture: String) throws {
         try launch(as: "avery", gateway: gateway, fixture: fixture, appearance: "dark")
         if fixture == "motion-145" {
-            let personal = app.staticTexts["145 Motion reference entry"]
-            scrollToBody(personal, scrollWhileOffscreen: true)
-            tap(personal)
+            let field = openSearch141()
+            search141("145 Motion reference entry", field: field)
+            let result = match141("145 Motion reference entry")
+            XCTAssertTrue(result.waitForExistence(timeout: 12))
+            tap(result)
             XCTAssertTrue(app.staticTexts["Entry"].waitForExistence(timeout: 8))
         }
         try repeatShare144(name: "compact")
