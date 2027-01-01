@@ -76,6 +76,7 @@ struct VerticalReveal<Content: View, Preview: View>: View {
 
         func value(at date: Date) -> CGFloat {
             let elapsed = date.timeIntervalSince(start) / Style.Animation.verticalRevealDuration
+            if elapsed >= 1 { return destination }
             let fraction = Style.Animation.verticalRevealProgress(elapsed)
             return origin + (destination - origin) * fraction
         }

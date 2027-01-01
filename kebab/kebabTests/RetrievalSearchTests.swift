@@ -56,7 +56,7 @@ struct RetrievalSearchTests {
         #expect(Style.Animation.verticalRevealDuration == 0.2)
         #expect(positions.first == 0)
         #expect(positions.last == 1)
-        #expect(zip(positions, positions.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(zip(positions, positions.dropFirst()).allSatisfy { $0.0 < $0.1 })
         #expect(positions[10] > 0.5)
     }
 
