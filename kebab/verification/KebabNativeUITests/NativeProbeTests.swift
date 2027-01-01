@@ -6982,6 +6982,54 @@ extension NativeProbeTests {
         capture("145-reminder-after")
     }
 
+    func testReliability145BeforeEvidence() throws {
+        try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        if !app.scrollViews["collection-navigation"].buttons["Research 141"].exists {
+            tap(app.buttons["Settings"])
+            tap(app.buttons["Manage account"])
+            tap(app.buttons["Sign out"])
+            XCTAssertTrue(app.buttons["Continue with email"].waitForExistence(timeout: 12))
+            try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
+        }
+        capture("145-before-all-without-reminder-cue")
+        try setVisual103("activity/delay-previews?ms=1800", port: 55593)
+        defer { try? setVisual103("activity/delay-previews?ms=0", port: 55593) }
+        let started = ProcessInfo.processInfo.systemUptime
+        tap(app.buttons["notifications-bell"])
+        let row = app.buttons.matching(identifier: "multiplayer-activity-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        print("145-before-activity first_query_ms=\(Int((ProcessInfo.processInfo.systemUptime - started) * 1000))")
+        capture("145-before-activity")
+        tap(app.buttons["Back"].firstMatch)
+
+        let field = openSearch141()
+        search141("146 Legacy image to reattach", field: field)
+        let found = match141("146 Legacy image to reattach")
+        XCTAssertTrue(found.waitForExistence(timeout: 12))
+        tap(found)
+        tapVisible146(app.buttons["Share entry"].firstMatch)
+        tapVisible146(app.buttons["Copy Link"].firstMatch)
+        if app.buttons["Skip"].waitForExistence(timeout: 4) {
+            tapVisible146(app.buttons["Skip"])
+            tapVisible146(app.buttons["Copy Link"].firstMatch)
+        }
+        let failure = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "reattach"))
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "try sharing")).firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        capture("145-before-copy-link-failure")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.2)).tap()
+        tap(app.buttons["Back"].firstMatch)
+        tap(app.buttons["search-back"])
+
+        let leaf = app.staticTexts["146 Text-only link fixture"]
+        scrollToBody(leaf, scrollWhileOffscreen: true)
+        tap(try XCTUnwrap(moreAction(above: leaf)))
+        tapVisible146(app.buttons["Add to collection"])
+        let originalPicker = app.staticTexts["Add to collection"].firstMatch
+        XCTAssertTrue(originalPicker.waitForExistence(timeout: 8))
+        capture("145-before-collection-picker")
+    }
+
     func testReliability146ReminderWhileOpenAndAfterOfflineRelaunch() throws {
         try setVisual103("reminder/arm", port: 55593)
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "light")
