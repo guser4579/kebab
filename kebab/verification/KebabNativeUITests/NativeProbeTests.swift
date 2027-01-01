@@ -3446,9 +3446,10 @@ final class NativeProbeTests: XCTestCase {
         _ = openSearch141()
         tap(app.buttons["search-recent-images"])
         let photos = app.buttons.matching(identifier: "search-recent-photo-preview")
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 8))
+        let galleryPreview = photos.matching(NSPredicate(format: "label == %@", "View 2 photos")).firstMatch
+        XCTAssertTrue(galleryPreview.waitForExistence(timeout: 8))
         capture("144-recent-images")
-        tap(photos.firstMatch)
+        tap(galleryPreview)
         let close = app.buttons["Close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         capture("144-viewer-first")
@@ -7047,6 +7048,15 @@ extension NativeProbeTests {
     }
 
     func testReliability146CollectionAndRichTextSurface() throws {
+        try verifyReliability146Collection()
+    }
+
+    func testReliability146CollectionWithSystemReduceMotion() throws {
+        XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
+        try verifyReliability146Collection()
+    }
+
+    private func verifyReliability146Collection() throws {
         try launch(as: "avery", gateway: 55593, fixture: "motion-145", appearance: "dark")
         tap(app.buttons["composer-options-toggle"].firstMatch)
         tap(app.buttons["Rich text"].firstMatch)
@@ -7061,11 +7071,19 @@ extension NativeProbeTests {
         let close = app.buttons["Close collection picker"]
         XCTAssertTrue(close.waitForExistence(timeout: 8))
         capture("146-collection-rest")
-        tap(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Research 141")).firstMatch)
-        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Team Notes 141")).firstMatch
-            .waitForExistence(timeout: 8))
+        let parentRow = app.buttons.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "Research 141", "item"
+        )).firstMatch
+        tapVisible146(parentRow)
+        let childRow = app.buttons.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "Team Notes 141", "item"
+        )).firstMatch
+        XCTAssertTrue(childRow.waitForExistence(timeout: 8))
         capture("146-collection-child-reveal")
-        tap(close)
+        let top = app.staticTexts["Add to collection"].firstMatch
+        let start = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 140)))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
         XCTAssertTrue(close.waitForNonExistence(timeout: 8))
     }
 
